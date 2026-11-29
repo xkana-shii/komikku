@@ -229,4 +229,6 @@
     <string name="pref_history_filter_inclusion_wins">Categorias incluídas têm prioridade</string>
     <string name="pref_history_filter_inclusion_wins_summary">Um mangá que está em uma categoria incluída e em uma excluída é exibido em vez de ocultado. Desativado: as categorias excluídas têm prioridade.</string>
     <string name="pref_history_filter_reset">Redefinir filtro</string>
+    <!-- KNS -->
+    <string name="duplicate_check_failed">Não foi possível verificar duplicatas na biblioteca. Tente novamente.</string>
 </resources>

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -25,6 +26,7 @@ import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.ProgressListener
+import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.connectivityManager
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
@@ -54,6 +56,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.release.service.AppUpdatePolicy
 import tachiyomi.i18n.MR
 import java.io.File
+import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
@@ -109,7 +112,16 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         // KMK <--
 
         val url = inputData.getString(EXTRA_DOWNLOAD_URL)
-        val title = inputData.getString(EXTRA_DOWNLOAD_TITLE) ?: context.stringResource(MR.strings.app_name)
+        // KNS --> Keep the release tag separate from the notification's fallback title.
+        val releaseVersion = inputData.getString(EXTRA_DOWNLOAD_TITLE)
+        val title = releaseVersion ?: context.stringResource(MR.strings.app_name)
+        // KNS <--
+        // KUN -->
+        val digest = inputData.getString(EXTRA_DOWNLOAD_DIGEST)
+        // KUN <--
+        // KNS --> Preview releases use a different package from the installed stable app.
+        val expectedPackageName = inputData.getString(EXTRA_EXPECTED_PACKAGE_NAME) ?: context.packageName
+        // KNS <--
 
         if (url.isNullOrEmpty()) {
             return Result.failure()
@@ -121,8 +133,12 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         // KMK <--
 
         return try {
-            withIOContext { downloadApk(title, url) }
+            // KUN -->
+            // KNS -->
+            withIOContext { downloadApk(title, url, digest, releaseVersion, expectedPackageName) }
+            // KNS <--
             Result.success(workDataOf(PROGRESS to 100, EXTRA_DOWNLOAD_URL to url))
+            // KUN <--
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -158,7 +174,17 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
      *
      * @param url url location of file
      */
-    private suspend fun downloadApk(title: String, url: String) = coroutineScope {
+    // KUN -->
+    // KNS --> Include the expected release tag for assets without a GitHub digest.
+    private suspend fun downloadApk(
+        title: String,
+        url: String,
+        digest: String? = null,
+        releaseVersion: String? = null,
+        expectedPackageName: String = context.packageName,
+    ) = coroutineScope {
+        // KNS <--
+        // KUN <--
         // Show notification download starting.
         with(notifier) {
             onDownloadStarted(title)
@@ -204,7 +230,23 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             val apkFile = updateApk(context)
 
             // KMK -->
-            network.downloadFileWithResume(url, apkFile, progressListener)
+            // KUN -->
+            network.downloadFileWithResume(url, apkFile, progressListener, expectedDigest = digest)
+            // KUN <--
+            // KNS --> A checksum alone does not establish that the file is this app's APK.
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            }
+            if (archiveInfo?.packageName != expectedPackageName ||
+                (digest.isNullOrBlank() && releaseVersion != null && !matchesUpdateVersion(archiveInfo.versionName, releaseVersion))
+            ) {
+                apkFile.delete()
+                throw IOException("Downloaded file is not an APK for $expectedPackageName")
+            }
+            // KNS <--
             if (isStopped) {
                 cancel()
                 return@coroutineScope
@@ -221,6 +263,17 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             }
         } catch (e: Exception) {
             xLogE("App update stopped:", e)
+            // KUN -->
+            val apkFile = updateApk(context)
+            val expectedSha256 = Hash.extractSha256(digest)
+            // KNS --> Keep error reporting working even if the corrupt file cannot be read.
+            if (apkFile.isFile && digest != null &&
+                (expectedSha256 == null || runCatching { !Hash.sha256(apkFile).equals(expectedSha256, ignoreCase = true) }.getOrDefault(true))
+            ) {
+                apkFile.delete()
+            }
+            // KNS <--
+            // KUN <--
             val shouldCancel = e is CancellationException ||
                 isStopped ||
                 (e is StreamResetException && e.errorCode == ErrorCode.CANCEL)
@@ -228,12 +281,22 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 notifier.cancel()
             } else {
                 notifier.onDownloadError(
-                    url,
+                    url = url,
                     // KMK -->
-                    e.message,
+                    error = e.message,
                     // KMK <--
+                    // KUN -->
+                    title = title,
+                    digest = digest,
+                    // KNS --> Preserve the preview package requirement for retry.
+                    expectedPackageName = expectedPackageName,
+                    // KNS <--
+                    // KUN <--
                 )
             }
+            // KNS --> Report a failed worker run after displaying its retry notification.
+            throw e
+            // KNS <--
         }
     }
 
@@ -310,8 +373,19 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         // KMK -->
         const val EXTRA_DOWNLOAD_TITLE = "DOWNLOAD_TITLE"
         // KMK <--
+        // KUN -->
+        const val EXTRA_DOWNLOAD_DIGEST = "DOWNLOAD_DIGEST"
+
+        fun isRunning(): Boolean = instance?.get() != null
+        // KUN <--
+        // KNS -->
+        const val EXTRA_EXPECTED_PACKAGE_NAME = "EXPECTED_PACKAGE_NAME"
+        // KNS <--
 
         // KMK -->
+        // KUN -->
+        @Volatile
+        // KUN <--
         private var instance: WeakReference<AppUpdateDownloadJob>? = null
         // KMK <--
 
@@ -321,6 +395,12 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             context: Context,
             url: String,
             title: String? = null,
+            // KUN -->
+            digest: String? = null,
+            // KUN <--
+            // KNS -->
+            expectedPackageName: String? = null,
+            // KNS <--
             // KMK -->
             scheduled: Boolean = false,
             // KMK <--
@@ -331,6 +411,12 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             val data = Data.Builder()
             data.putString(EXTRA_DOWNLOAD_URL, url)
             data.putString(EXTRA_DOWNLOAD_TITLE, title)
+            // KUN -->
+            data.putString(EXTRA_DOWNLOAD_DIGEST, digest)
+            // KUN <--
+            // KNS -->
+            data.putString(EXTRA_EXPECTED_PACKAGE_NAME, expectedPackageName)
+            // KNS <--
             val request = OneTimeWorkRequestBuilder<AppUpdateDownloadJob>()
                 .addTag(TAG)
                 .apply {

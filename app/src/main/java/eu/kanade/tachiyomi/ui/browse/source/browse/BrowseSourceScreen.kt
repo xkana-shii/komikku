@@ -43,6 +43,7 @@ import eu.kanade.presentation.browse.components.SavedSearchDeleteDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.manga.CheckingDuplicatesDialog
+import eu.kanade.presentation.manga.DuplicateCheckFailedDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -96,6 +97,9 @@ fun BrowseSourceScreen(
      * which was previously opened from `SmartSearchScreen` */
     smartSearchConfig: SmartSearchConfig? = null,
     // SY <--
+    // KNS -->
+    initialGenre: String? = null,
+    // KNS <--
 ) {
     val viewModel =
         assistedMetroViewModel<BrowseSourceViewModel, BrowseSourceViewModel.Factory> {
@@ -169,6 +173,11 @@ fun BrowseSourceScreen(
     LaunchedEffect(source) {
         setAssistUrl((source as? HttpSource)?.getHomeUrl())
     }
+    // KNS --> Apply a feed-origin genre after the source is ready; preserve it across stack restoration.
+    LaunchedEffect(source, initialGenre) {
+        if (initialGenre != null) viewModel.searchGenre(initialGenre)
+    }
+    // KNS <--
 
     // KMK -->
     val mangaList = viewModel.mangaPagerFlowFlow.collectAsLazyPagingItems()
@@ -392,6 +401,12 @@ fun BrowseSourceScreen(
         // KNS -->
         BrowseSourceViewModel.Dialog.CheckingDuplicates -> {
             CheckingDuplicatesDialog(onDismissRequest = viewModel::cancelDuplicateCheck)
+        }
+        is BrowseSourceViewModel.Dialog.DuplicateCheckFailed -> {
+            DuplicateCheckFailedDialog(
+                onDismissRequest = onDismissRequest,
+                onRetry = { viewModel.addRemoveManga(dialog.manga) },
+            )
         }
         // KNS <--
         is BrowseSourceViewModel.Dialog.Filter -> {

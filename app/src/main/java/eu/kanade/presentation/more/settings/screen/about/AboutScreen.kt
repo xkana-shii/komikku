@@ -142,6 +142,9 @@ fun AboutScreen() {
                                                 changelogInfo = result.release.info,
                                                 releaseLink = result.release.releaseLink,
                                                 downloadLink = result.release.downloadLink,
+                                                // KUN -->
+                                                digest = result.release.digest,
+                                                // KUN <--
                                             )
                                             navigator.push(updateRoute)
                                         },
@@ -221,6 +224,9 @@ fun AboutScreen() {
                                                     changelogInfo = result.release.info,
                                                     releaseLink = result.release.releaseLink,
                                                     downloadLink = result.release.downloadLink,
+                                                    // KUN -->
+                                                    digest = result.release.digest,
+                                                    // KUN <--
                                                 ),
                                             )
                                         },

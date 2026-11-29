@@ -144,6 +144,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
                 savedSearch = route.savedSearch,
                 smartSearchConfig = route.smartSearchTitle?.let { SmartSearchConfig(it, route.smartSearchMangaId) },
                 // KUN <--
+                // KNS -->
+                initialGenre = route.initialGenre,
+                // KNS <--
             )
         }
     }
@@ -187,6 +190,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
             changelogInfo = route.changelogInfo,
             releaseLink = route.releaseLink,
             downloadLink = route.downloadLink,
+            // KUN -->
+            digest = route.digest,
+            // KUN <--
         )
     }
     entry<OnboardingRoute> {
@@ -321,6 +327,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
             changelogInfo = route.changelogInfo,
             releaseLink = route.releaseLink,
             downloadLink = route.downloadLink,
+            // KUN -->
+            digest = route.digest,
+            // KUN <--
         )
     }
     entry<SortTagRoute> {

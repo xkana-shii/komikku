@@ -139,6 +139,9 @@ fun ReaderAppBars(
                     bookmarkColor = bookmarkColor,
                     onToggleBookmarked = onToggleBookmarked,
                     onBookmarkColorSelected = onBookmarkColorSelected,
+                    // KNS --> Keep the fork's action row clear of side system bars and cutouts.
+                    windowInsets = navigatorInsets.only(WindowInsetsSides.Horizontal),
+                    // KNS <--
                 )
                 // KNS <--
             }

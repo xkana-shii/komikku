@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -349,6 +350,14 @@ class TrackInfoDialogHomeViewModel(
                 .catch { logcat(LogPriority.ERROR, it) }
                 .distinctUntilChanged()
                 .map { it.mapToTrackItem() }
+                // KNS --> Keep preferred and global priority changes reactive without reloading tracks.
+                .combine(
+                    combine(
+                        trackPreferences.preferredTrackerForManga.changes(),
+                        trackPreferences.priorityTrackerId.changes(),
+                    ) { _, _ -> },
+                ) { trackItems, _ -> trackItems }
+                // KNS <--
                 .collectLatest { trackItems ->
                     // KNS -->
                     val preferredTrackerId = trackPreferences.resolvePreferredTracker(

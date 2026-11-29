@@ -208,57 +208,63 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         // KMK -->
         libraryUpdateStatus.start()
-
-        deleteLibraryUpdateErrors.cleanUnrelevantMangaErrors()
-        // KMK <--
-
-        setForegroundSafely()
-
-        val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
-
-        // If this is a chapter update, set the last update time to now
-        if (target == Target.CHAPTERS) {
-            libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
-        }
-
-        val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
-        // SY -->
-        val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
-        val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
-        // SY <--
-        addMangaToQueue(categoryId, group, groupExtra)
-
-        return withContext(Dispatchers.IO) {
+        // KNS --> Adapt upstream's preflight cleanup to category scheduling and webhook work.
+        return try {
+            deleteLibraryUpdateErrors.cleanUnrelevantMangaErrors()
             try {
-                when (target) {
-                    Target.CHAPTERS -> {
-                        updateChapterList()
-                        // KNS -->
-                        recordCategoryRuns()
-                        webhookNotifier.notify(WebhookEvent.LIBRARY_UPDATE)
-                        // KNS <--
-                    }
-                    // SY -->
-                    Target.SYNC_FOLLOWS -> syncFollows()
-                    Target.PUSH_FAVORITES -> pushFavorites()
-                    // SY <--
-                }
-                Result.success()
+                setForegroundSafely()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is CancellationException) {
-                    // Assume success although cancelled
+                logcat(LogPriority.ERROR, e) { "Library update could not switch to foreground; continuing in background" }
+            }
+
+            val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
+            if (target == Target.CHAPTERS) {
+                libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
+            }
+
+            val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
+            // SY -->
+            val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
+            val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
+            // SY <--
+            addMangaToQueue(categoryId, group, groupExtra)
+
+            withContext(Dispatchers.IO) {
+                try {
+                    when (target) {
+                        Target.CHAPTERS -> {
+                            updateChapterList()
+                            recordCategoryRuns()
+                            webhookNotifier.notify(WebhookEvent.LIBRARY_UPDATE)
+                        }
+                        // SY -->
+                        Target.SYNC_FOLLOWS -> syncFollows()
+                        Target.PUSH_FAVORITES -> pushFavorites()
+                        // SY <--
+                    }
                     Result.success()
-                } else {
+                } catch (e: CancellationException) {
+                    // Keep the existing processing-phase cancellation result.
+                    Result.success()
+                } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e)
                     Result.failure()
                 }
-            } finally {
-                notifier.cancelProgressNotification()
-                // KMK -->
-                libraryUpdateStatus.stop()
-                // KMK <--
             }
+        } catch (e: CancellationException) {
+            // Cancellation before the queue exists must remain a cancelled work item.
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+            Result.failure()
+        } finally {
+            notifier.cancelProgressNotification()
+            libraryUpdateStatus.stop()
         }
+        // KNS <--
+        // KMK <--
     }
 
     // KNS -->

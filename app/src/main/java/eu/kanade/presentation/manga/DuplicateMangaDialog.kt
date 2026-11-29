@@ -560,6 +560,21 @@ fun CheckingDuplicatesDialog(onDismissRequest: () -> Unit) {
         },
     )
 }
+
+/** An inconclusive local check must never silently add a possibly duplicated title. */
+@Composable
+fun DuplicateCheckFailedDialog(onDismissRequest: () -> Unit, onRetry: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = {
+            TextButton(onClick = onRetry) { Text(text = stringResource(MR.strings.action_retry)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) { Text(text = stringResource(MR.strings.action_cancel)) }
+        },
+        text = { Text(text = stringResource(KMR.strings.duplicate_check_failed)) },
+    )
+}
 // KNS <--
 
 @Composable

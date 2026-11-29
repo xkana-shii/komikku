@@ -20,6 +20,7 @@ import eu.kanade.presentation.browse.components.RemoveMangaDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.manga.CheckingDuplicatesDialog
+import eu.kanade.presentation.manga.DuplicateCheckFailedDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel
@@ -143,6 +144,12 @@ fun MangaDexFollowsScreen(sourceId: Long) {
         // KNS -->
         BrowseSourceViewModel.Dialog.CheckingDuplicates -> {
             CheckingDuplicatesDialog(onDismissRequest = viewModel::cancelDuplicateCheck)
+        }
+        is BrowseSourceViewModel.Dialog.DuplicateCheckFailed -> {
+            DuplicateCheckFailedDialog(
+                onDismissRequest = onDismissRequest,
+                onRetry = { viewModel.addRemoveManga(dialog.manga) },
+            )
         }
         // KNS <--
         is BrowseSourceViewModel.Dialog.AddDuplicateManga -> {

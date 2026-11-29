@@ -54,11 +54,6 @@ class CloudflareInterceptor(
     // one WebView instead of each opening their own
     private val hostLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
 
-    // KMK -->
-    // How many times a challenge was solved, or failed, for each host. Only changed under the host's write lock.
-    private val solveAttempts = ConcurrentHashMap<String, Int>()
-    // KMK <--
-
     private val listenerScript = """
         addEventListener("message", ({data}) => {
             if (data?.source === "cloudflare-challenge") {

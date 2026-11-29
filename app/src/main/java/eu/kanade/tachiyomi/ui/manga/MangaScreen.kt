@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEventBus
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -638,6 +639,9 @@ fun MangaDetailContent(
                 // KMK -->
                 targetManga = dialog.manga,
                 // KMK <--
+                // KNS --> Preserve the known chapter count for the incoming title.
+                incomingChapterCount = dialog.incomingChapterCount,
+                // KNS <--
             )
         }
 
@@ -656,6 +660,11 @@ fun MangaDetailContent(
             onDownloadFilterChanged = viewModel::setDownloadedFilter,
             onUnreadFilterChanged = viewModel::setUnreadFilter,
             onBookmarkedFilterChanged = viewModel::setBookmarkedFilter,
+            // KNS --> Keep the chapter bookmark color filter reachable after navigation migration.
+            bookmarkColorFilter = successState.bookmarkColorFilter,
+            bookmarkColorFilterExclude = successState.bookmarkColorFilterExclude,
+            onBookmarkColorFilterChanged = viewModel::setBookmarkColorFilter,
+            // KNS <--
             onSortModeChanged = viewModel::setSorting,
             onDisplayModeChanged = viewModel::setDisplayMode,
             onSetAsDefault = viewModel::setCurrentSettingsAsDefault,
@@ -875,22 +884,30 @@ private fun performSearch(
         return
     }
 
-    when (val previous = navigator.previous) {
+    // KNS --> Search back to the originating tab/source through nested manga routes.
+    when (val previous = localSearchDestination(navigator.routes)) {
         is HomeRoute -> {
-            navigator.pop()
+            navigator.popTo { it == previous }
             resultEventBus.sendResult<TabEvent>(TabEvent.Library(query = query))
         }
         is BrowseSourceRoute -> {
-            navigator.pop()
+            navigator.popTo { it == previous }
             resultEventBus.sendResult(BrowseSearchEvent(query))
         }
         // SY -->
         is SourceFeedRoute -> {
+            navigator.popTo { it == previous }
             navigator.push(BrowseSourceRoute(previous.sourceId, query))
         }
         // SY <--
     }
+    // KNS <--
 }
+
+// KNS -->
+internal fun localSearchDestination(routes: List<NavKey>): NavKey? =
+    routes.dropLast(1).lastOrNull { it is HomeRoute || it is BrowseSourceRoute || it is SourceFeedRoute }
+// KNS <--
 
 /**
  * Performs a genre search using the provided genre name.
@@ -903,18 +920,20 @@ private fun performGenreSearch(
     genreName: String,
     source: Source,
 ) {
-    val previous = navigator.previous
+    // KNS --> A nested manga may be several routes away from its source.
+    val previous = navigator.routes.dropLast(1).lastOrNull { it is BrowseSourceRoute || it is SourceFeedRoute }
     if (previous is BrowseSourceRoute && source is HttpSource) {
-        navigator.pop()
+        navigator.popTo { it == previous }
         resultEventBus.sendResult(BrowseSearchEvent(genreName, genre = true))
         // SY -->
     } else if (previous is SourceFeedRoute && source is HttpSource) {
-        navigator.pop()
-        navigator.push(BrowseSourceRoute(previous.sourceId, genreName))
+        navigator.popTo { it == previous }
+        navigator.push(BrowseSourceRoute(previous.sourceId, null, initialGenre = genreName))
         // SY <--
     } else {
         performSearch(navigator, resultEventBus, genreName, global = false)
     }
+    // KNS <--
 }
 
 /**

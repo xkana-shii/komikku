@@ -12,6 +12,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Fixed
+- Restored GitHub APK SHA-256 verification through release selection, update navigation, foreground and scheduled downloads, notifications, retries, cached files, and installation. Invalid checksums or wrong application packages now block installation; preview APKs use the preview package ID.
+- Preserved the fork's bookmark-color chapter filter, incoming chapter counts, nested local and genre searches, and reactive preferred-tracker selection after the Navigation 3 migration.
+- A failed duplicate check in source browsing and MangaDex follows now asks for a retry instead of adding an unchecked title. Library refresh preflight failures now clear progress and foreground state.
+- Applied the upstream reader action-bar landscape insets while keeping the fork's reader controls.
 - Completed the Navigation 3 conversion for the fork's unified tracker editor and auto-reread settings. Tracker edits again reach every linked tracker through the shared update queue, with failure feedback.
 - Restored swipe navigation between enabled phone bottom-bar tabs, and restored local-open, search and browser actions for sequel/prequel titles.
 - Restored webhook settings navigation and search discovery, incoming chapter counts in History and MangaDex duplicate dialogs, and the fork's GitHub link in About.
@@ -24,6 +28,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Corrected the app name shown in onboarding and other strings to Komikku, including the Discord description and Korean security messages.
 
 ### Technical
+- Adapted the upstream APK digest model to the fork's release service and resumable downloader, added integrity, package, and route regression tests, and removed empty KNS compatibility-bridge comment blocks from the app build script and version catalog.
+- Recorded the PR #116 source and pre-migration preservation audit in `docs/komikun-pr116-audit.md`.
 - Removed the Voyager compatibility bridge and app dependency. Added route registration and architecture checks for fork destinations.
 - Updated chapter continuation test fixtures for the visibility and chapter lookup dependencies used by the migrated domain implementation.
 - Updated MyAnimeList and remote-update test fixtures for the current OAuth client accessor and tracker-metadata dependency.

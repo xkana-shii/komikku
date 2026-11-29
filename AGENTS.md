@@ -429,7 +429,9 @@ through `MIHON_GITHUB_RELEASE` + the repository secrets. Never print or commit k
 - `codeberg_mirror.yml.disabled`, `update_website.yml.disabled` – upstream-only
 
 The in-app updater reads `v*` releases from `xkana-shii/komikku` and `r<count>` nightly releases from
-`xkana-shii/komikku-preview` (`AppUpdateChecker.getGithubRepo`).
+`xkana-shii/komikku-preview` (`AppUpdateChecker.getGithubRepo`). GitHub asset SHA-256 digests are
+forwarded through update routes, workers and notification retries; the completed APK is checked
+before installation. Preview APKs are validated against `app.komikku.kns.beta`.
 
 ---
 

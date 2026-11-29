@@ -541,12 +541,18 @@ open class BrowseSourceViewModel(
                 logcat(LogPriority.ERROR, e)
                 null
             }
-            if (check != null && check.duplicates.isNotEmpty()) {
-                setDialog(Dialog.AddDuplicateManga(check.manga, check.duplicates, check.chapterCount))
-            } else {
-                setDialog(null)
-                addFavorite(manga)
+            // KNS --> A failed or incomplete local check cannot prove that no duplicate exists.
+            when {
+                check == null -> setDialog(Dialog.DuplicateCheckFailed(manga))
+                check.duplicates.isNotEmpty() ->
+                    setDialog(Dialog.AddDuplicateManga(check.manga, check.duplicates, check.chapterCount))
+                check.canAddWithoutConfirmation() -> {
+                    setDialog(null)
+                    addFavorite(manga)
+                }
+                else -> setDialog(Dialog.DuplicateCheckFailed(manga))
             }
+            // KNS <--
         }
     }
 
@@ -614,6 +620,9 @@ open class BrowseSourceViewModel(
         data object Filter : Dialog
         data class RemoveManga(val manga: Manga) : Dialog
         data object CheckingDuplicates : Dialog
+        // KNS -->
+        data class DuplicateCheckFailed(val manga: Manga) : Dialog
+        // KNS <--
 
         data class AddDuplicateManga(
             val manga: Manga,
@@ -757,3 +766,8 @@ open class BrowseSourceViewModel(
     }
     // EXH <--
 }
+
+// KNS --> Only a completed, duplicate-free check may add a manga without confirmation.
+internal fun DuplicateCheck?.canAddWithoutConfirmation(): Boolean =
+    this?.complete == true && duplicates.isEmpty()
+// KNS <--

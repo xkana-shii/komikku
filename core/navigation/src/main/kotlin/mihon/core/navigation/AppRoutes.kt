@@ -59,6 +59,9 @@ data class BrowseSourceRoute(
     val smartSearchTitle: String? = null,
     val smartSearchMangaId: Long? = null,
     // KUN <--
+    // KNS --> A genre opened from a feed must survive route restoration.
+    val initialGenre: String? = null,
+    // KNS <--
 ) : NavKey
 
 @Serializable

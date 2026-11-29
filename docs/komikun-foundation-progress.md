@@ -3,6 +3,20 @@
 Checkpoint for the rebuild of **xkana-shii/komikku** on official Komikku with Komi-kun's architecture.
 Read this before continuing the integration or starting feature work in a new session.
 
+## Komi-kun PR #116 follow-up audit (2026-11-29)
+
+The native Navigation 3 integration is committed at `c464305cbd`. The follow-up on
+`chore/upstream-komikun-116` restores GitHub asset SHA-256 propagation and verification through
+the existing stable and preview updater, including cached APK and retry paths. It also fixes
+fork preservation gaps found against `b64564fabeddd189247696c22773ec74e05e81e7`: chapter
+bookmark-color filtering, duplicate-dialog incoming counts, preferred tracker state updates, and
+nested local/genre search. The 310-file upstream commit was audited locally; its applicable
+MangaDex, cover, source, tracker, and synchronization changes are retained or adapted. Parent-only
+dictionary/OCR and orphaned-download flows and Komi-kun branding are excluded because they were
+not in this fork's pre-migration baseline or conflict with its identity. Validation results for
+the follow-up must be recorded after its final edits; the earlier 1,296 tests and APK builds cover
+only `c464305cbd`.
+
 ## Objective
 
 Replace the personal fork's foundation with the latest official Komikku `master` plus all relevant

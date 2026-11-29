@@ -5,9 +5,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,11 +57,17 @@ fun ExhUtils(
     onToggleBookmarked: () -> Unit,
     onBookmarkColorSelected: (BookmarkColor) -> Unit,
     modifier: Modifier = Modifier,
+    // KNS --> Adapt Komikku's side inset handling to the fork's reader action row.
+    windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    // KNS <--
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(backgroundColor)
+            // KNS -->
+            .windowInsetsPadding(windowInsets)
+            // KNS <--
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,

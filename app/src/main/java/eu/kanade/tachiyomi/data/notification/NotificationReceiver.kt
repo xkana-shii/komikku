@@ -176,7 +176,14 @@ class NotificationReceiver : BroadcastReceiver() {
 
     private fun startDownloadAppUpdate(context: Context, intent: Intent) {
         val url = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_URL) ?: return
-        AppUpdateDownloadJob.start(context, url)
+        // KUN -->
+        val title = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE)
+        val digest = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_DIGEST)
+        // KNS -->
+        val expectedPackageName = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_EXPECTED_PACKAGE_NAME)
+        AppUpdateDownloadJob.start(context, url, title, digest = digest, expectedPackageName = expectedPackageName)
+        // KNS <--
+        // KUN <--
     }
 
     private fun cancelDownloadAppUpdate(context: Context) {
@@ -564,11 +571,23 @@ class NotificationReceiver : BroadcastReceiver() {
             context: Context,
             url: String,
             title: String? = null,
+            // KUN -->
+            digest: String? = null,
+            // KUN <--
+            // KNS -->
+            expectedPackageName: String? = null,
+            // KNS <--
         ): PendingIntent {
             return Intent(context, NotificationReceiver::class.java).run {
                 action = ACTION_START_APP_UPDATE
                 putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_URL, url)
                 title?.let { putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE, it) }
+                // KUN -->
+                digest?.let { putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_DIGEST, it) }
+                // KUN <--
+                // KNS -->
+                expectedPackageName?.let { putExtra(AppUpdateDownloadJob.EXTRA_EXPECTED_PACKAGE_NAME, it) }
+                // KNS <--
                 PendingIntent.getBroadcast(
                     context,
                     0,

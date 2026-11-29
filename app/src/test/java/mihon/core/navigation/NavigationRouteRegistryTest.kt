@@ -1,6 +1,7 @@
 package mihon.core.navigation
 
 import androidx.navigation3.runtime.NavKey
+import eu.kanade.tachiyomi.ui.manga.localSearchDestination
 import eu.kanade.tachiyomi.ui.manga.track.UnifiedTrackEditorRoute
 import eu.kanade.tachiyomi.ui.manga.track.UnifiedTrackField
 import kotlinx.serialization.json.Json
@@ -91,6 +92,24 @@ class NavigationRouteRegistryTest {
         val restored = Json.decodeFromString<UnifiedTrackEditorRoute>(Json.encodeToString(route))
         check(restored == route)
         check(restored != route.copy(field = UnifiedTrackField.END_DATE))
+    }
+
+    @Test
+    fun `update routes retain the selected APK digest across stack restoration`() {
+        val digest = "sha256:${"b".repeat(64)}"
+        val stable = NewUpdateRoute("v1.2.3", "notes", "https://example.org/release", "https://example.org/app.apk", digest)
+        val preview = ComingUpdatesRoute("r123", "notes", "https://example.org/preview", "https://example.org/preview.apk", digest)
+        check(Json.decodeFromString<NewUpdateRoute>(Json.encodeToString(stable)) == stable)
+        check(Json.decodeFromString<ComingUpdatesRoute>(Json.encodeToString(preview)) == preview)
+    }
+
+    @Test
+    fun `nested manga routes search back to their source and preserve a feed genre`() {
+        val source = BrowseSourceRoute(21, null)
+        check(localSearchDestination(listOf(HomeRoute, source, MangaRoute(1), MangaRoute(2))) == source)
+        check(localSearchDestination(listOf(HomeRoute, MangaRoute(1), MangaRoute(2))) == HomeRoute)
+        val feedGenre = BrowseSourceRoute(21, null, initialGenre = "Fantasy")
+        check(Json.decodeFromString<BrowseSourceRoute>(Json.encodeToString(feedGenre)) == feedGenre)
     }
     // KNS <--
 
