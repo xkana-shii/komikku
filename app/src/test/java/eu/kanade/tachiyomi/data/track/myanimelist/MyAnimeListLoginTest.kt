@@ -44,7 +44,11 @@ class MyAnimeListLoginTest {
     private val codeVerifierPreference = InMemoryPreference("track_pkce_code_verifier_1", null, "")
     // KUN --> the fork also remembers the display name and which OAuth client issued the token
     private val displayUsernamePreference = InMemoryPreference("pref_mangasync_display_username_1", null, "")
-    private val oauthClientIdPreference = InMemoryPreference("track_oauth_client_id_1", null, MyAnimeListApi.CLIENT_ID)
+    private val oauthClientIdPreference = InMemoryPreference(
+        "track_oauth_client_id_1",
+        null,
+        MyAnimeListApi.currentOAuthClientId(),
+    )
     // KUN <--
     private val trackPreferences = mockk<TrackPreferences> {
         every { trackUsername(any()) } returns usernamePreference

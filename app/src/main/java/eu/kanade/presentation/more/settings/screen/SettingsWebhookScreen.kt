@@ -14,6 +14,7 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tachiyomi.core.common.util.lang.launchIO
@@ -23,8 +24,8 @@ import tachiyomi.presentation.core.i18n.stringResource
 
 // KNS -->
 /** Webhook delivery settings: endpoints, a test, the events that are sent and excluded categories. */
-object SettingsWebhookScreen : SearchableSettings {
-    private fun readResolve(): Any = SettingsWebhookScreen
+@Serializable
+data object SettingsWebhookScreen : SearchableSettings {
 
     @Composable
     override fun getTitleRes() = KMR.strings.webhooks

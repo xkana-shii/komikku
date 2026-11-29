@@ -92,6 +92,8 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
+import eu.kanade.tachiyomi.ui.base.delegate.applyCompatSplashTheme
+import eu.kanade.tachiyomi.ui.base.delegate.keepSplashThemePersisted
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.feed.SourceFeedScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
@@ -273,10 +275,18 @@ class MainActivity : BaseActivity() {
         graph.inject(this)
         val isLaunch = savedInstanceState == null
 
+        // KNS -->
+        if (isLaunch) applyCompatSplashTheme()
+        // KNS <--
+
         // Prevent splash screen showing up on configuration changes
         val splashScreen = if (isLaunch) installSplashScreen() else null
 
         super.onCreate(savedInstanceState)
+
+        // KNS -->
+        keepSplashThemePersisted()
+        // KNS <--
 
         lifecycleScope.launch {
             // KUN -->
@@ -595,6 +605,9 @@ class MainActivity : BaseActivity() {
             // SY -->
             ConfigureExhDialog(run = runExhConfigureDialog, onRunning = { runExhConfigureDialog = false })
             // SY <--
+            // KNS -->
+            eu.kanade.presentation.components.CloudflareChallengeDialog(this@MainActivity)
+            // KNS <--
         }
 
         val startTime = System.currentTimeMillis()
@@ -613,8 +626,18 @@ class MainActivity : BaseActivity() {
     override fun onPause() {
         super.onPause()
         MangaCoverMetadata.savePrefs(libraryPreferences)
+        // KNS -->
+        eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeCoordinator.onHostPaused(this)
+        // KNS <--
     }
     // KMK <--
+
+    // KNS -->
+    override fun onResume() {
+        super.onResume()
+        eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeCoordinator.onHostResumed(this)
+    }
+    // KNS <--
 
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
@@ -726,9 +749,6 @@ class MainActivity : BaseActivity() {
                                 changelogInfo = result.release.info,
                                 releaseLink = result.release.releaseLink,
                                 downloadLink = result.release.downloadLink,
-                                // KUN -->
-                                digest = result.release.digest,
-                                // KUN <--
                             )
                             navigator.push(updateRoute)
                         }
@@ -760,7 +780,6 @@ class MainActivity : BaseActivity() {
                 navigator.push(OnboardingRoute)
             }
         }
-
     }
 
     /* KNS --> Parent-only dictionary/OCR runtime is not part of this fork.

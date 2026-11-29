@@ -67,6 +67,9 @@ fun UpdatesTab() {
         onUpdateLibrary = viewModel::updateLibrary,
         onDownloadChapter = viewModel::downloadChapters,
         onMultiBookmarkClicked = viewModel::bookmarkUpdates,
+        // KNS -->
+        onBookmarkColorSelected = viewModel::setBookmarkColor,
+        // KNS <--
         onMultiMarkAsReadClicked = viewModel::markUpdatesRead,
         onMultiDeleteClicked = viewModel::showConfirmDeleteChapters,
         // KMK -->

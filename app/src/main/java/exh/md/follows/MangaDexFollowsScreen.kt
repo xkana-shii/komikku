@@ -19,6 +19,7 @@ import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
 import eu.kanade.presentation.browse.components.RemoveMangaDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.BulkSelectionToolbar
+import eu.kanade.presentation.manga.CheckingDuplicatesDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel
@@ -126,7 +127,9 @@ fun MangaDexFollowsScreen(sourceId: Long) {
                     navigator.push(MangaRoute(manga.id, true))
                 } else {
                     // KMK <--
-                    bulkFavoriteViewModel.addRemoveManga(manga, haptic)
+                    // KNS --> Preserve the duplicate check when adding a single manga.
+                    viewModel.addRemoveManga(manga)
+                    // KNS <--
                 }
             },
             // KMK -->
@@ -137,6 +140,11 @@ fun MangaDexFollowsScreen(sourceId: Long) {
 
     val onDismissRequest = { viewModel.setDialog(null) }
     when (val dialog = state.dialog) {
+        // KNS -->
+        BrowseSourceViewModel.Dialog.CheckingDuplicates -> {
+            CheckingDuplicatesDialog(onDismissRequest = viewModel::cancelDuplicateCheck)
+        }
+        // KNS <--
         is BrowseSourceViewModel.Dialog.AddDuplicateManga -> {
             DuplicateMangaDialog(
                 duplicates = dialog.duplicates,
@@ -147,6 +155,9 @@ fun MangaDexFollowsScreen(sourceId: Long) {
                 targetManga = dialog.manga,
                 onMigrate = { viewModel.setDialog(BrowseSourceViewModel.Dialog.Migrate(dialog.manga, it)) },
                 // KMK <--
+                // KNS -->
+                incomingChapterCount = dialog.incomingChapterCount,
+                // KNS <--
             )
         }
         // KMK -->

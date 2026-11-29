@@ -10,10 +10,13 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.ChapterVisibility
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 
@@ -30,6 +33,9 @@ class GetNextChaptersTest {
         getMergedChaptersByMangaId = getMergedChaptersByMangaId,
         getManga = getManga,
         getChapter = getChapter,
+        // KNS -->
+        chapterVisibility = ChapterVisibility(LibraryPreferences(InMemoryPreferenceStore())),
+        // KNS <--
     )
 
     private val numberSortManga = Manga.create().copy(id = MANGA_ID, chapterFlags = Manga.CHAPTER_SORTING_NUMBER)

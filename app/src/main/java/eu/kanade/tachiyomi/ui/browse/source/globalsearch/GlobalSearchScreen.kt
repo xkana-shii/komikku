@@ -75,6 +75,10 @@ fun GlobalSearchScreen(
             getManga = { viewModel.getManga(it) },
             onChangeSearchFilter = viewModel::setSourceFilter,
             onToggleResults = viewModel::toggleFilterResults,
+            // KNS -->
+            sourceCategories = viewModel.sourceCategories.collectAsState().value,
+            onChangeSourceCategory = viewModel::setSourceCategory,
+            // KNS <--
             onClickSource = {
                 navigator.push(BrowseSourceRoute(it.id, state.searchQuery))
             },

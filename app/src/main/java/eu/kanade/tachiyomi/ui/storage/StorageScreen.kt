@@ -16,32 +16,32 @@ import tachiyomi.presentation.core.screens.LoadingScreen
 // KNS -->
 @Composable
 fun StorageScreen() {
-        val navigator = LocalNavigator.current
-        val viewModel = metroViewModel<StorageViewModel>()
-        val state by viewModel.state.collectAsStateWithLifecycle()
+    val navigator = LocalNavigator.current
+    val viewModel = metroViewModel<StorageViewModel>()
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
-        Scaffold(
-            topBar = { scrollBehavior ->
-                AppBar(
-                    title = stringResource(KMR.strings.storage_overview),
-                    navigateUp = navigator::pop,
-                    scrollBehavior = scrollBehavior,
-                )
-            },
-        ) { paddingValues ->
-            when (val current = state) {
-                is StorageViewModel.State.Loading -> LoadingScreen(
-                    percentage = current.progress,
-                    message = KMR.strings.storage_overview_calculating,
-                )
-                is StorageViewModel.State.Success -> StorageScreenContent(
-                    state = current,
-                    paddingValues = paddingValues,
-                    onCategorySelected = viewModel::selectCategory,
-                    onDelete = viewModel::delete,
-                    onClickCover = { navigator.push(MangaRoute(it.entry.manga.id)) },
-                )
-            }
+    Scaffold(
+        topBar = { scrollBehavior ->
+            AppBar(
+                title = stringResource(KMR.strings.storage_overview),
+                navigateUp = navigator::pop,
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { paddingValues ->
+        when (val current = state) {
+            is StorageViewModel.State.Loading -> LoadingScreen(
+                percentage = current.progress,
+                message = KMR.strings.storage_overview_calculating,
+            )
+            is StorageViewModel.State.Success -> StorageScreenContent(
+                state = current,
+                paddingValues = paddingValues,
+                onCategorySelected = viewModel::selectCategory,
+                onDelete = viewModel::delete,
+                onClickCover = { navigator.push(MangaRoute(it.entry.manga.id)) },
+            )
         }
+    }
 }
 // KNS <--

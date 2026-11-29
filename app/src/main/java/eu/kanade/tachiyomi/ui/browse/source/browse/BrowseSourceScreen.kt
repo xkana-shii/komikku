@@ -42,6 +42,7 @@ import eu.kanade.presentation.browse.components.SavedSearchCreateDialog
 import eu.kanade.presentation.browse.components.SavedSearchDeleteDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.BulkSelectionToolbar
+import eu.kanade.presentation.manga.CheckingDuplicatesDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -375,7 +376,9 @@ fun BrowseSourceScreen(
                     navigator.push(MangaRoute(manga.id, true))
                 } else {
                     // KMK <--
-                    bulkFavoriteViewModel.addRemoveManga(manga, haptic)
+                    // KNS --> Preserve the duplicate check when adding a single manga.
+                    viewModel.addRemoveManga(manga)
+                    // KNS <--
                 }
             },
             // KMK -->
@@ -386,6 +389,11 @@ fun BrowseSourceScreen(
 
     val onDismissRequest = { viewModel.setDialog(null) }
     when (val dialog = state.dialog) {
+        // KNS -->
+        BrowseSourceViewModel.Dialog.CheckingDuplicates -> {
+            CheckingDuplicatesDialog(onDismissRequest = viewModel::cancelDuplicateCheck)
+        }
+        // KNS <--
         is BrowseSourceViewModel.Dialog.Filter -> {
             SourceFilterDialog(
                 onDismissRequest = onDismissRequest,
@@ -443,6 +451,9 @@ fun BrowseSourceScreen(
                 // KMK -->
                 targetManga = dialog.manga,
                 // KMK <--
+                // KNS -->
+                incomingChapterCount = dialog.incomingChapterCount,
+                // KNS <--
             )
         }
 

@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
+import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import mihon.icons.materialsymbols.rounded.Close
@@ -91,6 +92,7 @@ data object SettingsTrackingScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
+        val navigator = LocalNavigator.current
         val trackPreferences = remember { context.appGraph.trackPreferences }
         val trackerManager = remember { context.appGraph.trackerManager }
         val sourceManager = remember { context.appGraph.sourceManager }
@@ -169,6 +171,13 @@ data object SettingsTrackingScreen : SearchableSettings {
                     .toMap(),
                 title = stringResource(MR.strings.pref_auto_update_manga_on_mark_read),
             ),
+            // KNS --> Keep auto-reread configuration reachable from tracking settings.
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(KMR.strings.pref_auto_reread),
+                subtitle = stringResource(KMR.strings.pref_auto_reread_summary),
+                onClick = { navigator.push(AutoRereadSettingsScreen) },
+            ),
+            // KNS <--
             // KMK -->
             Preference.PreferenceItem.SwitchPreference(
                 preference = trackPreferences.autoSyncProgressFromTrackers,

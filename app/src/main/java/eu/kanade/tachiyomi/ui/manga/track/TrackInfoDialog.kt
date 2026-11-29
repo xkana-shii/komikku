@@ -55,6 +55,8 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.domain.track.interactor.RefreshTracks
+import eu.kanade.domain.track.interactor.UnifiedTrackerEdits
+import eu.kanade.domain.track.interactor.UpdateTracks
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.domain.ui.UiPreferences
@@ -117,6 +119,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.DeleteTrack
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.service.TrackerProgressSync
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.AlertDialogContent
@@ -177,6 +180,12 @@ fun TrackInfoDialogHomeScreen(
                 trackItems = state.trackItems,
                 dateFormat = dateFormat,
                 onStatusClick = {
+                    // KNS -->
+                    if (state.isUnified) {
+                        navigator.push(UnifiedTrackEditorRoute(mangaId, it.track!!, it.tracker.id, UnifiedTrackField.STATUS))
+                        return@TrackInfoDialogHome
+                    }
+                    // KNS <--
                     navigator.push(
                         TrackStatusSelectorRoute(
                             track = it.track!!,
@@ -185,6 +194,12 @@ fun TrackInfoDialogHomeScreen(
                     )
                 },
                 onChapterClick = {
+                    // KNS -->
+                    if (state.isUnified) {
+                        navigator.push(UnifiedTrackEditorRoute(mangaId, it.track!!, it.tracker.id, UnifiedTrackField.CHAPTERS))
+                        return@TrackInfoDialogHome
+                    }
+                    // KNS <--
                     navigator.push(
                         TrackChapterSelectorRoute(
                             track = it.track!!,
@@ -193,6 +208,12 @@ fun TrackInfoDialogHomeScreen(
                     )
                 },
                 onScoreClick = {
+                    // KNS -->
+                    if (state.isUnified) {
+                        navigator.push(UnifiedTrackEditorRoute(mangaId, it.track!!, it.tracker.id, UnifiedTrackField.SCORE))
+                        return@TrackInfoDialogHome
+                    }
+                    // KNS <--
                     navigator.push(
                         TrackScoreSelectorRoute(
                             track = it.track!!,
@@ -201,6 +222,12 @@ fun TrackInfoDialogHomeScreen(
                     )
                 },
                 onStartDateEdit = {
+                    // KNS -->
+                    if (state.isUnified) {
+                        navigator.push(UnifiedTrackEditorRoute(mangaId, it.track!!, it.tracker.id, UnifiedTrackField.START_DATE))
+                        return@TrackInfoDialogHome
+                    }
+                    // KNS <--
                     navigator.push(
                         TrackDateSelectorRoute(
                             track = it.track!!,
@@ -210,6 +237,12 @@ fun TrackInfoDialogHomeScreen(
                     )
                 },
                 onEndDateEdit = {
+                    // KNS -->
+                    if (state.isUnified) {
+                        navigator.push(UnifiedTrackEditorRoute(mangaId, it.track!!, it.tracker.id, UnifiedTrackField.END_DATE))
+                        return@TrackInfoDialogHome
+                    }
+                    // KNS <--
                     navigator.push(
                         TrackDateSelectorRoute(
                             track = it.track!!,
@@ -239,6 +272,18 @@ fun TrackInfoDialogHomeScreen(
                 },
                 onCopyLink = { context.copyTrackerLink(it) },
                 onTogglePrivate = viewModel::togglePrivate,
+                // KNS -->
+                preferredTrackerId = state.preferredTrackerId,
+                failures = state.failures,
+                seriesTitle = mangaTitle,
+                editMode = state.unifiedEditMode,
+                onToggleEditMode = viewModel::toggleUnifiedEditMode,
+                onAdjustProgress = viewModel::adjustProgress,
+                onSetPreferredTracker = { viewModel.setPreferredTracker(it.tracker.id) },
+                onRemoveTrackers = viewModel::removeTrackers,
+                syncTarget = state.syncTarget.toInt().toString(),
+                onSyncProgress = viewModel::syncProgress,
+                // KNS <--
             )
         }
     }
@@ -279,6 +324,9 @@ class TrackInfoDialogHomeViewModel(
     private val getMergedEntriesById: GetMergedEntriesById,
     // KMK <--
     private val refreshTracks: RefreshTracks,
+    // KNS -->
+    private val unifiedTrackerEdits: UnifiedTrackerEdits,
+    // KNS <--
 ) : ViewModel() {
 
     val state: StateFlow<TrackInfoDialogHomeViewModel.State>
@@ -301,8 +349,23 @@ class TrackInfoDialogHomeViewModel(
                 .catch { logcat(LogPriority.ERROR, it) }
                 .distinctUntilChanged()
                 .map { it.mapToTrackItem() }
-                .collectLatest { trackItems -> state.update { it.copy(trackItems = trackItems) } }
+                .collectLatest { trackItems ->
+                    // KNS -->
+                    val preferredTrackerId = trackPreferences.resolvePreferredTracker(
+                        mangaId,
+                        trackItems.filter { it.track != null }.mapTo(mutableSetOf()) { it.tracker.id },
+                    )
+                    state.update { it.copy(trackItems = trackItems, preferredTrackerId = preferredTrackerId) }
+                    // KNS <--
+                }
         }
+        // KNS -->
+        viewModelScope.launch {
+            unifiedTrackerEdits.failures(mangaId).collectLatest { failures ->
+                state.update { it.copy(failures = failures) }
+            }
+        }
+        // KNS <--
     }
 
     // KMK -->
@@ -435,6 +498,46 @@ class TrackInfoDialogHomeViewModel(
         }
     }
 
+    // KNS -->
+    fun toggleUnifiedEditMode() {
+        state.update { it.copy(unifiedEditMode = !it.unifiedEditMode) }
+    }
+
+    fun adjustProgress(delta: Int) {
+        val target = (state.value.syncTarget.toInt() + delta).coerceAtLeast(0)
+        appScope.launch { reportUnifiedEdit(UpdateTracks.Change.Progress(target)) }
+    }
+
+    fun setPreferredTracker(trackerId: Long?) {
+        trackPreferences.setPreferredTrackerForManga(mangaId, trackerId)
+        appScope.launch { context.appGraph.applyPriorityTrackerMetadata(mangaId) }
+    }
+
+    fun removeTrackers(trackerIds: Set<Long>, remotely: Boolean) {
+        appScope.launch {
+            val failures = unifiedTrackerEdits.remove(mangaId, trackerIds, remotely)
+            withContext(Dispatchers.Main) {
+                failures.forEach { (tracker, error) ->
+                    context.toast(context.stringResource(MR.strings.track_error, tracker?.name.orEmpty(), error.message ?: ""))
+                }
+            }
+        }
+    }
+
+    fun syncProgress() {
+        appScope.launch { reportUnifiedEdit(UpdateTracks.Change.Progress(state.value.syncTarget.toInt())) }
+    }
+
+    private suspend fun reportUnifiedEdit(change: UpdateTracks.Change) {
+        val result = unifiedTrackerEdits.apply(mangaId, change)
+        withContext(Dispatchers.Main) {
+            result.failures.forEach { (tracker, error) ->
+                context.toast(context.stringResource(MR.strings.track_error, tracker.name, error.message ?: ""))
+            }
+        }
+    }
+    // KNS <--
+
     private suspend fun List<Track>.mapToTrackItem(): List<TrackItem> {
         val loggedInTrackers = trackerManager.loggedInTrackers()
         val source = sourceManager.getOrStub(sourceId)
@@ -460,7 +563,18 @@ class TrackInfoDialogHomeViewModel(
         // SY -->
         val isLoading: Boolean = false,
         // SY <--
-    )
+        // KNS -->
+        val preferredTrackerId: Long? = null,
+        val failures: Map<Long, String> = emptyMap(),
+        val unifiedEditMode: Boolean = false,
+        // KNS <--
+    ) {
+        // KNS -->
+        private val boundTracks get() = trackItems.mapNotNull { it.track }
+        val isUnified get() = boundTracks.size >= 2
+        val syncTarget get() = TrackerProgressSync.progress(boundTracks, preferredTrackerId)
+        // KNS <--
+    }
 }
 
 @Serializable
@@ -1165,6 +1279,9 @@ fun TrackInfoDialog(
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
                 entryProvider = entryProvider {
+                    // KNS -->
+                    entry<UnifiedTrackEditorRoute> { route -> UnifiedTrackEditorScreen(route) }
+                    // KNS <--
                     entry<TrackerRemoveRoute> { route ->
                         TrackerRemoveScreen(route.mangaId, route.track, route.serviceId)
                     }

@@ -63,7 +63,7 @@ open /* SY <-- */ class NetworkHelper(
             // KMK -->
             // Adds MangaDexUserAgentInterceptor ahead of UserAgentInterceptor.
             .addUserAgentInterceptors(::defaultUserAgentProvider)
-            // KMK <--
+        // KMK <--
 
         // KMK -->
         if (EHLogLevel.isExtraLogging()) {

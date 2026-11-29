@@ -49,6 +49,9 @@ class UpdateMangaFromRemoteTest {
         coverCache = coverCache,
         libraryPreferences = mockk(relaxed = true),
         downloadManager = mockk<DownloadManager>(relaxed = true),
+        // KNS -->
+        applyPriorityTrackerMetadata = mockk(relaxed = true),
+        // KNS <--
     )
 
     @Test

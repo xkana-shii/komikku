@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.ui.reader.automation.AutomationSpeed
 import eu.kanade.tachiyomi.ui.reader.automation.AutomationTarget
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -29,6 +28,7 @@ import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Remove
 import mihon.icons.materialsymbols.roundedfilled.Pause
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
+import mihon.presentation.core.util.isTabletUi
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.padding

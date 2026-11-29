@@ -160,7 +160,7 @@ Every new addition or change authored for `xkana-shii/komikku` **must** be marke
 
 ## Tech stack
 
-- **UI:** Jetpack Compose + Material 3, [Voyager](https://voyager.adriel.cafe/) navigation, Coil 3 for images
+- **UI:** Jetpack Compose + Material 3, AndroidX Navigation 3, Coil 3 for images
 - **DI:** [Metro](https://zacsweers.github.io/metro/) (`dev.zacsweers.metro`, 1.4.x) — compile-time DI
   (`@Inject`, `@AssistedInject`, `@DependencyGraph`, `@ContributesBinding`, `@ContributesIntoMap` /
   `@ContributesIntoSet`) with `metrox-viewmodel`; an **Injekt** (`uy.kohesive.injekt`) interop bridge
@@ -229,9 +229,10 @@ services); use `@Provides`/`@Binds`/`@ContributesBinding` for interface or third
 `@AssistedFactory`. Code that still uses Injekt resolves through the bridge in
 `mihon/app/di/injekt/KMKMetroInteropModule.kt`; new code should use constructor injection.
 
-**UI & navigation** – Voyager `Screen`s in `eu.kanade.tachiyomi.ui.*`, composables in
-`eu.kanade.presentation.*`. Base type: `eu.kanade.presentation.util.Screen` (in `Navigator.kt`). State
-lives in **AndroidX ViewModels** obtained with `metroViewModel<VM>()` or
+**UI & navigation** – Serializable `NavKey` routes are registered in `mihon/core/navigation/AppNavGraph.kt`;
+the tracking sheet has its own entry provider in `ui/manga/track/TrackInfoDialog.kt`. Destinations are
+Compose functions in `eu.kanade.tachiyomi.ui.*` and `eu.kanade.presentation.*`; `NavigatorDisplay`
+owns the stack. State lives in **AndroidX ViewModels** obtained with `metroViewModel<VM>()` or
 `assistedMetroViewModel<VM, Factory> { create(...) }`; they extend `androidx.lifecycle.ViewModel`,
 expose a `StateFlow` (often a `State` data class) and run work in `viewModelScope`. Example:
 `NewUpdateScreen` + `NewUpdateViewModel` in `app/src/main/java/eu/kanade/tachiyomi/ui/more/`. Do not
@@ -242,7 +243,7 @@ reintroduce `ScreenModel`s.
 on **GlobalScope** — avoid them for lifecycle-bound work. Long-lived services use `AppCoroutineScope`
 (`mihon.core.metro`). Collect flows lifecycle-aware in Compose.
 
-**Activities (not Voyager)** – `MainActivity` (shell / Voyager host), `ReaderActivity` +
+**Activities** – `MainActivity` (shell / Navigation 3 host), `ReaderActivity` +
 `ReaderViewModel`, `WebViewActivity`, `UnlockActivity`, OAuth login activities, `DeepLinkActivity`.
 Reader: `ReaderActivity.newIntent(context, mangaId, chapterId)`.
 
@@ -444,7 +445,7 @@ The in-app updater reads `v*` releases from `xkana-shii/komikku` and `r<count>` 
 ## Key files
 
 - `App.kt` – Metro graph bootstrap, logging setup, Coil initialization
-- `MainActivity.kt` – Voyager navigation host
+- `MainActivity.kt` – Navigation 3 host
 - `docs/reader/` – reader architecture (Komi-kun's inventory and steps, `kns-pr81-preservation.md`)
 - `app/src/main/java/mihon/app/di/AppGraph.kt` / `AppBindings.kt` – the DI graph and its bindings
 - `data/src/main/java/tachiyomi/data/DatabaseBindings.kt` – database wiring

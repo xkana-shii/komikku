@@ -3,6 +3,8 @@ package mihon.core.navigation
 import androidx.compose.runtime.remember
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import eu.kanade.presentation.more.settings.screen.AutoRereadSettingsContent
+import eu.kanade.presentation.more.settings.screen.AutoRereadSettingsScreen
 import eu.kanade.presentation.more.settings.screen.DiscordAccountsScreen
 import eu.kanade.presentation.more.settings.screen.SettingsAdvancedScreen
 import eu.kanade.presentation.more.settings.screen.SettingsAppearanceScreen
@@ -19,6 +21,7 @@ import eu.kanade.presentation.more.settings.screen.SettingsReaderScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSearchScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTrackingScreen
+import eu.kanade.presentation.more.settings.screen.SettingsWebhookScreen
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.presentation.more.settings.screen.about.OpenSourceLicensesScreen
 import eu.kanade.presentation.more.settings.screen.advanced.ClearDatabaseScreen
@@ -184,9 +187,6 @@ fun EntryProviderScope<NavKey>.appEntries() {
             changelogInfo = route.changelogInfo,
             releaseLink = route.releaseLink,
             downloadLink = route.downloadLink,
-            // KUN -->
-            digest = route.digest,
-            // KUN <--
         )
     }
     entry<OnboardingRoute> {
@@ -260,6 +260,10 @@ fun EntryProviderScope<NavKey>.appEntries() {
     entry<SettingsTrackingScreen> {
         SettingsTrackingScreen.Content()
     }
+    // KNS --> Fork-specific tracking and webhook settings destinations.
+    entry<AutoRereadSettingsScreen> { AutoRereadSettingsContent() }
+    entry<SettingsWebhookScreen> { SettingsWebhookScreen.Content() }
+    // KNS <--
 
     // KUN -->
     // The screens this fork adds on top of upstream's registry. Every fork route must be listed
@@ -317,7 +321,6 @@ fun EntryProviderScope<NavKey>.appEntries() {
             changelogInfo = route.changelogInfo,
             releaseLink = route.releaseLink,
             downloadLink = route.downloadLink,
-            digest = route.digest,
         )
     }
     entry<SortTagRoute> {

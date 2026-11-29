@@ -295,6 +295,9 @@ private val settingScreens = listOf(
     SettingsReaderScreen,
     SettingsDownloadScreen,
     SettingsTrackingScreen,
+    // KNS --> Search the fork's dedicated webhook destination.
+    SettingsWebhookScreen,
+    // KNS <--
     // AM (CONNECTIONS) -->
     SettingsConnectionScreen,
     // <-- AM (CONNECTIONS)

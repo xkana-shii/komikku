@@ -9,7 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,10 +49,10 @@ import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
 import eu.kanade.presentation.browse.components.RemoveMangaDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.manga.ChapterSettingsDialog
+import eu.kanade.presentation.manga.ChapterVisibilityActions
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
-import eu.kanade.presentation.manga.ChapterVisibilityActions
 import eu.kanade.presentation.manga.components.ClearMangaDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
@@ -82,6 +85,7 @@ import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialogHomeScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import exh.pagepreview.PagePreviewScreen
@@ -135,12 +139,14 @@ import tachiyomi.core.common.util.lang.withNonCancellableContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.SequelPrequelEntry
 import tachiyomi.domain.source.interactor.GetRemoteManga
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 
 @Composable
@@ -308,6 +314,9 @@ fun MangaDetailContent(
         (successState.source.isEhBasedSource() && isHentaiEnabled)
     // KMK <--
 
+    // KNS -->
+    var relatedTitle by remember { mutableStateOf<SequelPrequelEntry?>(null) }
+    // KNS <--
     MangaScreen(
         state = successState,
         snackbarHostState = viewModel.snackbarHostState,
@@ -506,6 +515,11 @@ fun MangaDetailContent(
         },
         onRelatedMangaClick = { navigator.push(MangaRoute(it.id, true)) },
         onRelatedMangaLongClick = { bulkFavoriteViewModel.addRemoveManga(it, haptic) },
+        // KNS -->
+        onSequelPrequelClick = { entry ->
+            entry.localMangaId?.let { navigator.push(MangaRoute(it)) } ?: run { relatedTitle = entry }
+        },
+        // KNS <--
         onSourceClick = {
             if (successState.source !is StubSource) {
                 // KMK -->
@@ -539,6 +553,28 @@ fun MangaDetailContent(
         hazeState = hazeState,
         // KMK <--
     )
+
+    // KNS -->
+    relatedTitle?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { relatedTitle = null },
+            title = { Text(entry.title) },
+            text = { Text(stringResource(KMR.strings.relation_find_source)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    relatedTitle = null
+                    navigator.push(GlobalSearchRoute(entry.title))
+                }) { Text(stringResource(MR.strings.action_search)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    relatedTitle = null
+                    context.openInBrowser(entry.url)
+                }) { Text(stringResource(MR.strings.action_open_in_browser)) }
+            },
+        )
+    }
+    // KNS <--
 
     // KNS --> Combined scanlator priority/exclusion/range and blacklist editor.
     var scanlatorPreferences by remember { mutableStateOf<MangaViewModel.ScanlatorPreferencesData?>(null) }
@@ -767,7 +803,7 @@ fun MangaDetailContent(
                 )
             },
             globalSmartMerge = remember { context.appGraph.libraryPreferences.smartScanlatorMerge }
-                .collectAsState().value,
+                .let { preference -> preference.changes().collectAsState(initial = preference.get()).value },
             hideBlacklisted = successState.hideBlacklistedChapters,
             onHideBlacklistedChange = viewModel::setHideBlacklistedChapters,
             onChanges = viewModel::applyScanlatorPreferenceChanges,

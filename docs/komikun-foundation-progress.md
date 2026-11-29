@@ -400,3 +400,18 @@ propagated writes go straight to `UpsertTrack`, so they cannot start another rou
 
 Verification: unit tests for the reconciler, the sync runner, the queue/coalescing and the badge model. No live
 tracker was contacted, so API behaviour (date handling, score rounding on each service) is not verified end to end.
+
+## Navigation 3 migration of fork destinations (2026-11-29)
+
+The Komi-kun #116 navigation port uses serializable `NavKey` routes and Compose destinations. The fork's
+auto-reread and webhook settings are registered in the root settings graph, and the unified tracker editor
+is registered in the tracking sheet's nested graph. Unified edits retain their shared update queue and
+per-tracker failure feedback. The phone bottom bar uses the native top-level route navigator for swipes.
+Related titles retain their local-open, search and browser actions. Voyager's app dependency and bridge
+have been removed. `NavigationRouteRegistryTest` checks native registrations and rejects Voyager usage.
+
+On an API 36 emulator, the debug app completed onboarding, opened the Library and Updates tabs, swiped
+between bottom tabs, opened auto-reread settings from Tracking, and opened Webhooks from Connections.
+The app remained in `MainActivity` after rotation, with no navigation or serialization exception in
+the checked log. Live tracker propagation, related-title actions with actual manga data, and the
+Cloudflare challenge flow still require device validation with their respective services and data.

@@ -120,7 +120,7 @@ sealed interface RecommendsArgs : JavaSerializable {
 /**
  * The recommendation screens take a [RecommendsArgs] / [BrowseRecommendsArgs] holding live `SManga` results, which cannot be
  * expressed as a kotlinx-serializable route. The route therefore carries the Java-serialized bytes
- * (both are `Serializable`, as they were for Voyager) so Navigation 3 can still persist the stack.
+ * (both are `Serializable`) so Navigation 3 can still persist the stack.
  *
  * Both routes override [equals]/[hashCode] to compare the serialized bytes by content. Without that, the
  * compiler's generated `data class` equality compares the `ByteArray` with `Intrinsics.areEqual` →

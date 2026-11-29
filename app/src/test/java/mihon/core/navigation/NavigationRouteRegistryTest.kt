@@ -1,9 +1,13 @@
 package mihon.core.navigation
 
 import androidx.navigation3.runtime.NavKey
+import eu.kanade.tachiyomi.ui.manga.track.UnifiedTrackEditorRoute
+import eu.kanade.tachiyomi.ui.manga.track.UnifiedTrackField
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.fail
+import tachiyomi.domain.track.model.Track
 import java.io.File
 import kotlin.reflect.full.createType
 
@@ -30,6 +34,65 @@ import kotlin.reflect.full.createType
  * 4. the scan itself is not silently broken: each root has to yield a plausible number of declarations.
  */
 class NavigationRouteRegistryTest {
+
+    // KNS -->
+    @Test
+    fun `fork destinations stay reachable through their native owners`() {
+        val appEntries = registry.readText()
+        val trackingSheet = File("src/main/java/eu/kanade/tachiyomi/ui/manga/track/TrackInfoDialog.kt").readText()
+        val trackingEditor = File("src/main/java/eu/kanade/tachiyomi/ui/manga/track/UnifiedTrackEditorScreen.kt")
+            .readText()
+        val trackingSettings = File("src/main/java/eu/kanade/presentation/more/settings/screen/SettingsTrackingScreen.kt")
+            .readText()
+        val settingsSearch = File("src/main/java/eu/kanade/presentation/more/settings/screen/SettingsSearchScreen.kt")
+            .readText()
+        val mangaScreen = File("src/main/java/eu/kanade/tachiyomi/ui/manga/MangaScreen.kt").readText()
+
+        check(appEntries.hasEntryFor("AutoRereadSettingsScreen"))
+        check(appEntries.hasEntryFor("SettingsWebhookScreen"))
+        check(trackingSheet.hasEntryFor("UnifiedTrackEditorRoute"))
+        check("UnifiedTrackEditorScreen(route)" in trackingSheet)
+        check("@Serializable\ndata class UnifiedTrackEditorRoute" in trackingEditor)
+        check("navigator.push(AutoRereadSettingsScreen)" in trackingSettings)
+        check("SettingsWebhookScreen" in settingsSearch)
+        check("onSequelPrequelClick =" in mangaScreen)
+        check("navigator.push(GlobalSearchRoute(entry.title))" in mangaScreen)
+        check("navigator.push(MangaRoute(it))" in mangaScreen)
+    }
+
+    @Test
+    fun `Voyager is absent from active app sources and dependencies`() {
+        val appSources = File("src/main/java").walkTopDown().filter { it.isFile && it.extension == "kt" }
+        val references = appSources.filter { "cafe.adriel.voyager" in it.readText() }.map { it.path }.toList()
+        check(references.isEmpty()) { "Voyager references remain: $references" }
+        check("voyager" !in File("build.gradle.kts").readText().lowercase())
+        check("voyager" !in File("../gradle/libs.versions.toml").readText().lowercase())
+    }
+
+    @Test
+    fun `unified editor route retains every argument across serialization`() {
+        val track = Track(
+            id = 7,
+            mangaId = 11,
+            trackerId = 19,
+            remoteId = 23,
+            libraryId = null,
+            title = "Example",
+            lastChapterRead = 4.0,
+            totalChapters = 20,
+            status = 2,
+            score = 7.5,
+            remoteUrl = "https://example.org/manga",
+            startDate = null,
+            finishDate = null,
+            private = false,
+        )
+        val route = UnifiedTrackEditorRoute(11, track, 19, UnifiedTrackField.START_DATE)
+        val restored = Json.decodeFromString<UnifiedTrackEditorRoute>(Json.encodeToString(route))
+        check(restored == route)
+        check(restored != route.copy(field = UnifiedTrackField.END_DATE))
+    }
+    // KNS <--
 
     /** A directory scanned for route declarations, with the minimum it is expected to contribute. */
     private data class Root(val path: String, val directory: File, val minimum: Int)

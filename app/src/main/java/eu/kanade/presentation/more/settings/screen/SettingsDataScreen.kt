@@ -71,8 +71,8 @@ import logcat.LogPriority
 import mihon.app.di.appGraph
 import mihon.core.navigation.CreateBackupRoute
 import mihon.core.navigation.LocalNavigator
-import mihon.core.navigation.StorageRoute
 import mihon.core.navigation.RestoreBackupRoute
+import mihon.core.navigation.StorageRoute
 import mihon.core.navigation.SyncSettingsSelectorRoute
 import mihon.core.navigation.SyncTriggerOptionsRoute
 import mihon.data.cache.ChapterCache

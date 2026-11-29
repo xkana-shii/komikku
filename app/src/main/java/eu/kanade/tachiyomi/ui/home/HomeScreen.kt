@@ -4,6 +4,7 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
@@ -21,10 +22,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +72,7 @@ import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
+import kotlin.math.abs
 
 @Serializable
 sealed interface TopLevelRoute : NavKey {
@@ -200,7 +205,8 @@ fun HomeScreen() {
         ),
         navigationItemVerticalArrangement = Arrangement.Center,
         navigationItems = {
-            TABS
+            // KNS -->
+            val enabledTabs = TABS
                 // SY -->
                 // Keep the updates/history tabs' own visibility preference, which used to live on
                 // the tabs themselves (`Tab.isEnabled()`).
@@ -211,12 +217,17 @@ fun HomeScreen() {
                         else -> true
                     }
                 }
-                // SY <--
+            // SY <--
+            // KNS <--
+            enabledTabs
                 .fastForEach {
                     NavigationItem(
                         tab = it,
                         tabNavigator = tabNavigator,
                         navigationSuiteType = navigationSuiteType,
+                        // KNS -->
+                        swipeTabs = enabledTabs,
+                        // KNS <--
                         // SY -->
                         alwaysShowLabel = alwaysShowLabel,
                         // SY <--
@@ -305,6 +316,9 @@ private fun NavigationItem(
     tab: TopLevelRoute,
     tabNavigator: Navigator,
     navigationSuiteType: NavigationSuiteType,
+    // KNS -->
+    swipeTabs: List<TopLevelRoute>,
+    // KNS <--
     // SY -->
     alwaysShowLabel: Boolean,
     // SY <--
@@ -314,6 +328,13 @@ private fun NavigationItem(
     val options = tab.options(selected)
 
     NavigationSuiteItem(
+        // KNS -->
+        modifier = if (navigationSuiteType == NavigationSuiteType.NavigationBar) {
+            Modifier.bottomBarSwipe(swipeTabs, tabNavigator)
+        } else {
+            Modifier
+        },
+        // KNS <--
         navigationSuiteType = navigationSuiteType,
         selected = selected,
         onClick = {
@@ -352,6 +373,55 @@ private fun NavigationItem(
         badge = tabBadge(tab),
     )
 }
+
+// KNS -->
+@Composable
+private fun Modifier.bottomBarSwipe(tabs: List<TopLevelRoute>, navigator: Navigator): Modifier {
+    val thresholdPx = with(LocalDensity.current) { BottomBarSwipe.THRESHOLD_DP.dp.toPx() }
+    val currentTabs by rememberUpdatedState(tabs)
+    val currentTab by rememberUpdatedState(navigator.current)
+    return pointerInput(thresholdPx) {
+        var dragX = 0f
+        var dragY = 0f
+        var handled = false
+        fun reset() {
+            dragX = 0f
+            dragY = 0f
+            handled = false
+        }
+        detectDragGestures(
+            onDragStart = { reset() },
+            onDragEnd = { reset() },
+            onDragCancel = { reset() },
+        ) { _, dragAmount ->
+            if (handled) return@detectDragGestures
+            dragX += dragAmount.x
+            dragY += dragAmount.y
+            val tabs = currentTabs
+            val target = BottomBarSwipe.targetIndex(
+                tabCount = tabs.size,
+                currentIndex = tabs.indexOf(currentTab),
+                dragX = dragX,
+                dragY = dragY,
+                thresholdPx = thresholdPx,
+            ) ?: return@detectDragGestures
+            handled = true
+            navigator.replaceAll(tabs[target])
+        }
+    }
+}
+
+internal object BottomBarSwipe {
+    const val THRESHOLD_DP = 48
+
+    fun targetIndex(tabCount: Int, currentIndex: Int, dragX: Float, dragY: Float, thresholdPx: Float): Int? {
+        if (currentIndex !in 0 until tabCount) return null
+        if (abs(dragX) < thresholdPx || abs(dragX) <= abs(dragY)) return null
+        val target = if (dragX < 0) currentIndex + 1 else currentIndex - 1
+        return target.takeIf { it in 0 until tabCount }
+    }
+}
+// KNS <--
 
 @Composable
 private fun tabBadge(tab: TopLevelRoute): (@Composable () -> Unit)? {

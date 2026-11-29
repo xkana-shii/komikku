@@ -99,7 +99,7 @@ divergences:
 - **Metro DI** (`dev.zacsweers.metro` + `metrox-viewmodel`) replacing Injekt, with the `AppGraph`
   dependency graph and `AppBindings`/`DatabaseBindings` binding containers.
 - **Preference getters are properties** (`val`, not `fun`) — ported from Mihon #3091 / SY #3091.
-- **Jetpack AndroidX ViewModel** — screens use `ViewModel`; Voyager is kept for navigation only.
+- **Jetpack AndroidX ViewModel** — screens use `ViewModel`; Navigation 3 owns route stacks and destinations.
 - **`WebGPU` renderer (`ca.mpreg:webgpuviewer`)** plus the **mpreg `ca.mpreg:imagedecoder`** and
   progressive rendering; SSIV remains for the non-high-quality modes. Mihon's **v0.21.0 release**
   reverted it (`f45d0ad31d`, release-tag only — it was experimental and unstable, with ~17 follow-up

@@ -11,6 +11,23 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+### Fixed
+- Completed the Navigation 3 conversion for the fork's unified tracker editor and auto-reread settings. Tracker edits again reach every linked tracker through the shared update queue, with failure feedback.
+- Restored swipe navigation between enabled phone bottom-bar tabs, and restored local-open, search and browser actions for sequel/prequel titles.
+- Restored webhook settings navigation and search discovery, incoming chapter counts in History and MangaDex duplicate dialogs, and the fork's GitHub link in About.
+- Restored the duplicate-check progress dialog in MangaDex follows so the checking state remains visible and cancelable.
+- Reused the manga already loaded for E-Hentai chapter continuation, avoiding a second lookup during refresh.
+- Reconnected colored bookmarks in Updates and corrected update-route arguments after the navigation migration.
+- Restored library subcategory navigation and category refresh targeting, the custom splash treatment, and the Cloudflare verification host lifecycle after the navigation port.
+- Restored category selection when creating a backup, source-category filtering in global search, and duplicate-check feedback and incoming chapter counts in source browsing.
+- Restored the duplicate check before adding a single manga from source browsing or MangaDex follows.
+- Corrected the app name shown in onboarding and other strings to Komikku, including the Discord description and Korean security messages.
+
+### Technical
+- Removed the Voyager compatibility bridge and app dependency. Added route registration and architecture checks for fork destinations.
+- Updated chapter continuation test fixtures for the visibility and chapter lookup dependencies used by the migrated domain implementation.
+- Updated MyAnimeList and remote-update test fixtures for the current OAuth client accessor and tracker-metadata dependency.
+
 ### Added
 - Interactive Cloudflare verification: when a request in the foreground (browse, search, details, chapter lists, reader pages) meets a challenge that needs a human, a dialog titled "Cloudflare verification" ("<host> wants to verify you're human.") hosts the challenge WebView with Cancel, Expand and Retry. Each verification is one forward-only state machine (the first terminal state wins, so a late success after Cancel is ignored), challenges that need the user go through a bounded FIFO queue with one dialog at a time and never replace each other, and one monotonic 150 s deadline covers queue wait plus interaction (30 s for the automatic phase). Requests that were waiting on a host the user cancelled fail with it instead of opening another dialog. The dialog follows the activity in the foreground (main screen or reader), survives switching between them and rotation, and has no fixed sizes. A challenge detected by `cf-mitigated` that neither finishes nor announces itself is handed to the user after 12 s. A clearance that is rejected on the retried request fails it instead of looping. In the background nothing changes: the request fails. Covered by unit tests of the state machine, queue and host ownership; not tried on a device.
 - The Cloudflare check dialog now shows only the verification widget instead of the whole challenge page: the challenge page reports the widget's position through the existing message channel and the WebView is cropped and scrolled to it (title "Cloudflare check", "<host> wants to check you're human."; Expand and Collapse are text buttons because the icon set has no fullscreen icon). When the widget can't be located, as with a full-page interstitial or before the page reported it, the page is shown and Expand gives it the whole screen. The report is parsed by `WidgetBounds`, covered by unit tests; not tried on a device.

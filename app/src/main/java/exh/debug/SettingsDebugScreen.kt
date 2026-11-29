@@ -68,12 +68,6 @@ data class DebugToggle(val name: String, val pref: PreferenceMutableState<Boolea
 @Composable
 fun SettingsDebugScreen() {
     val scope = rememberCoroutineScope()
-    // KMK -->
-    // val navigator = LocalNavigator.currentOrThrow
-    // DisposableEffect(Unit) {
-    //     onDispose { navigator.pop() }
-    // }
-    // KMK <--
     val functions by produceState<List<Pair<KFunction<*>, String>>?>(initialValue = null) {
         value = withContext(Dispatchers.Default) {
             DebugFunctions::class.declaredFunctions.filter {

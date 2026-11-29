@@ -7,6 +7,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
@@ -86,12 +87,15 @@ class GetNextChaptersVisibilityTest {
         coEvery { getMergedChapters.await(manga.id, any(), any()) } returns chapters
         val getManga = mockk<GetManga>()
         coEvery { getManga.await(manga.id) } returns manga
+        val getChapter = mockk<GetChapter>()
+        coEvery { getChapter.await(any<Long>()) } answers { chapters.find { it.id == firstArg<Long>() } }
         val store = InMemoryPreferenceStore()
         return GetNextChapters(
             getChaptersByMangaId = getChapters,
             getMergedChaptersByMangaId = getMergedChapters,
             getManga = getManga,
             chapterVisibility = ChapterVisibility(LibraryPreferences(store)),
+            getChapter = getChapter,
         )
     }
 
