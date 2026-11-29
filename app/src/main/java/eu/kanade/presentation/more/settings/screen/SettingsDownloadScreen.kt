@@ -1,6 +1,5 @@
 package eu.kanade.presentation.more.settings.screen
 
-import android.text.format.Formatter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
@@ -11,21 +10,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.fastMap
-import androidx.core.content.ContextCompat
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
-import eu.kanade.tachiyomi.data.download.OrphanedDownloadScanManager
-import komikun.download.FilteredDownloadCleanupWorker
-import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
-import mihon.core.navigation.LocalNavigator
-import mihon.core.navigation.OrphanedDownloadsRoute
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
-import tachiyomi.i18n.kun.KUNMR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -53,6 +45,13 @@ data object SettingsDownloadScreen : SearchableSettings {
                 preference = downloadPreferences.saveChaptersAsCBZ,
                 title = stringResource(MR.strings.save_chapter_as_cbz),
             ),
+            // KNS -->
+            Preference.PreferenceItem.SwitchPreference(
+                preference = downloadPreferences.triggerChapterRename,
+                title = stringResource(KMR.strings.trigger_chapter_rename),
+                subtitle = stringResource(KMR.strings.trigger_chapter_rename_summary),
+            ),
+            // KNS <--
             Preference.PreferenceItem.SliderPreference(
                 preference = downloadPreferences.parallelSourceLimit,
                 valueRange = 1..10,
@@ -76,9 +75,6 @@ data object SettingsDownloadScreen : SearchableSettings {
             // KMK -->
             getDownloadCacheRenewInterval(downloadPreferences = downloadPreferences),
             // KMK <--
-            // KUN -->
-            getOrphanedDownloadsGroup(downloadPreferences = downloadPreferences),
-            // KUN <--
         )
     }
 
@@ -87,9 +83,6 @@ data object SettingsDownloadScreen : SearchableSettings {
         downloadPreferences: DownloadPreferences,
         categories: List<Category>,
     ): Preference.PreferenceGroup {
-        // KUN -->
-        val context = LocalContext.current
-        // KUN <--
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_delete_chapters),
             preferenceItems = listOf(
@@ -117,32 +110,6 @@ data object SettingsDownloadScreen : SearchableSettings {
                     downloadPreferences = downloadPreferences,
                     categories = { categories },
                 ),
-                // KUN -->
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = downloadPreferences.removeFilteredDownloads,
-                    title = stringResource(KUNMR.strings.pref_remove_filtered_downloads),
-                    subtitle = stringResource(KUNMR.strings.pref_remove_filtered_downloads_summary),
-                    // Only the sweep is (un)scheduled here — no immediate deletion: the grace period is
-                    // the feature, so a download must survive a flip of this switch. Turning it on does
-                    // start one discovery-only pass right away, for downloads a filter hid before the
-                    // switch existed (their grace period starts now instead of an hour from now); that
-                    // pass can stamp a chapter but never delete one.
-                    onValueChanged = { enabled ->
-                        // The framework writes the preference *after* this callback returns
-                        // (`PreferenceItem.kt`: `if (item.onValueChanged(newValue)) item.preference.set(…)`),
-                        // so the work below must be posted to run after that write: cancelling while the
-                        // stored value still reads `true` lets an in-flight sweep pass its guard and
-                        // re-stamp the queue after the clear, and starting the immediate pass while it
-                        // still reads `false` makes that pass a no-op. Same shape as the app-update job
-                        // in `SettingsAdvancedScreen`.
-                        ContextCompat.getMainExecutor(context).execute {
-                            FilteredDownloadCleanupWorker.setupTask(context, enabled)
-                            if (enabled) FilteredDownloadCleanupWorker.enqueueImmediate(context)
-                        }
-                        true
-                    },
-                ),
-                // KUN <--
             ),
         )
     }
@@ -243,52 +210,6 @@ data object SettingsDownloadScreen : SearchableSettings {
             ),
         )
     }
-
-    // KUN -->
-    @Composable
-    private fun getOrphanedDownloadsGroup(
-        downloadPreferences: DownloadPreferences,
-    ): Preference.PreferenceGroup {
-        val navigator = LocalNavigator.current
-        val context = LocalContext.current
-        // The app-scoped scan, so this row reports a scan started from the screen (and a scan that
-        // keeps running after the screen is popped) instead of a static description.
-        val scanManager = remember { context.appGraph.orphanedDownloadScanManager }
-        val scanState by scanManager.state.collectAsState()
-        return Preference.PreferenceGroup(
-            title = stringResource(KUNMR.strings.pref_category_orphaned_downloads),
-            preferenceItems = listOf(
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = downloadPreferences.removeOrphanedDownloads,
-                    title = stringResource(KUNMR.strings.pref_remove_orphaned_downloads),
-                    subtitle = stringResource(KUNMR.strings.pref_remove_orphaned_downloads_summary),
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(KUNMR.strings.pref_orphaned_downloads_scan),
-                    subtitle = when (val state = scanState) {
-                        is OrphanedDownloadScanManager.State.Idle ->
-                            stringResource(KUNMR.strings.pref_orphaned_downloads_scan_summary)
-                        is OrphanedDownloadScanManager.State.Stopped ->
-                            stringResource(KUNMR.strings.orphaned_downloads_stopped)
-                        is OrphanedDownloadScanManager.State.Running -> if (state.total > 0) {
-                            stringResource(KUNMR.strings.orphaned_downloads_progress, state.scanned, state.total)
-                        } else {
-                            stringResource(KUNMR.strings.orphaned_downloads_scanning)
-                        }
-                        is OrphanedDownloadScanManager.State.Ready -> stringResource(
-                            KUNMR.strings.orphaned_downloads_summary,
-                            state.items.size,
-                            Formatter.formatFileSize(context, state.items.sumOf { it.sizeBytes }),
-                        )
-                        is OrphanedDownloadScanManager.State.Failed ->
-                            stringResource(KUNMR.strings.orphaned_downloads_scan_failed_short)
-                    },
-                    onClick = { navigator.push(OrphanedDownloadsRoute) },
-                ),
-            ),
-        )
-    }
-    // KUN <--
 
     // KMK -->
     @Composable

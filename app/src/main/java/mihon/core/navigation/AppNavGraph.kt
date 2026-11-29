@@ -5,20 +5,16 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import eu.kanade.presentation.more.settings.screen.DiscordAccountsScreen
 import eu.kanade.presentation.more.settings.screen.SettingsAdvancedScreen
-import eu.kanade.presentation.more.settings.screen.SettingsAnkiScreen
 import eu.kanade.presentation.more.settings.screen.SettingsAppearanceScreen
 import eu.kanade.presentation.more.settings.screen.SettingsBrowseScreen
 import eu.kanade.presentation.more.settings.screen.SettingsConnectionScreen
 import eu.kanade.presentation.more.settings.screen.SettingsDataScreen
-import eu.kanade.presentation.more.settings.screen.SettingsDictionaryPopupScreen
-import eu.kanade.presentation.more.settings.screen.SettingsDictionaryScreen
 import eu.kanade.presentation.more.settings.screen.SettingsDiscordScreen
 import eu.kanade.presentation.more.settings.screen.SettingsDownloadScreen
 import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
 import eu.kanade.presentation.more.settings.screen.SettingsLibraryScreen
 import eu.kanade.presentation.more.settings.screen.SettingsMainScreen
 import eu.kanade.presentation.more.settings.screen.SettingsMangadexScreen
-import eu.kanade.presentation.more.settings.screen.SettingsOcrScreen
 import eu.kanade.presentation.more.settings.screen.SettingsReaderScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSearchScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen
@@ -26,7 +22,6 @@ import eu.kanade.presentation.more.settings.screen.SettingsTrackingScreen
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.presentation.more.settings.screen.about.OpenSourceLicensesScreen
 import eu.kanade.presentation.more.settings.screen.advanced.ClearDatabaseScreen
-import eu.kanade.presentation.more.settings.screen.advanced.OrphanedDownloadsScreen
 import eu.kanade.presentation.more.settings.screen.appearance.AppCustomThemeColorPickerScreen
 import eu.kanade.presentation.more.settings.screen.appearance.AppLanguageScreen
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
@@ -54,10 +49,6 @@ import eu.kanade.tachiyomi.ui.category.biometric.BiometricTimesScreen
 import eu.kanade.tachiyomi.ui.category.genre.SortTagScreen
 import eu.kanade.tachiyomi.ui.category.sources.SourceCategoryScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
-import eu.kanade.tachiyomi.ui.dictionary.DictionaryAudioSettingsScreen
-import eu.kanade.tachiyomi.ui.dictionary.DictionaryBackupImportScreen
-import eu.kanade.tachiyomi.ui.dictionary.DictionaryManagementScreen
-import eu.kanade.tachiyomi.ui.dictionary.DictionaryTab
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.home.HomeScreen
@@ -68,7 +59,6 @@ import eu.kanade.tachiyomi.ui.manga.PaletteScreen
 import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialog
 import eu.kanade.tachiyomi.ui.more.ComingUpdatesScreen
-import eu.kanade.tachiyomi.ui.more.DictionaryOcrSetupScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.more.WhatsNewScreen
@@ -273,9 +263,6 @@ fun EntryProviderScope<NavKey>.appEntries() {
     // KUN -->
     // The screens this fork adds on top of upstream's registry. Every fork route must be listed
     // here: a `Navigator.push` of an unregistered route renders nothing.
-    entry<TopLevelRoute.Dictionary> {
-        DictionaryTab()
-    }
     entry<SmartSearchRoute> { route ->
         SourcesScreenRoot(SmartSearchConfig(route.origTitle, route.origMangaId))
     }
@@ -332,18 +319,6 @@ fun EntryProviderScope<NavKey>.appEntries() {
             digest = route.digest,
         )
     }
-    entry<DictionaryOcrSetupRoute> {
-        DictionaryOcrSetupScreen()
-    }
-    entry<DictionaryManagementRoute> {
-        DictionaryManagementScreen()
-    }
-    entry<DictionaryAudioSettingsRoute> {
-        DictionaryAudioSettingsScreen()
-    }
-    entry<DictionaryBackupImportRoute> {
-        DictionaryBackupImportScreen()
-    }
     entry<SortTagRoute> {
         SortTagScreen()
     }
@@ -355,9 +330,6 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<AppCustomThemeColorPickerRoute> {
         AppCustomThemeColorPickerScreen()
-    }
-    entry<OrphanedDownloadsRoute> {
-        OrphanedDownloadsScreen()
     }
     entry<SyncSettingsSelectorRoute> {
         SyncSettingsSelector()
@@ -382,18 +354,6 @@ fun EntryProviderScope<NavKey>.appEntries() {
 
     entry<SettingsConnectionScreen> {
         SettingsConnectionScreen.Content()
-    }
-    entry<SettingsDictionaryScreen> {
-        SettingsDictionaryScreen.Content()
-    }
-    entry<SettingsDictionaryPopupScreen> {
-        SettingsDictionaryPopupScreen.Content()
-    }
-    entry<SettingsAnkiScreen> {
-        SettingsAnkiScreen.Content()
-    }
-    entry<SettingsOcrScreen> {
-        SettingsOcrScreen.Content()
     }
     entry<SettingsDiscordScreen> {
         SettingsDiscordScreen.Content()

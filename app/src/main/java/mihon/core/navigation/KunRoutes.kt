@@ -22,26 +22,10 @@ data object BiometricTimesRoute : NavKey
 data object AppCustomThemeColorPickerRoute : NavKey
 
 @Serializable
-data object OrphanedDownloadsRoute : NavKey
-
-@Serializable
 data object SyncSettingsSelectorRoute : NavKey
 
 @Serializable
 data object SyncTriggerOptionsRoute : NavKey
-
-@Serializable
-data object DictionaryManagementRoute : NavKey
-
-@Serializable
-data object DictionaryAudioSettingsRoute : NavKey
-
-@Serializable
-data object DictionaryBackupImportRoute : NavKey
-
-/** The one-time dictionary/OCR setup screen (see `DictionaryOcrSetupPolicy`). */
-@Serializable
-data object DictionaryOcrSetupRoute : NavKey
 
 @Serializable
 data object LibraryUpdateErrorRoute : NavKey

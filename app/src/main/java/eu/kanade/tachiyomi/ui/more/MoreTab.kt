@@ -20,85 +20,91 @@ import eu.kanade.core.preference.asState
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.more.MoreScreen
-import eu.kanade.presentation.more.settings.screen.SettingsDataScreen
-import eu.kanade.presentation.more.settings.screen.openSettings
+import eu.kanade.presentation.util.Tab
 import eu.kanade.presentation.util.rememberAnimatedVectorPainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.ui.home.TopLevelRoute
+import eu.kanade.tachiyomi.ui.category.CategoryScreen
+import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
+import eu.kanade.tachiyomi.ui.history.HistoryTab
+import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
+import eu.kanade.tachiyomi.ui.setting.SettingsScreen
+import eu.kanade.tachiyomi.ui.stats.StatsScreen
+import eu.kanade.tachiyomi.ui.updates.UpdatesTab
+import exh.ui.batchadd.BatchAddScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import mihon.core.navigation.AboutRoute
-import mihon.core.navigation.BatchAddRoute
-import mihon.core.navigation.CategoryRoute
-import mihon.core.navigation.DownloadQueueRoute
-import mihon.core.navigation.HistoryTabRoute
-import mihon.core.navigation.LibraryUpdateErrorRoute
-import mihon.core.navigation.LocalNavigator
-import mihon.core.navigation.StatsRoute
-import mihon.core.navigation.UpdatesTabRoute
-import mihon.presentation.core.util.isTabletUi
-import tachiyomi.core.common.preference.DictionaryOcrPreferences
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
-@Composable
-fun MoreTab() {
-    val context = LocalContext.current
-    val navigator = LocalNavigator.current
-    val isTabletUi = isTabletUi()
-    val viewModel = metroViewModel<MoreViewModel>()
-    val downloadQueueState by viewModel.downloadQueueState.collectAsState()
-    MoreScreen(
-        downloadQueueStateProvider = { downloadQueueState },
-        downloadedOnly = viewModel.downloadedOnly,
-        onDownloadedOnlyChange = { viewModel.downloadedOnly = it },
-        incognitoMode = viewModel.incognitoMode,
-        onIncognitoModeChange = { viewModel.incognitoMode = it },
-        // SY -->
-        showNavUpdates = viewModel.showNavUpdates,
-        showNavHistory = viewModel.showNavHistory,
-        // SY <--
-        // KUN -->
-        showDictionary = viewModel.showDictionary,
-        onClickDictionary = { navigator.push(TopLevelRoute.Dictionary) },
-        // KUN <--
-        onClickDownloadQueue = { navigator.push(DownloadQueueRoute) },
-        onClickCategories = { navigator.push(CategoryRoute) },
-        onClickStats = { navigator.push(StatsRoute) },
-        onClickDataAndStorage = {
-            navigator.openSettings(SettingsDataScreen, isTabletUi)
-        },
-        onClickSettings = { navigator.openSettings(twoPane = isTabletUi) },
-        onClickAbout = { navigator.openSettings(AboutRoute, isTabletUi) },
-        // SY -->
-        onClickBatchAdd = { navigator.push(BatchAddRoute) },
-        onClickUpdates = { navigator.push(UpdatesTabRoute) },
-        onClickHistory = { navigator.push(HistoryTabRoute) },
-        // SY <--
-        // KMK -->
-        onClickLibraryUpdateErrors = { navigator.push(LibraryUpdateErrorRoute) },
-        // KMK <--
-    )
+data object MoreTab : Tab {
+    @Suppress("unused")
+    private fun readResolve(): Any = MoreTab
 
-    ResultEffect<Unit>(resultKey = TopLevelRoute.More.reselectEventKey) {
-        navigator.openSettings(twoPane = isTabletUi)
-    }
-
-    // AM (DISCORD) -->
-    LaunchedEffect(Unit) {
-        with(DiscordRPCService) {
-            discordScope.launchIO { setScreen(context, DiscordScreen.MORE) }
+    override val options: TabOptions
+        @Composable
+        get() {
+            val isSelected = LocalTabNavigator.current.current.key == key
+            val enter = AnimatedImageVector.animatedVectorResource(R.drawable.animated_more_enter)
+            val exit = AnimatedImageVector.animatedVectorResource(R.drawable.animated_more_exit)
+            return TabOptions(
+                index = 4u,
+                title = stringResource(MR.strings.label_more),
+                icon = rememberAnimatedVectorPainter(enter, exit, isSelected),
+            )
         }
+
+    override suspend fun onReselect(navigator: Navigator) {
+        navigator.push(SettingsScreen())
     }
-    // <-- AM (DISCORD)
+
+    @Composable
+    override fun Content() {
+        val context = LocalContext.current
+        val navigator = LocalNavigator.currentOrThrow
+        val viewModel = metroViewModel<MoreViewModel>()
+        val downloadQueueState by viewModel.downloadQueueState.collectAsState()
+        MoreScreen(
+            downloadQueueStateProvider = { downloadQueueState },
+            downloadedOnly = viewModel.downloadedOnly,
+            onDownloadedOnlyChange = { viewModel.downloadedOnly = it },
+            incognitoMode = viewModel.incognitoMode,
+            onIncognitoModeChange = { viewModel.incognitoMode = it },
+            // SY -->
+            showNavUpdates = viewModel.showNavUpdates,
+            showNavHistory = viewModel.showNavHistory,
+            // SY <--
+            onClickDownloadQueue = { navigator.push(DownloadQueueScreen) },
+            onClickCategories = { navigator.push(CategoryScreen()) },
+            onClickStats = { navigator.push(StatsScreen()) },
+            onClickDataAndStorage = { navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage)) },
+            onClickSettings = { navigator.push(SettingsScreen()) },
+            onClickAbout = { navigator.push(SettingsScreen(SettingsScreen.Destination.About)) },
+            // SY -->
+            onClickBatchAdd = { navigator.push(BatchAddScreen()) },
+            onClickUpdates = { navigator.push(UpdatesTab) },
+            onClickHistory = { navigator.push(HistoryTab) },
+            // SY <--
+            // KMK -->
+            onClickLibraryUpdateErrors = { navigator.push(LibraryUpdateErrorScreen()) },
+            // KMK <--
+        )
+
+        // AM (DISCORD) -->
+        LaunchedEffect(Unit) {
+            with(DiscordRPCService) {
+                discordScope.launchIO { setScreen(context, DiscordScreen.MORE) }
+            }
+        }
+        // <-- AM (DISCORD)
+    }
 }
 
 @Inject
@@ -110,9 +116,6 @@ class MoreViewModel(
     // SY -->
     uiPreferences: UiPreferences,
     // SY <--
-    // KUN -->
-    dictionaryOcrPreferences: DictionaryOcrPreferences,
-    // KUN <--
 ) : ViewModel() {
 
     var downloadedOnly by preferences.downloadedOnly.asState(viewModelScope)
@@ -122,12 +125,6 @@ class MoreViewModel(
     val showNavUpdates by uiPreferences.showNavUpdates.asState(viewModelScope)
     val showNavHistory by uiPreferences.showNavHistory.asState(viewModelScope)
     // SY <--
-    // KUN -->
-    val showNavDictionary by uiPreferences.showNavDictionary.asState(viewModelScope)
-    val dictionaryOcrEnabled by dictionaryOcrPreferences.enabled.asState(viewModelScope)
-    val showDictionary: Boolean
-        get() = dictionaryOcrEnabled && !showNavDictionary
-    // KUN <--
 
     private var _downloadQueueState: MutableStateFlow<DownloadQueueState> = MutableStateFlow(DownloadQueueState.Stopped)
     val downloadQueueState: StateFlow<DownloadQueueState> = _downloadQueueState.asStateFlow()

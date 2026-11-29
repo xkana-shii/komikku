@@ -41,115 +41,142 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 
-@Composable
-fun UpdatesTab() {
-    val context = LocalContext.current
-    val navigator = LocalNavigator.current
-    val resultBus = LocalResultEventBus.current
-    val viewModel = metroViewModel<UpdatesViewModel>()
-    val settingsViewModel = metroViewModel<UpdatesSettingsViewModel>()
-    val state by viewModel.state.collectAsStateWithLifecycle()
+data object UpdatesTab : Tab {
+    @Suppress("unused")
+    private fun readResolve(): Any = UpdatesTab
 
-    // KMK -->
-    val usePanoramaCover by settingsViewModel.updatesPreferences.usePanoramaCover.collectAsState()
-    // KMK <--
-
-    UpdateScreen(
-        state = state,
-        snackbarHostState = viewModel.snackbarHostState,
-        lastUpdated = viewModel.lastUpdated,
-        // SY -->
-        preserveReadingPosition = viewModel.preserveReadingPosition,
-        // SY <--
-        onClickCover = { item -> navigator.push(MangaRoute(item.update.mangaId)) },
-        onSelectAll = viewModel::toggleAllSelection,
-        onInvertSelection = viewModel::invertSelection,
-        onUpdateLibrary = viewModel::updateLibrary,
-        onDownloadChapter = viewModel::downloadChapters,
-        onMultiBookmarkClicked = viewModel::bookmarkUpdates,
-        onMultiMarkAsReadClicked = viewModel::markUpdatesRead,
-        onMultiDeleteClicked = viewModel::showConfirmDeleteChapters,
-        // KMK -->
-        updateSwipeStartAction = viewModel.chapterSwipeStartAction,
-        updateSwipeEndAction = viewModel.chapterSwipeEndAction,
-        onUpdateSwipe = viewModel::updateSwipe,
-        // KMK <--
-        onUpdateSelected = viewModel::toggleSelection,
-        onOpenChapter = {
-            val intent = ReaderActivity.newIntent(context, it.update.mangaId, it.update.chapterId)
-            context.startActivity(intent)
-        },
-        onCalendarClicked = { navigator.push(UpcomingRoute) },
-        onFilterClicked = viewModel::showFilterDialog,
-        hasActiveFilters = state.hasActiveFilters,
-        // KMK -->
-        usePanoramaCover = usePanoramaCover,
-        collapseToggle = viewModel::toggleExpandedState,
-        // KMK <--
-    )
-
-    val onDismissDialog = { viewModel.setDialog(null) }
-    when (val dialog = state.dialog) {
-        is UpdatesViewModel.Dialog.DeleteConfirmation -> {
-            UpdatesDeleteConfirmationDialog(
-                onDismissRequest = onDismissDialog,
-                onConfirm = { viewModel.deleteChapters(dialog.toDelete) },
+    override val options: TabOptions
+        @Composable
+        get() {
+            val isSelected = LocalTabNavigator.current.current.key == key
+            val image = AnimatedImageVector.animatedVectorResource(R.drawable.animated_updates)
+            return TabOptions(
+                index = 1u,
+                title = stringResource(MR.strings.label_recent_updates),
+                icon = rememberAnimatedVectorPainter(image, isSelected),
             )
         }
-        is UpdatesViewModel.Dialog.FilterSheet -> {
-            UpdatesFilterDialog(
-                onDismissRequest = onDismissDialog,
-                viewModel = settingsViewModel,
-            )
-        }
-        null -> {}
+
+    override suspend fun onReselect(navigator: Navigator) {
+        navigator.push(DownloadQueueScreen)
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.events.collectLatest { event ->
-            when (event) {
-                Event.InternalError -> viewModel.snackbarHostState.showSnackbar(
-                    context.stringResource(MR.strings.internal_error),
+    // SY -->
+    @Composable
+    override fun isEnabled(): Boolean {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        return remember {
+            context.appGraph.uiPreferences.showNavUpdates.asState(scope)
+        }.value
+    }
+    // SY <--
+
+    @Composable
+    override fun Content() {
+        val context = LocalContext.current
+        val navigator = LocalNavigator.currentOrThrow
+        val viewModel = metroViewModel<UpdatesViewModel>()
+        val settingsViewModel = metroViewModel<UpdatesSettingsViewModel>()
+        val state by viewModel.state.collectAsStateWithLifecycle()
+
+        // KMK -->
+        val usePanoramaCover by settingsViewModel.updatesPreferences.usePanoramaCover.collectAsState()
+        // KMK <--
+
+        UpdateScreen(
+            state = state,
+            snackbarHostState = viewModel.snackbarHostState,
+            lastUpdated = viewModel.lastUpdated,
+            // SY -->
+            preserveReadingPosition = viewModel.preserveReadingPosition,
+            // SY <--
+            onClickCover = { item -> navigator.push(MangaScreen(item.update.mangaId)) },
+            onSelectAll = viewModel::toggleAllSelection,
+            onInvertSelection = viewModel::invertSelection,
+            onUpdateLibrary = viewModel::updateLibrary,
+            onDownloadChapter = viewModel::downloadChapters,
+            onMultiBookmarkClicked = viewModel::bookmarkUpdates,
+            onMultiMarkAsReadClicked = viewModel::markUpdatesRead,
+            onMultiDeleteClicked = viewModel::showConfirmDeleteChapters,
+            // KNS -->
+            onBookmarkColorSelected = viewModel::setBookmarkColor,
+            // KNS <--
+            // KMK -->
+            updateSwipeStartAction = viewModel.chapterSwipeStartAction,
+            updateSwipeEndAction = viewModel.chapterSwipeEndAction,
+            onUpdateSwipe = viewModel::updateSwipe,
+            // KMK <--
+            onUpdateSelected = viewModel::toggleSelection,
+            onOpenChapter = {
+                val intent = ReaderActivity.newIntent(context, it.update.mangaId, it.update.chapterId)
+                context.startActivity(intent)
+            },
+            onCalendarClicked = { navigator.push(UpcomingScreen()) },
+            onFilterClicked = viewModel::showFilterDialog,
+            hasActiveFilters = state.hasActiveFilters,
+            // KMK -->
+            usePanoramaCover = usePanoramaCover,
+            collapseToggle = viewModel::toggleExpandedState,
+            // KMK <--
+        )
+
+        val onDismissDialog = { viewModel.setDialog(null) }
+        when (val dialog = state.dialog) {
+            is UpdatesViewModel.Dialog.DeleteConfirmation -> {
+                UpdatesDeleteConfirmationDialog(
+                    onDismissRequest = onDismissDialog,
+                    onConfirm = { viewModel.deleteChapters(dialog.toDelete) },
                 )
-                is Event.LibraryUpdateTriggered -> {
-                    val msg = if (event.started) {
-                        MR.strings.updating_library
-                    } else {
-                        MR.strings.update_already_running
+            }
+            is UpdatesViewModel.Dialog.FilterSheet -> {
+                UpdatesFilterDialog(
+                    onDismissRequest = onDismissDialog,
+                    viewModel = settingsViewModel,
+                )
+            }
+            null -> {}
+        }
+
+        LaunchedEffect(Unit) {
+            viewModel.events.collectLatest { event ->
+                when (event) {
+                    Event.InternalError -> viewModel.snackbarHostState.showSnackbar(
+                        context.stringResource(MR.strings.internal_error),
+                    )
+                    is Event.LibraryUpdateTriggered -> {
+                        val msg = if (event.started) {
+                            MR.strings.updating_library
+                        } else {
+                            MR.strings.update_already_running
+                        }
+                        viewModel.snackbarHostState.showSnackbar(context.stringResource(msg))
                     }
-                    viewModel.snackbarHostState.showSnackbar(context.stringResource(msg))
                 }
             }
         }
-    }
 
-    LaunchedEffect(state.selectionMode) {
-        resultBus.sendResult(
-            result = ShowBottomNavEvent(!state.selectionMode),
-        )
-    }
-
-    LaunchedEffect(state.isLoading) {
-        if (!state.isLoading) {
-            (context as? MainActivity)?.ready = true
-
-            // AM (DISCORD) -->
-            with(DiscordRPCService) {
-                discordScope.launchIO { setScreen(context, DiscordScreen.UPDATES) }
-            }
-            // <-- AM (DISCORD)
+        LaunchedEffect(state.selectionMode) {
+            HomeScreen.showBottomNav(!state.selectionMode)
         }
-    }
 
-    ResultEffect<Unit>(resultKey = TopLevelRoute.Updates.reselectEventKey) {
-        navigator.push(DownloadQueueRoute)
-    }
+        LaunchedEffect(state.isLoading) {
+            if (!state.isLoading) {
+                (context as? MainActivity)?.ready = true
 
-    DisposableEffect(Unit) {
-        viewModel.resetNewUpdatesCount()
-
-        onDispose {
+                // AM (DISCORD) -->
+                with(DiscordRPCService) {
+                    discordScope.launchIO { setScreen(context, DiscordScreen.UPDATES) }
+                }
+                // <-- AM (DISCORD)
+            }
+        }
+        DisposableEffect(Unit) {
             viewModel.resetNewUpdatesCount()
+
+            onDispose {
+                viewModel.resetNewUpdatesCount()
+            }
         }
     }
 }

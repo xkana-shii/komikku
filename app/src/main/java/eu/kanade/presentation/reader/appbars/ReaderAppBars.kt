@@ -41,6 +41,7 @@ import eu.kanade.presentation.reader.components.ChapterNavigator
 import eu.kanade.presentation.reader.components.ChapterNavigatorType
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.presentation.core.components.material.padding
 
 private val readerBarsSlideAnimationSpec = tween<IntOffset>(200)
@@ -56,6 +57,11 @@ fun ReaderAppBars(
     onClickTopAppBar: () -> Unit,
     bookmarked: Boolean,
     onToggleBookmarked: () -> Unit,
+    // KNS -->
+    bookmarkColor: Int,
+    onBookmarkColorSelected: (BookmarkColor) -> Unit,
+    automationControls: (@Composable () -> Unit)? = null,
+    // KNS <--
     onOpenInWebView: (() -> Unit)?,
     onOpenInBrowser: (() -> Unit)?,
     onShare: (() -> Unit)?,
@@ -79,25 +85,8 @@ fun ReaderAppBars(
     onClickCropBorder: () -> Unit,
     onClickSettings: () -> Unit,
     // SY -->
-    isExhToolsVisible: Boolean,
-    onSetExhUtilsVisibility: (Boolean) -> Unit,
-    isAutoScroll: Boolean,
-    isAutoScrollEnabled: Boolean,
-    onToggleAutoscroll: (Boolean) -> Unit,
-    autoScrollGesturesSupported: Boolean,
-    autoScrollGesturesEnabled: Boolean,
-    onSetAutoScrollGesturesEnabled: (Boolean) -> Unit,
-    onClickAutoScrollGesturesHelp: () -> Unit,
-    autoScrollGestureToastsEnabled: Boolean,
-    onSetAutoScrollGestureToastsEnabled: (Boolean) -> Unit,
-    onClickAutoScrollGestureToastsHelp: () -> Unit,
-    autoScrollFrequency: String,
-    onSetAutoScrollFrequency: (String) -> Unit,
-    onClickAutoScrollHelp: () -> Unit,
     onClickRetryAll: () -> Unit,
-    onClickRetryAllHelp: () -> Unit,
     onClickBoostPage: () -> Unit,
-    onClickBoostPageHelp: () -> Unit,
     currentPageText: String,
     enabledButtons: Set<String>,
     currentReadingMode: ReadingMode,
@@ -107,11 +96,6 @@ fun ReaderAppBars(
     onClickPageLayout: () -> Unit,
     onClickShiftPage: () -> Unit,
     // SY <--
-    // KUN -->
-    ocrEnabled: Boolean,
-    onClickOcr: () -> Unit,
-    onLongClickOcr: (() -> Unit)? = null,
-    // KUN <--
 ) {
     val backgroundColor = MaterialTheme.colorScheme
         .surfaceColorAtElevation(3.dp)
@@ -139,8 +123,6 @@ fun ReaderAppBars(
                     mangaTitle = mangaTitle,
                     chapterTitle = chapterTitle,
                     navigateUp = navigateUp,
-                    bookmarked = bookmarked,
-                    onToggleBookmarked = onToggleBookmarked,
                     // SY -->
                     onOpenInWebView = null, // onOpenInWebView,
                     onOpenInBrowser = null, // onOpenInBrowser,
@@ -148,31 +130,17 @@ fun ReaderAppBars(
                     // SY <--
                 )
                 // SY -->
+                // KNS --> the previous personal fork's action row: bookmark, retry all, boost page
                 ExhUtils(
-                    isVisible = isExhToolsVisible,
-                    onSetExhUtilsVisibility = onSetExhUtilsVisibility,
                     backgroundColor = backgroundColor,
-                    isAutoScroll = isAutoScroll,
-                    isAutoScrollEnabled = isAutoScrollEnabled,
-                    onToggleAutoscroll = onToggleAutoscroll,
-                    autoScrollGesturesSupported = autoScrollGesturesSupported,
-                    autoScrollGesturesEnabled = autoScrollGesturesEnabled,
-                    onSetAutoScrollGesturesEnabled = onSetAutoScrollGesturesEnabled,
-                    onClickAutoScrollGesturesHelp = onClickAutoScrollGesturesHelp,
-                    autoScrollGestureToastsEnabled = autoScrollGestureToastsEnabled,
-                    onSetAutoScrollGestureToastsEnabled = onSetAutoScrollGestureToastsEnabled,
-                    onClickAutoScrollGestureToastsHelp = onClickAutoScrollGestureToastsHelp,
-                    autoScrollFrequency = autoScrollFrequency,
-                    onSetAutoScrollFrequency = onSetAutoScrollFrequency,
-                    onClickAutoScrollHelp = onClickAutoScrollHelp,
                     onClickRetryAll = onClickRetryAll,
-                    onClickRetryAllHelp = onClickRetryAllHelp,
                     onClickBoostPage = onClickBoostPage,
-                    onClickBoostPageHelp = onClickBoostPageHelp,
-                    // KMK -->
-                    windowInsets = navigatorInsets.only(WindowInsetsSides.Horizontal),
-                    // KMK <--
+                    bookmarked = bookmarked,
+                    bookmarkColor = bookmarkColor,
+                    onToggleBookmarked = onToggleBookmarked,
+                    onBookmarkColorSelected = onBookmarkColorSelected,
                 )
+                // KNS <--
             }
             // SY <--
         }
@@ -192,10 +160,14 @@ fun ReaderAppBars(
                     ) {
                         Row {
                             Spacer(modifier = Modifier.width(MaterialTheme.padding.small))
-                            Box(
+                            // KNS --> automation sits with the vertical navigator, as on the previous personal fork
+                            Column(
                                 modifier = Modifier.fillMaxHeight(),
-                                contentAlignment = Alignment.BottomCenter,
+                                verticalArrangement = Arrangement.Bottom,
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
+                                automationControls?.invoke()
+                                // KNS <--
                                 ChapterNavigator(
                                     // KUN -->
                                     // Apply the "Vertical navigator height" setting (SY #3531).
@@ -231,6 +203,9 @@ fun ReaderAppBars(
             exit = slideOutVertically(readerBarsSlideAnimationSpec) { it } + fadeOut(readerBarsFadeAnimationSpec),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                // KNS --> above the bottom navigator; beside the vertical one otherwise
+                if (chapterNavigatorType.isHorizontal()) automationControls?.invoke()
+                // KNS <--
                 if (chapterNavigatorType.isHorizontal()) {
                     ChapterNavigator(
                         type = chapterNavigatorType,
@@ -272,11 +247,6 @@ fun ReaderAppBars(
                     onClickPageLayout = onClickPageLayout,
                     onClickShiftPage = onClickShiftPage,
                     // SY <--
-                    // KUN -->
-                    ocrEnabled = ocrEnabled,
-                    onClickOcr = onClickOcr,
-                    onLongClickOcr = onLongClickOcr,
-                    // KUN <--
                 )
             }
         }
