@@ -44,6 +44,8 @@
     <string name="loading">Načítání…</string>
     <string name="app_not_available">Aplikace není k dispozici</string>
     <string name="pref_category_downloads">Stahování</string>
+    <string name="update_1hour">Každých 1 hodiny</string>
+    <string name="update_3hour">Každých 3 hodiny</string>
     <string name="update_6hour">Každých 6 hodiny</string>
     <string name="update_12hour">Každých 12 hodiny</string>
     <string name="update_24hour">Denně</string>
@@ -132,6 +134,8 @@
     <string name="file_select_backup">Vybrat záložní soubor</string>
     <string name="update_check_confirm">Stáhnout</string>
     <string name="update_check_no_new_updates">Žádné nové aktualizace</string>
+    <string name="update_check_notification_download_complete">Klepnutím nainstalujte aktualizaci</string>
+    <string name="update_check_notification_download_error">Chyba při stahování</string>
     <string name="update_check_notification_update_available">Dostupná aktualizace!</string>
     <string name="information_no_recent">Žádné nedávné aktualizace</string>
     <string name="information_no_recent_manga">Nic nedávno čtené</string>
@@ -258,6 +262,7 @@
     <string name="notification_cover_update_failed">Chyba při aktualizaci obalu</string>
     <string name="notification_first_add_to_library">Přidejte si prosím položku do knihovny před tím, než toto uděláte</string>
     <string name="file_select_cover">Vybrat obrázek obalu</string>
+    <string name="update_check_notification_download_in_progress">Probíhá stahování…</string>
     <string name="information_no_downloads">Žádné stahování</string>
     <string name="information_empty_library">Vaše knihovna je prázdná</string>
     <string name="information_empty_category">Nemáte žádné kategorie. Klikněte na tlačítko plus a vytvořte nějakou pro zorganizování vaší knihovny.</string>
@@ -531,6 +536,7 @@
     <string name="download_queue_size_warning">Varování: hromadné stahování může vést k tomu, že zdroje zpomalí a/nebo zablokují %s. Klepnutím se dozvíte více.</string>
     <string name="ext_update_all">Aktualizovat vše</string>
     <string name="pref_verbose_logging_summary">Vypisovat podrobné informace do systémového protokolu (sníží výkon aplikace)</string>
+    <string name="channel_app_updates">Aktualizace aplikace</string>
     <string name="notification_size_warning">Varování: velké aktualizace poškozují zdroje a můžou vést k pomalejším aktualizacím a zvýšenému využití baterie. Klepnutím se dozvíte více.</string>
     <string name="pref_auto_clear_chapter_cache">Vymazat mezipaměť kapitol při spuštění aplikace</string>
     <string name="extension_api_error">Chyba v získání seznamu rozšíření</string>
@@ -775,9 +781,6 @@
     <string name="pref_firebase">Analytika a záznamy o pádech</string>
     <string name="firebase_summary">Odesílání záznamů o pádech a analytických dat nám umožní identifikovat a opravit problémy, zlepšit výkon a přizpůsobit budoucí aktualizace vašim potřebám</string>
     <string name="onboarding_permission_analytics">Povolit analytiku</string>
-    <string name="ext_remove">Odstranit</string>
-    <string name="ext_confirm_remove">Odstranit rozšíření?</string>
-    <string name="remove_private_extension_message">Opravdu chcete odstranit rozšíření \"%s\"?</string>
     <string name="pref_download_new_unread_chapters_only">Přeskočit stahování duplicitních přečtených kapitol</string>
     <string name="invalid_backup_file_json">Záloha do JSONu není podporována</string>
     <string name="invalid_backup_file_unknown">Soubor se zálohou je poškozen</string>
@@ -950,10 +953,4 @@
     <string name="follow_language">Sledovat jazyk</string>
     <string name="time_24_hours">24 hodin</string>
     <string name="time_12_hours">12 hodin</string>
-    <string name="update_1hour">Každých 1 hodiny</string>
-    <string name="update_3hour">Každých 3 hodiny</string>
-    <string name="update_check_notification_download_complete">Klepnutím nainstalujte aktualizaci</string>
-    <string name="update_check_notification_download_error">Chyba při stahování</string>
-    <string name="update_check_notification_download_in_progress">Probíhá stahování…</string>
-    <string name="channel_app_updates">Aktualizace aplikace</string>
 </resources>

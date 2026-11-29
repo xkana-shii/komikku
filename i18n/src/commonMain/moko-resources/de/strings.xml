@@ -205,6 +205,9 @@
     <string name="file_select_backup">Wähle eine Sicherungsdatei</string>
     <string name="update_check_confirm">Herunterladen</string>
     <string name="update_check_no_new_updates">Kein neues Update verfügbar</string>
+    <string name="update_check_notification_download_in_progress">Herunterladen…</string>
+    <string name="update_check_notification_download_complete">Tippe, um das Update zu installieren</string>
+    <string name="update_check_notification_download_error">Fehler beim Herunterladen</string>
     <string name="update_check_notification_update_available">Neue Version verfügbar!</string>
     <string name="information_no_downloads">Keine Downloads</string>
     <string name="information_no_recent">Keine neuen Kapitel</string>
@@ -532,6 +535,7 @@
     <string name="update_72hour">Alle 3 Tage</string>
     <string name="download_queue_size_warning">Achtung: Große Downloads könnten dazu führen, dass Quellen langsamer werden und/oder %s blockieren. Tippe um mehr zu erfahren.</string>
     <string name="ext_update_all">Alle aktualisieren</string>
+    <string name="channel_app_updates">App-Updates</string>
     <string name="pref_auto_clear_chapter_cache">Kapitel-Zwischenspeicher beim Öffnen der App löschen</string>
     <string name="clear_database_source_item_count">%1$d Nicht-Bibliothekseinträge in der Datenbank</string>
     <string name="database_clean">Nichts zu bereinigen</string>
@@ -782,9 +786,6 @@
     <string name="onboarding_permission_crashlytics_description">Anonymisierte Absturzprotokolle an das Entwicklerteam senden.</string>
     <string name="pref_security">Sicherheit</string>
     <string name="firebase_summary">Das Übermitteln von Absturzprotokollen und erhobenen Daten ermöglicht es uns, Probleme zu erkennen und zu beheben, die Leistung zu verbessern und künftige Updates besser auf deine Bedürfnisse abzustimmen</string>
-    <string name="ext_remove">Entfernen</string>
-    <string name="ext_confirm_remove">Erweiterung entfernen?</string>
-    <string name="remove_private_extension_message">Möchtest du die Erweiterung „%s“ wirklich entfernen?</string>
     <string name="non_library_settings">Alle gelesenen Einträge</string>
     <string name="pref_auto_update_manga_on_mark_read">Fortschritt aktualisieren, wenn als gelesen markiert wird</string>
     <string name="trackers_updated_summary">Tracker auf Kapitel %d aktualisiert</string>
@@ -947,8 +948,4 @@
     <string name="ext_content_warning_nsfw">Ü18</string>
     <string name="ext_content_warning_mixed_description">Quellen dieser Erweiterung könnten sowohl unbedenkliche als auch Ü18-Inhalte enthalten.</string>
     <string name="ext_content_warning_nsfw_description">Quellen dieser Erweiterung bieten überwiegend Ü18-Inhalte an.</string>
-    <string name="update_check_notification_download_in_progress">Herunterladen…</string>
-    <string name="update_check_notification_download_complete">Tippe, um das Update zu installieren</string>
-    <string name="update_check_notification_download_error">Fehler beim Herunterladen</string>
-    <string name="channel_app_updates">App-Updates</string>
 </resources>

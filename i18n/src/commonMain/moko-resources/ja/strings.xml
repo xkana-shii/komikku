@@ -65,6 +65,8 @@
     <string name="landscape">横向き</string>
     <string name="pref_library_update_interval">自動更新</string>
     <string name="update_never">オフ</string>
+    <string name="update_1hour">1時間ごと</string>
+    <string name="update_3hour">3時間ごと</string>
     <string name="update_6hour">6 時間ごと</string>
     <string name="update_12hour">12 時間ごと</string>
     <string name="update_24hour">毎日</string>
@@ -224,7 +226,10 @@
     <string name="custom_filter">カスタムフィルター</string>
     <string name="set_as_cover">表紙として設定</string>
     <string name="cover_updated">表紙を更新しました</string>
-    <string name="chapter_progress">ページ: %1$d</string>
+    <!-- KUN -->
+    <!-- Hand-corrected: upstream ja uses the literal `ページ: %1$d`; Japanese puts the counter after the number. Keep this value when porting ja translations. -->
+    <string name="chapter_progress">%1$dページ</string>
+    <!-- KUN -->
     <string name="no_next_chapter">次の章が見つかりません</string>
     <string name="decode_image_error">画像をロードできませんでした</string>
     <string name="confirm_set_image_as_cover">この画像を表紙として使用しますか？</string>
@@ -239,6 +244,9 @@
     <string name="file_select_backup">バックアップファイルを選択</string>
     <string name="update_check_confirm">ダウンロード</string>
     <string name="update_check_no_new_updates">新しいバージョンがありません</string>
+    <string name="update_check_notification_download_in_progress">ダウンロード中…</string>
+    <string name="update_check_notification_download_complete">タップでアップデートをインストール</string>
+    <string name="update_check_notification_download_error">ダウンロード中にエラー発生</string>
     <string name="update_check_notification_update_available">新しいバージョンがリリースされました！</string>
     <string name="information_no_downloads">ダウンロードがありません</string>
     <string name="information_no_recent">最近の更新はありません</string>
@@ -362,7 +370,10 @@
     <string name="information_cloudflare_bypass_failure">Cloudflare のバイパスに失敗しました</string>
     <string name="notification_chapters_single_and_more">第 %1$s 章とその他の %2$d 章</string>
     <string name="notification_chapters_multiple">第 %1$s 章</string>
-    <string name="recent_manga_time">第 %1$s 章 - 第 %2$s 章</string>
+    <!-- KUN -->
+    <!-- Hand-corrected: upstream ja wraps the read timestamp in `第…章`. Keep this value when porting ja translations. -->
+    <string name="recent_manga_time">第%1$s章 - %2$s</string>
+    <!-- KUN -->
     <string name="page_list_empty_error">ページが見つかりません</string>
     <string name="pref_category_for_this_series">このシリーズでは</string>
     <string name="add_tracking">追跡を追加</string>
@@ -532,6 +543,7 @@
     <string name="update_72hour">3 日ごと</string>
     <string name="connected_to_wifi">Wi-Fi 接続時のみ</string>
     <string name="ext_update_all">すべて更新</string>
+    <string name="channel_app_updates">アプリ更新</string>
     <string name="clear_database_source_item_count">データベース内に %1$d 件のライブラリにない項目があります</string>
     <string name="pref_auto_clear_chapter_cache">アプリ起動時に章のキャッシュを消去</string>
     <string name="database_clean">消去できるものはありませんでした</string>
@@ -565,8 +577,6 @@
     <string name="source_filter_empty_screen">インストール済みのソースが見つかりません</string>
     <string name="action_sort_last_manga_update">前回の更新確認</string>
     <string name="action_sort_unread_count">未読の章数</string>
-    <string name="split_tall_images_summary">ビューアのパフォーマンスを向上させます</string>
-    <string name="download_notifier_split_page_not_found">分割時にページ %d が見つかりませんでした</string>
     <string name="pref_reset_viewer_flags">シリーズごとのリーダー設定をリセット</string>
     <string name="pref_reset_viewer_flags_summary">すべてのシリーズの読書モードと画面の向きをリセットします</string>
     <string name="download_notifier_split_page_path_not_found">ページ %d のファイルパスが見つかりませんでした</string>
@@ -666,7 +676,6 @@
     <string name="action_copy_to_clipboard">クリップボードにコピー</string>
     <string name="pref_hide_in_library_items">ライブラリにある項目を非表示</string>
     <string name="action_update_category">カテゴリーを更新</string>
-    <string name="split_tall_images">長い画像を分割</string>
     <string name="overlay_header">オーバーレイ</string>
     <string name="pref_page_rotate">画面に合わせるように幅広いページを回転</string>
     <string name="pref_page_rotate_invert">回転した幅広いページの向きを反転</string>
@@ -787,9 +796,6 @@
     <string name="onboarding_permission_crashlytics">クラッシュログを送信する</string>
     <string name="onboarding_permission_analytics_description">アプリの機能を向上させるために、匿名化された使用状況データを送信します。</string>
     <string name="firebase_summary">クラッシュログと分析データを送信していただくことで、問題の特定と修正、パフォーマンスの向上、そして今後のアップデートをお客様のニーズにより関連性の高いものにすることができます</string>
-    <string name="ext_remove">取り除く</string>
-    <string name="ext_confirm_remove">拡張機能を削除しますか?</string>
-    <string name="remove_private_extension_message">拡張機能「%s」を削除してもよろしいですか？</string>
     <string name="confirm_tracker_update">トラッカーを章 %d に更新しますか？</string>
     <string name="library_exported">ライブラリをエクスポートしました</string>
     <string name="action_notes">ノート</string>
@@ -919,10 +925,4 @@
     <string name="follow_language">システムの言語に従う</string>
     <string name="time_24_hours">24 時間制</string>
     <string name="time_12_hours">12 時間制</string>
-    <string name="update_1hour">1時間ごと</string>
-    <string name="update_3hour">3時間ごと</string>
-    <string name="update_check_notification_download_in_progress">ダウンロード中…</string>
-    <string name="update_check_notification_download_complete">タップでアップデートをインストール</string>
-    <string name="update_check_notification_download_error">ダウンロード中にエラー発生</string>
-    <string name="channel_app_updates">アプリ更新</string>
 </resources>

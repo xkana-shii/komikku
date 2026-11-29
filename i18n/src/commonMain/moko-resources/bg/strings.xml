@@ -61,6 +61,8 @@
     <string name="landscape">Пейзажно</string>
     <string name="pref_library_update_interval">Автоматини ъпдейти</string>
     <string name="update_never">Изключено</string>
+    <string name="update_1hour">На всеки 1 часа</string>
+    <string name="update_3hour">На всеки 3 часа</string>
     <string name="update_6hour">На всеки 6 часа</string>
     <string name="update_12hour">На всеки 12 часа</string>
     <string name="update_24hour">Ежедневно</string>
@@ -181,6 +183,9 @@
     <string name="file_select_backup">Изберете резервно копие</string>
     <string name="update_check_confirm">Изтегли</string>
     <string name="update_check_no_new_updates">Няма налични актуализации</string>
+    <string name="update_check_notification_download_in_progress">Изтегля се…</string>
+    <string name="update_check_notification_download_complete">Изтегляне завършено</string>
+    <string name="update_check_notification_download_error">Грешка при изтегляне</string>
     <string name="update_check_notification_update_available">Има нова версия!</string>
     <string name="information_no_downloads">Нямате изтегляния</string>
     <string name="information_no_recent">Нямате нови глави</string>
@@ -239,11 +244,7 @@
     <string name="ext_untrusted">Непотвърдени</string>
     <string name="ext_uninstall">Деинсталирай</string>
     <string name="untrusted_extension">Непотвърдено разширение</string>
-    <string name="untrusted_extension_message">Следното разширение имаше непотвърден сертификат и не беше активирано.
-\n
-\nЗлонамереното разширение може да види всичката информация за вход в системата на Komikku или да компилира неблагонадежден код.
-\n
-\nПотвърждавайки този сертификат, вие приемате тези рискове.</string>
+    <string name="untrusted_extension_message">Следното разширение имаше непотвърден сертификат и не беше активирано. \n \nЗлонамереното разширение може да види всичката информация за вход в системата на Komikku или да компилира неблагонадежден код. \n \nПотвърждавайки този сертификат, вие приемате тези рискове.</string>
     <string name="pref_double_tap_anim_speed">Скорост на анимацията</string>
     <string name="double_tap_anim_speed_0">Без анимация</string>
     <string name="double_tap_anim_speed_normal">Нормална</string>
@@ -534,6 +535,7 @@
     <string name="pref_tablet_ui_mode">Потребителски интерфейс на таблет</string>
     <string name="clear_database_source_item_count">%1$d небиблиотечна манга в базата данни</string>
     <string name="database_clean">Нищо за почистване</string>
+    <string name="channel_app_updates">Актуализации на приложението</string>
     <string name="pref_auto_clear_chapter_cache">Изчистване на кеша на главата при затваряне на приложението</string>
     <string name="privacy_policy">Политика за поверителност</string>
     <string name="pref_update_only_completely_read">С непрочетени глави</string>
@@ -685,8 +687,6 @@
     <string name="source_settings">Настройки на източници</string>
     <string name="manga_interval_expected_update">Нови глави предвидени да бъдат качени след около %1$s, проверяване около всеки %2$s.</string>
     <string name="upcoming_calendar_prev">Предишен месец</string>
-    <string name="ext_remove">Премахни</string>
-    <string name="ext_confirm_remove">Премахни разширение?</string>
     <string name="action_menu_overflow_description">Още настройки</string>
     <string name="delete_downloaded">Изтрий</string>
     <string name="label_data_storage">Данни и съхранение</string>
@@ -717,7 +717,6 @@
     <string name="action_display_unread_badge">Непрочетени глави</string>
     <string name="artist">Художник</string>
     <string name="pref_mark_duplicate_read_chapter_read_new">След извличане на нова глава</string>
-    <string name="remove_private_extension_message">Наистина ли искаш да премахнеш \"%s\" разширение?</string>
     <string name="invalid_backup_file_json">Неподдържано JSON резервно копие</string>
     <string name="app_settings">Настройки за приложението</string>
     <string name="information_required_plain">*задължително</string>
@@ -781,10 +780,4 @@
     <string name="update_check_skip">Пропусни тази версия</string>
     <string name="update_check_skip_title">Пропусни%s?</string>
     <string name="tracked_privately">Проследявани в поверителен режим</string>
-    <string name="update_1hour">На всеки 1 часа</string>
-    <string name="update_3hour">На всеки 3 часа</string>
-    <string name="update_check_notification_download_in_progress">Изтегля се…</string>
-    <string name="update_check_notification_download_complete">Изтегляне завършено</string>
-    <string name="update_check_notification_download_error">Грешка при изтегляне</string>
-    <string name="channel_app_updates">Актуализации на приложението</string>
 </resources>

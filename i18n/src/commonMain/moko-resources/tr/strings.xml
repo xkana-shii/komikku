@@ -75,6 +75,8 @@
     <string name="landscape">Manzara</string>
     <string name="pref_library_update_interval">Otomatik güncellemeler</string>
     <string name="update_never">Kapalı</string>
+    <string name="update_1hour">1 saatte bir</string>
+    <string name="update_3hour">3 saatte bir</string>
     <string name="update_6hour">6 saatte bir</string>
     <string name="update_12hour">12 saatte bir</string>
     <string name="update_24hour">Günlük</string>
@@ -242,6 +244,9 @@
     <string name="file_select_backup">Yedek dosyasını seç</string>
     <string name="update_check_confirm">İndir</string>
     <string name="update_check_no_new_updates">Yeni güncelleme yok</string>
+    <string name="update_check_notification_download_in_progress">İndiriliyor…</string>
+    <string name="update_check_notification_download_complete">Güncellemeyi yüklemek için dokunun</string>
+    <string name="update_check_notification_download_error">İndirme hatası</string>
     <string name="update_check_notification_update_available">Yeni sürüm var!</string>
     <string name="information_no_downloads">İndirme yok</string>
     <string name="information_no_recent">Yeni güncelleme yok</string>
@@ -532,6 +537,7 @@
     <string name="download_queue_size_warning">Uyarı: Büyük toplu indirmeler kaynakların yavaşlamasına ve/veya %s\'u engellemesine neden olabilir. Daha fazla bilgi için dokunun.</string>
     <string name="update_72hour">3 günde bir</string>
     <string name="ext_update_all">Tümünü güncelle</string>
+    <string name="channel_app_updates">Uygulama güncellemeleri</string>
     <string name="pref_auto_clear_chapter_cache">Uygulama başlatıldığında bölüm önbelleğini temizle</string>
     <string name="clear_database_source_item_count">Veri tabanında %1$d kitaplık dışı girdi</string>
     <string name="database_clean">Temizlenecek bir şey yok</string>
@@ -782,9 +788,6 @@
     <string name="onboarding_permission_analytics_description">Uygulama özelliklerini geliştirmek için anonimleştirilmiş kullanım verileri gönder.</string>
     <string name="pref_firebase">Kullanım İstatistikleri ve Çökme Kayıtları</string>
     <string name="action_sort_random">Rastgele</string>
-    <string name="ext_remove">Kaldır</string>
-    <string name="remove_private_extension_message">\"%s\" uzantısını kaldırmak istediğinize emin misiniz?</string>
-    <string name="ext_confirm_remove">Uzantıyı Kaldır?</string>
     <string name="non_library_settings">Tüm okunmuş girdiler</string>
     <string name="pref_auto_update_manga_on_mark_read">Okundu olarak işaretlendiğinde ilerlemeyi güncelle</string>
     <string name="trackers_updated_summary">İzleyiciler %d. bölüme güncellendi</string>
@@ -945,10 +948,4 @@
     <string name="update_check_skip_title">%s atla?</string>
     <string name="update_check_skip_message">Güncellemeler, hata düzeltmeleri ve güvenlik geliştirmeleri sağlar. Bu sürüm için tekrar hatırlatılmayacaksınız ancak daha yeni bir sürüm yayınlandığında size bildirim gösterilecek.</string>
     <string name="information_webview_crashed">WebView çalışmayı durdurdu ve sayfa kapatıldı</string>
-    <string name="update_1hour">1 saatte bir</string>
-    <string name="update_3hour">3 saatte bir</string>
-    <string name="update_check_notification_download_in_progress">İndiriliyor…</string>
-    <string name="update_check_notification_download_complete">Güncellemeyi yüklemek için dokunun</string>
-    <string name="update_check_notification_download_error">İndirme hatası</string>
-    <string name="channel_app_updates">Uygulama güncellemeleri</string>
 </resources>

@@ -203,6 +203,8 @@
     <string name="update_24hour">Araw-araw</string>
     <string name="update_12hour">Kada 12 oras</string>
     <string name="update_6hour">Kada 6 na oras</string>
+    <string name="update_1hour">Kada 1 na oras</string>
+    <string name="update_3hour">Kada 3 na oras</string>
     <string name="update_never">Nakapatay</string>
     <string name="pref_library_update_interval">Awtomatikong pag-update</string>
     <string name="pref_category_library_update">Panlahatang update</string>
@@ -250,6 +252,9 @@
     <string name="information_webview_required">Kinakailangan ng app ang WebView upang gumana ito</string>
     <string name="information_cloudflare_bypass_failure">Bigong ma-bypass ang Cloudflare</string>
     <string name="update_check_notification_update_available">May bagong bersyon!</string>
+    <string name="update_check_notification_download_error">Nagka-error sa pag-download</string>
+    <string name="update_check_notification_download_complete">I-tap upang ma-install ang update</string>
+    <string name="update_check_notification_download_in_progress">Dina-download…</string>
     <string name="update_check_no_new_updates">Walang bagong update</string>
     <string name="update_check_confirm">I-download</string>
     <string name="file_select_backup">Pumili ng backup</string>
@@ -531,6 +536,7 @@
     <string name="connected_to_wifi">Sa Wi-Fi lang</string>
     <string name="update_72hour">Kada 3 araw</string>
     <string name="download_queue_size_warning">Babala: maaaring humantong sa pagbagal at/o pagharang ng mga source sa %s ang maramihang pag-download. I-tap para matuto pa.</string>
+    <string name="channel_app_updates">Mga update sa app</string>
     <string name="ext_update_all">I-update lahat</string>
     <string name="clear_database_source_item_count">%1$d na entry sa database na wala sa aklatan</string>
     <string name="pref_auto_clear_chapter_cache">Linisin ang cache ng kabanata sa paglulunsad ng app</string>
@@ -783,9 +789,6 @@
     <string name="onboarding_permission_analytics_description">Magpadala ng hindi nakikilalang data ng paggamit para mapahusay ang mga feature ng app.</string>
     <string name="non_library_settings">Lahat ng nabasang entry</string>
     <string name="action_sort_random">Random</string>
-    <string name="ext_remove">Tanggalin</string>
-    <string name="ext_confirm_remove">Alisin ang Extension?</string>
-    <string name="remove_private_extension_message">Gusto mo ba talagang tanggalin ang \"%s\" na extension?</string>
     <string name="pref_auto_update_manga_on_mark_read">I-update ang progress kapag namarka bilang nabasa na</string>
     <string name="trackers_updated_summary">Na-update ang mga tracker sa kabanata %d</string>
     <string name="pref_incognito_mode_extension_summary">Pinapa-pause ang kasaysayan ng pagbabasa para sa extension</string>
@@ -945,10 +948,4 @@
     <string name="update_check_skip_title">Laktawan ang %s?</string>
     <string name="update_check_skip_message">Ang mga update ay karaniwang may kasamang mga bug fix at pagpapahusay sa seguridad. Hindi ka na muling ipapaalala tungkol sa bersyong ito, ngunit makakatanggap ka pa rin ng abiso kapag may lumabas na mas bagong bersyon.</string>
     <string name="information_webview_crashed">Huminto sa paggana ang WebView at isinarado ang pahina</string>
-    <string name="update_1hour">Kada 1 na oras</string>
-    <string name="update_3hour">Kada 3 na oras</string>
-    <string name="update_check_notification_download_error">Nagka-error sa pag-download</string>
-    <string name="update_check_notification_download_complete">I-tap upang ma-install ang update</string>
-    <string name="update_check_notification_download_in_progress">Dina-download…</string>
-    <string name="channel_app_updates">Mga update sa app</string>
 </resources>

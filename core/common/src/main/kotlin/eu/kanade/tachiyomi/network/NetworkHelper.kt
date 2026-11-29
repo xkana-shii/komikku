@@ -5,8 +5,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
+import eu.kanade.tachiyomi.util.lang.Hash
 import exh.log.EHLogLevel
 import kotlinx.coroutines.CoroutineScope
 import logcat.LogPriority
@@ -17,6 +19,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import okio.IOException
+import tachiyomi.core.common.mokuro.MokuroOcrInterceptor
+import tachiyomi.core.common.preference.AndroidPreferenceStore
+import tachiyomi.core.common.preference.DictionaryOcrPreferences
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.io.RandomAccessFile
@@ -31,6 +36,13 @@ open /* SY <-- */ class NetworkHelper(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val context: Context,
     private val preferences: NetworkPreferences,
+    // KUN -->
+    // The immersion opt-in the `.mokuro` cache is gated on. Defaulted so the extension-facing
+    // `HttpSource` subclass (three arguments) keeps compiling; the app graph injects the AppScope
+    // singleton, and both read the same stored key.
+    private val dictionaryOcrPreferences: DictionaryOcrPreferences =
+        DictionaryOcrPreferences(AndroidPreferenceStore(context)),
+    // KUN <--
 ) {
 
     /* SY --> */ open /* SY <-- */val cookieJar = AndroidCookieJar()
@@ -59,7 +71,18 @@ open /* SY <-- */ class NetworkHelper(
                 ),
             )
             .addInterceptor(UncaughtExceptionInterceptor())
-            .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
+            // KMK -->
+            // Adds MangaDexUserAgentInterceptor ahead of UserAgentInterceptor.
+            .addUserAgentInterceptors(::defaultUserAgentProvider)
+            // KMK <--
+            // KUN -->
+            // Cache any `.mokuro` OCR sidecar fetched through this client so the reader can use a
+            // source-provided sidecar without downloading it again (03 §4). Generic + Apache: it
+            // only recognises the extension and stores a copy (see MokuroOcrInterceptor).
+            // Gated on the immersion switch *inside* the interceptor (read per request), not here:
+            // the client outlives a switch flip, so a construction-time check would need a restart.
+            .addInterceptor(MokuroOcrInterceptor(context, dictionaryOcrPreferences::isEnabled))
+        // KUN <--
 
         // KMK -->
         if (EHLogLevel.isExtraLogging()) {
@@ -117,11 +140,21 @@ open /* SY <-- */ class NetworkHelper(
      * Allow to download a big file with retry & resume capability because
      * normally it would get a Timeout exception.
      */
-    fun downloadFileWithResume(url: String, outputFile: File, progressListener: ProgressListener) {
+    fun downloadFileWithResume(
+        url: String,
+        outputFile: File,
+        progressListener: ProgressListener,
+        // KUN -->
+        expectedDigest: String? = null,
+        // KUN <--
+    ) {
         val client = clientWithTimeOut(
             callTimeout = 120,
         )
 
+        // KUN -->
+        val expectedSha256 = Hash.extractSha256(expectedDigest)
+        // KUN <--
         var downloadedBytes: Long
 
         var attempt = 0
@@ -140,11 +173,38 @@ open /* SY <-- */ class NetworkHelper(
 
                 var failed = false
                 client.newCachelessCallWithProgress(request, progressListener).execute().use { response ->
-                    if (response.isSuccessful || response.code == 206) { // 206 indicates partial content
-                        saveResponseToFile(response, outputFile, downloadedBytes)
-                        if (response.isSuccessful) {
-                            return
+                    val isPartial = response.code == 206
+                    if (response.isSuccessful || isPartial) { // 206 indicates partial content
+                        // KUN -->
+                        val contentType = response.header("Content-Type")?.lowercase()
+                        if (contentType?.contains("text/html") == true) {
+                            logcat(LogPriority.ERROR) { "Unexpected HTML response for APK download. Deleting and retrying..." }
+                            outputFile.delete()
+                            attempt++
+                            failed = true
+                            return@use
                         }
+
+                        val startPosition = if (isPartial) downloadedBytes else 0L
+                        saveResponseToFile(response, outputFile, startPosition)
+
+                        // Verify integrity if expected hash is known
+                        if (expectedSha256 != null) {
+                            val actualSha256 = Hash.sha256(outputFile)
+                            if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+                                logcat(LogPriority.ERROR) {
+                                    "Downloaded file checksum mismatch: expected $expectedSha256, got $actualSha256. Deleting and retrying..."
+                                }
+                                outputFile.delete()
+                                attempt++
+                                failed = true
+                                return@use
+                            }
+                        }
+
+                        // Full content (200) or completed range resumption (206) write succeeded
+                        return
+                        // KUN <--
                     } else {
                         attempt++
                         logcat(LogPriority.ERROR) { "Unexpected response code: ${response.code}. Retrying..." }
@@ -163,7 +223,15 @@ open /* SY <-- */ class NetworkHelper(
                 exponentialBackoff(attempt - 1)
             }
         }
-        throw IOException("Max retry attempts reached.")
+        // KUN -->
+        outputFile.delete()
+        val errorMsg = if (expectedSha256 != null) {
+            "Max retry attempts reached. Downloaded APK failed SHA-256 verification ($expectedSha256)."
+        } else {
+            "Max retry attempts reached."
+        }
+        throw IOException(errorMsg)
+        // KUN <--
     }
 
     // Helper function to save data incrementally
@@ -172,6 +240,11 @@ open /* SY <-- */ class NetworkHelper(
 
         // Use RandomAccessFile to write from specific position
         RandomAccessFile(outputFile, "rw").use { file ->
+            // KUN -->
+            if (startPosition == 0L) {
+                file.setLength(0)
+            }
+            // KUN <--
             file.seek(startPosition)
             body.byteStream().use { input ->
                 val buffer = ByteArray(8 * 1024)
@@ -213,6 +286,17 @@ open /* SY <-- */ class NetworkHelper(
     companion object {
         // KMK -->
         private const val MAX_RETRY = 5
+
+        /**
+         * Adds the User-Agent interceptors in the order the shared client needs: [MangaDexUserAgentInterceptor]
+         * first, because MangaDex challenges the default browser User-Agent and [UserAgentInterceptor] only fills
+         * in a User-Agent that is still missing.
+         */
+        internal fun OkHttpClient.Builder.addUserAgentInterceptors(
+            defaultUserAgentProvider: () -> String,
+        ): OkHttpClient.Builder = this
+            .addInterceptor(MangaDexUserAgentInterceptor())
+            .addInterceptor(UserAgentInterceptor(defaultUserAgentProvider))
         // KMK <--
     }
 }

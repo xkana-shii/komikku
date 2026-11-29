@@ -84,6 +84,9 @@
     <string name="file_select_cover">Wybierz okładkę</string>
     <string name="update_check_confirm">Pobierz</string>
     <string name="update_check_no_new_updates">Brak nowych aktualizacji</string>
+    <string name="update_check_notification_download_in_progress">Pobieranie…</string>
+    <string name="update_check_notification_download_complete">Naciśnij, by zaktualizować</string>
+    <string name="update_check_notification_download_error">Błąd pobierania</string>
     <string name="update_check_notification_update_available">Dostępna nowa wersja!</string>
     <string name="information_empty_library">Twoja biblioteka jest pusta</string>
     <string name="download_notifier_title_error">Błąd</string>
@@ -108,6 +111,8 @@
     <string name="landscape">Poziomo</string>
     <string name="pref_library_update_interval">Automatyczne aktualizacje</string>
     <string name="update_never">Wyłączone</string>
+    <string name="update_1hour">Co 1 godzin</string>
+    <string name="update_3hour">Co 3 godzin</string>
     <string name="update_6hour">Co 6 godzin</string>
     <string name="update_12hour">Co 12 godzin</string>
     <string name="update_24hour">Co 1 dzień</string>
@@ -530,6 +535,7 @@
     <string name="connected_to_wifi">Tylko przez Wi-Fi</string>
     <string name="enhanced_tracking_info">Usługi dostarczania ulepszonych funkcji dla niektórych źródeł. Mangi po dodaniu do biblioteki są automatycznie śledzone.</string>
     <string name="enhanced_services">Ulepszone usługi śledzenia</string>
+    <string name="channel_app_updates">Aktualizacje aplikacji</string>
     <string name="ext_update_all">Zaktualizuj wszystko</string>
     <string name="ext_installer_legacy">Przestarzały</string>
     <string name="pref_auto_clear_chapter_cache">Wyczyść cache rozdziałów przy uruchamianiu aplikacji</string>
@@ -569,7 +575,6 @@
     <string name="pref_clear_webview_data">Wyczyść dane WebView</string>
     <string name="webview_data_deleted">Dane WebView wyczyszczone</string>
     <string name="action_sort_last_manga_update">Ostatnia aktualizacja</string>
-    <string name="split_tall_images_summary">Poprawia wydajność czytnika</string>
     <string name="description_placeholder">Brak opisu</string>
     <string name="wish_list">Lista życzeń</string>
     <string name="on_hold_list">Lista odłożonych na później</string>
@@ -584,7 +589,6 @@
     <string name="network_not_metered">Tylko na nielimitowanych połączeniach</string>
     <string name="pref_reset_viewer_flags">Resetowanie ustawień czytników serii</string>
     <string name="pref_reset_viewer_flags_summary">Resetuje tryb czytania i orientację wszystkich serii</string>
-    <string name="download_notifier_split_page_not_found">Strona %d nie została znaleziona podczas podziału</string>
     <string name="rotation_reverse_portrait">Do góry nogami</string>
     <string name="download_notifier_split_page_path_not_found">Nie można było znaleźć ścieżki %d strony</string>
     <string name="pref_user_agent_string">Domyślny user agent string</string>
@@ -666,7 +670,6 @@
     <string name="pref_hide_in_library_items">Ukryj pozycje znajdujące się już w bibliotece</string>
     <string name="action_copy_to_clipboard">Kopiuj do schowka</string>
     <string name="action_update_category">Aktualizuj kategorię</string>
-    <string name="split_tall_images">Dziel długie obrazy</string>
     <string name="overlay_header">Nakładka</string>
     <string name="pref_page_rotate">Dopasuj szerokie strony</string>
     <string name="pref_page_rotate_invert">Zmień orientację obróconych obrazów</string>
@@ -781,9 +784,6 @@
     <string name="pref_security">Bezpieczeństwo i prywatność</string>
     <string name="pref_auto_update_manga_on_mark_read">Aktualizuj postęp po oznaczeniu jako przeczytane</string>
     <string name="pref_firebase">Dane użytkownika i dzienniki awarii</string>
-    <string name="ext_remove">Usuń</string>
-    <string name="ext_confirm_remove">Usunąć Rozszerzenie?</string>
-    <string name="remove_private_extension_message">Czy na pewno chcesz usunąć rozszerzenie \"%s\"?</string>
     <string name="firebase_summary">Przesyłanie dzienników awarii i danych użytkowania pozwoli nam na zidentyfikowanie i naprawę błędów, poprawę wydajności oraz dopasowanie przyszłych wersji aplikacji do twoich potrzeb</string>
     <string name="trackers_updated_summary">Śledzenie zaktualizowane do rozdziału %d</string>
     <string name="non_library_settings">Wszystkie przeczytane wpisy</string>
@@ -816,10 +816,4 @@
     <string name="artist">Artysta</string>
     <string name="author">Autor</string>
     <string name="downloading_with_progress">Pobieranie... (%d%%)</string>
-    <string name="update_check_notification_download_in_progress">Pobieranie…</string>
-    <string name="update_check_notification_download_complete">Naciśnij, by zaktualizować</string>
-    <string name="update_check_notification_download_error">Błąd pobierania</string>
-    <string name="update_1hour">Co 1 godzin</string>
-    <string name="update_3hour">Co 3 godzin</string>
-    <string name="channel_app_updates">Aktualizacje aplikacji</string>
 </resources>

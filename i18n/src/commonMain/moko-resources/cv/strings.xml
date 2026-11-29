@@ -43,6 +43,8 @@
     <string name="update_24hour">Кашни кун</string>
     <string name="update_12hour">Кашни 12 сехет</string>
     <string name="update_6hour">Кашни 6 сехет</string>
+    <string name="update_1hour">Кашни 1 сехет</string>
+    <string name="update_3hour">Кашни 3 сехет</string>
     <string name="pref_library_update_interval">Ҫӗнетни тӑтӑшлӑхӗ</string>
     <string name="pref_category_library_update">Пӗтӗмӗшле ҫӗнетӳ</string>
     <string name="pref_category_display">Кӑтарт</string>
@@ -125,6 +127,8 @@
     <string name="download_notifier_text_only_wifi">Wi-Fi ҫыхӑну ҫук</string>
     <string name="download_notifier_title_error">Йӑнӑш</string>
     <string name="update_check_notification_update_available">Ҫӗнӗ версси пур!</string>
+    <string name="update_check_notification_download_error">Тийев йӑнӑшӗ</string>
+    <string name="update_check_notification_download_complete">Тиенсе пӗтрӗ</string>
     <string name="notification_chapters_single">%1$s-мӗш сыпӑк</string>
     <string name="notification_new_chapters">Ҫӗнӗ сыпӑксем тупӑнман</string>
     <string name="information_no_recent_manga">Йулашки вӑхӑтра нимӗн те вуламан</string>
@@ -254,6 +258,7 @@
     <string name="download_notifier_unknown_error">Кӗтмен йӑнӑша пула сыпӑксене тийесе илеймест</string>
     <string name="download_notifier_downloader_title">Тийевҫӗ</string>
     <string name="information_webview_required">Komikku валли WebView кирлӗ</string>
+    <string name="update_check_notification_download_in_progress">Тийев…</string>
     <string name="update_check_no_new_updates">Ҫӗнетӳ тупӑнман</string>
     <string name="update_check_confirm">Тиесе ил</string>
     <string name="file_select_cover">Хуплашка суйла</string>
@@ -603,9 +608,6 @@
     <string name="pref_mark_duplicate_read_chapter_read_existing">Сыпӑк вуланӑ хыҫҫӑн</string>
     <string name="pref_mark_duplicate_read_chapter_read_new">Ҫӗнӗ сыпӑк илнӗ хыҫҫӑн</string>
     <string name="pref_hide_missing_chapter_indicators">Ҫук сыпӑксен палӑрткӑчне кӑтартмалла мар</string>
-    <string name="ext_remove">Катерт</string>
-    <string name="ext_confirm_remove">Хушмана катертмелле</string>
-    <string name="remove_private_extension_message">«%s» хушмана катертесшӗн-и?</string>
     <string name="ext_permission_install_apps_warning">Хушмасене лартма ирӗксем кирлӗ. Ирӗксене пама кунта пус.</string>
     <string name="ext_revoke_trust">Шанчӑклӑ мар хушмасенчен шанчӑк туртса илмелле</string>
     <string name="pref_double_tap_zoom">Пысӑклатма икӗ хут пусмалла</string>
@@ -623,9 +625,4 @@
     <string name="source_settings">Ҫӑл куҫ ӗнерӗвӗ</string>
     <string name="non_library_settings">Пур вуланӑ серилӗх</string>
     <string name="library_list">Вулавӑш йат-йышӗ</string>
-    <string name="update_1hour">Кашни 1 сехет</string>
-    <string name="update_3hour">Кашни 3 сехет</string>
-    <string name="update_check_notification_download_error">Тийев йӑнӑшӗ</string>
-    <string name="update_check_notification_download_complete">Тиенсе пӗтрӗ</string>
-    <string name="update_check_notification_download_in_progress">Тийев…</string>
 </resources>

@@ -30,11 +30,13 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,10 +53,13 @@ import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.Navigator
-import cafe.adriel.voyager.navigator.NavigatorDisposeBehavior
-import cafe.adriel.voyager.navigator.currentOrThrow
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.runtime.result.ResultEventBus
+import androidx.navigation3.runtime.result.rememberResultEventBus
+import androidx.navigation3.runtime.result.rememberResultEventBusNavEntryDecorator
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.connections.service.ConnectionsPreferences
@@ -69,12 +74,11 @@ import eu.kanade.presentation.components.SyncingBannerBackgroundColor
 import eu.kanade.presentation.components.UpdatingBannerBackgroundColor
 import eu.kanade.presentation.more.AppMigratingScreen
 import eu.kanade.presentation.more.settings.screen.ConfigureExhDialog
-import eu.kanade.presentation.more.settings.screen.about.AboutScreen.Companion.getReleaseNotes
 import eu.kanade.presentation.more.settings.screen.about.WhatsNewDialog
-import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
+import eu.kanade.presentation.more.settings.screen.about.getReleaseNotes
+import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoreDeepLinkEvent
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
-import eu.kanade.presentation.util.AssistContentScreen
-import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
+import eu.kanade.presentation.more.settings.screen.openSettings
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.BackupRestoreStatus
 import eu.kanade.tachiyomi.data.LibraryUpdateStatus
@@ -85,33 +89,35 @@ import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
+import eu.kanade.tachiyomi.data.ocr.OcrQueueWorkProbe
+import eu.kanade.tachiyomi.data.ocr.OcrRuntimePolicy
+import eu.kanade.tachiyomi.data.ocr.OcrWorker
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
-import eu.kanade.tachiyomi.ui.base.delegate.applyCompatSplashTheme
-import eu.kanade.tachiyomi.ui.base.delegate.keepSplashThemePersisted
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.feed.SourceFeedScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
-import eu.kanade.tachiyomi.ui.home.HomeScreen
+import eu.kanade.tachiyomi.ui.home.TabEvent
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
-import eu.kanade.tachiyomi.ui.more.WhatsNewScreen
-import eu.kanade.tachiyomi.ui.setting.SettingsScreen
+import eu.kanade.tachiyomi.ui.more.setup.DictionaryOcrSetupPolicy
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isBenchmarkBuildType
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
 import eu.kanade.tachiyomi.util.system.isNightlyBuildType
 import eu.kanade.tachiyomi.util.system.isReleaseBuildType
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.updaterEnabled
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.debug.DebugToggles
 import exh.eh.EHentaiUpdateWorker
 import exh.log.DebugModeOverlay
 import exh.source.ExhPreferences
+import komikun.download.FilteredDownloadCleanupWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -121,20 +127,52 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
 import mihon.core.migration.Migrator
 import mihon.core.migration.Migrator.scope
+import mihon.core.navigation.AssistContentManager
+import mihon.core.navigation.BrowseSourceRoute
+import mihon.core.navigation.DeepLinkRoute
+import mihon.core.navigation.DictionaryOcrSetupRoute
+import mihon.core.navigation.ExtensionStoresRoute
+import mihon.core.navigation.GlobalSearchRoute
+import mihon.core.navigation.HomeRoute
+import mihon.core.navigation.LocalAssistContentManager
+import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.MangaRoute
+import mihon.core.navigation.Navigator
+import mihon.core.navigation.NavigatorDisplay
+import mihon.core.navigation.NewUpdateRoute
+import mihon.core.navigation.OnboardingRoute
+import mihon.core.navigation.RestoreBackupRoute
+import mihon.core.navigation.SourceFeedRoute
+import mihon.core.navigation.TrackInfoDialogRoute
+import mihon.core.navigation.WhatsNewRoute
+import mihon.core.navigation.appEntries
+import mihon.core.navigation.rememberNavigator
+import mihon.core.navigation.rememberOverlaySheetSceneStrategy
+import mihon.core.navigation.rememberTwoPaneSettingsSceneStrategy
+import mihon.core.ocr.paddle.ModelDownloadState
 import mihon.data.cache.ChapterCache
 import mihon.domain.database.repository.DatabaseRepository
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.OpenInNew
+import mihon.icons.materialsymbols.roundedfilled.VolunteerActivism
+import mihon.presentation.core.util.isTabletUi
+import soup.compose.material.motion.animation.materialSharedAxisX
+import soup.compose.material.motion.animation.rememberSlideDistance
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.preference.DictionaryOcrPreferences
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.launchIO
@@ -144,9 +182,11 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.i18n.kun.KUNMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.util.collectAsState
 import java.util.LinkedList
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -199,6 +239,12 @@ class MainActivity : BaseActivity() {
 
     // KUN -->
     @Inject private lateinit var preferenceStore: PreferenceStore
+
+    /** The combined dictionary/OCR opt-in: decided in onboarding, or once after a pre-feature upgrade. */
+    @Inject private lateinit var dictionaryOcrPreferences: DictionaryOcrPreferences
+
+    /** Answers whether the persisted OCR queue has runnable work, so the launch resume can skip an empty queue. */
+    @Inject private lateinit var ocrQueueWorkProbe: OcrQueueWorkProbe
     // KUN <--
 
     // To be checked by splash screen. If true then splash screen will be removed.
@@ -209,6 +255,8 @@ class MainActivity : BaseActivity() {
     // AM (CONNECTIONS) -->
     @Inject private lateinit var connectionsPreferences: ConnectionsPreferences
     // <-- AM (CONNECTIONS)
+
+    private val assistContentManager = AssistContentManager()
 
     init {
         registerSecureActivity(this)
@@ -239,19 +287,10 @@ class MainActivity : BaseActivity() {
         graph.inject(this)
         val isLaunch = savedInstanceState == null
 
-        // KNS -->
-        // Before Android 12 the compat splash is drawn from the theme set before installing it
-        if (isLaunch) applyCompatSplashTheme()
-        // KNS <--
         // Prevent splash screen showing up on configuration changes
         val splashScreen = if (isLaunch) installSplashScreen() else null
 
         super.onCreate(savedInstanceState)
-
-        // KNS -->
-        // From Android 12 the system chooses the splash style of the next cold start
-        keepSplashThemePersisted()
-        // KNS <--
 
         lifecycleScope.launch {
             // KUN -->
@@ -341,16 +380,24 @@ class MainActivity : BaseActivity() {
                 )
             }
 
-            Navigator(
-                screen = HomeScreen,
-                disposeBehavior = NavigatorDisposeBehavior(disposeNestedNavigators = false, disposeSteps = true),
-            ) { navigator ->
+            val navigator = rememberNavigator(HomeRoute)
+            val twoPaneStrategy = rememberTwoPaneSettingsSceneStrategy<NavKey>()
+            val overlaySheetSceneStrategy = rememberOverlaySheetSceneStrategy<NavKey>()
+            val resultEventBus = rememberResultEventBus()
+            val resultEventBusNavEntryDecorator = rememberResultEventBusNavEntryDecorator<NavKey>(
+                resultEventBus = resultEventBus,
+            )
+
+            CompositionLocalProvider(
+                LocalNavigator provides navigator,
+                LocalAssistContentManager provides assistContentManager,
+            ) {
                 LaunchedEffect(navigator) {
                     this@MainActivity.navigator = navigator
 
                     if (isLaunch) {
                         // Set start screen
-                        handleIntentAction(intent, navigator)
+                        handleIntentAction(intent, navigator, resultEventBus)
 
                         // Reset Incognito Mode on relaunch
                         preferences.incognitoMode.set(false)
@@ -370,11 +417,12 @@ class MainActivity : BaseActivity() {
                         // SY <--
                     }
                 }
-                LaunchedEffect(navigator.lastItem) {
+                val currentRoute = navigator.current
+                LaunchedEffect(currentRoute) {
                     (
-                        (navigator.lastItem as? BrowseSourceScreen)?.sourceId
+                        (currentRoute as? BrowseSourceRoute)?.sourceId
                             // KMK -->
-                            ?: (navigator.lastItem as? SourceFeedScreen)?.sourceId
+                            ?: (currentRoute as? SourceFeedRoute)?.sourceId
                         // KMK <--
                         )
                         .let(getIncognitoState::subscribe)
@@ -403,9 +451,23 @@ class MainActivity : BaseActivity() {
                 ) { contentPadding ->
                     // Consume insets already used by app state banners
                     Box {
-                        // Shows current screen
-                        DefaultNavigatorScreenTransition(
+                        val slideDistance = rememberSlideDistance()
+                        NavigatorDisplay(
                             navigator = navigator,
+                            sceneStrategies = listOf(twoPaneStrategy, overlaySheetSceneStrategy),
+                            transitionSpec = { materialSharedAxisX(forward = true, slideDistance = slideDistance) },
+                            popTransitionSpec = { materialSharedAxisX(forward = false, slideDistance = slideDistance) },
+                            predictivePopTransitionSpec = {
+                                materialSharedAxisX(forward = false, slideDistance = slideDistance)
+                            },
+                            entryDecorators = listOf(
+                                rememberSaveableStateHolderNavEntryDecorator(),
+                                rememberViewModelStoreNavEntryDecorator(),
+                                resultEventBusNavEntryDecorator,
+                            ),
+                            entryProvider = entryProvider {
+                                appEntries()
+                            },
                             modifier = Modifier
                                 .padding(contentPadding)
                                 .consumeWindowInsets(contentPadding),
@@ -425,17 +487,17 @@ class MainActivity : BaseActivity() {
                     }
                 }
 
-                // Pop source-related screens when incognito mode is turned off
+                // Pop source-related routes when incognito mode is turned off
                 LaunchedEffect(Unit) {
                     preferences.incognitoMode.changes()
                         .drop(1)
                         .filter { !it }
                         .onEach {
-                            val currentScreen = navigator.lastItem
-                            if (currentScreen is BrowseSourceScreen ||
-                                (currentScreen is MangaScreen && currentScreen.fromSource)
+                            val currentRoute = navigator.current
+                            if (currentRoute is BrowseSourceRoute ||
+                                (currentRoute is MangaRoute && currentRoute.fromSource)
                             ) {
-                                navigator.popUntilRoot()
+                                navigator.popToRoot()
                             }
                         }
                         .launchIn(this)
@@ -463,13 +525,21 @@ class MainActivity : BaseActivity() {
                     // <-- AM (DISCORD)
                 }
 
-                HandleOnNewIntent(context = context, navigator = navigator)
+                HandleOnNewIntent(
+                    context = context,
+                    navigator = navigator,
+                    resultEventBus = resultEventBus,
+                )
 
                 // KMK -->
                 RearmJobs()
                 // KMK <--
                 if (!isBenchmarkBuildType) {
                     if (isLaunch) CheckForUpdates()
+                    // KUN -->
+                    ResumeOcrQueue()
+                    MigrateOcrModels()
+                    // KUN <--
                     ShowOnboarding()
                 }
             }
@@ -515,13 +585,14 @@ class MainActivity : BaseActivity() {
                                 getReleaseNotes(
                                     context = context,
                                     onAvailableUpdate = { result ->
-                                        val whatsNewScreen = WhatsNewScreen(
-                                            currentVersion = BuildConfig.VERSION_NAME,
-                                            versionName = result.release.version,
-                                            changelogInfo = result.release.info,
-                                            releaseLink = result.release.releaseLink,
+                                        navigator?.push(
+                                            WhatsNewRoute(
+                                                currentVersion = BuildConfig.VERSION_NAME,
+                                                versionName = result.release.version,
+                                                changelogInfo = result.release.info,
+                                                releaseLink = result.release.releaseLink,
+                                            ),
                                         )
-                                        navigator?.push(whatsNewScreen)
                                     },
                                     onFinish = {
                                         isCheckingWhatsNew = false
@@ -540,10 +611,6 @@ class MainActivity : BaseActivity() {
             // SY -->
             ConfigureExhDialog(run = runExhConfigureDialog, onRunning = { runExhConfigureDialog = false })
             // SY <--
-
-            // KNS -->
-            eu.kanade.presentation.components.CloudflareChallengeDialog(this@MainActivity)
-            // KNS <--
         }
 
         val startTime = System.currentTimeMillis()
@@ -562,26 +629,14 @@ class MainActivity : BaseActivity() {
     override fun onPause() {
         super.onPause()
         MangaCoverMetadata.savePrefs(libraryPreferences)
-        // KNS -->
-        eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeCoordinator.onHostPaused(this)
-        // KNS <--
     }
     // KMK <--
 
-    // KNS -->
-    override fun onResume() {
-        super.onResume()
-        eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeCoordinator.onHostResumed(this)
-    }
-    // KNS <--
-
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
-        when (val screen = navigator?.lastItem) {
-            is AssistContentScreen -> {
-                screen.onProvideAssistUrl()?.let { outContent.webUri = it.toUri() }
-            }
-        }
+        val navigator = navigator ?: return
+        val route = navigator.routes.lastOrNull { it !is TrackInfoDialogRoute } ?: return
+        assistContentManager.urlFor(route, navigator.routes)?.let { outContent.webUri = it.toUri() }
     }
 
     override fun reportFullyDrawn() {
@@ -595,7 +650,11 @@ class MainActivity : BaseActivity() {
     }
 
     @Composable
-    private fun HandleOnNewIntent(context: Context, navigator: Navigator) {
+    private fun HandleOnNewIntent(
+        context: Context,
+        navigator: Navigator,
+        resultEventBus: ResultEventBus,
+    ) {
         LaunchedEffect(Unit) {
             callbackFlow {
                 val componentActivity = context as ComponentActivity
@@ -603,7 +662,9 @@ class MainActivity : BaseActivity() {
                 componentActivity.addOnNewIntentListener(consumer)
                 awaitClose { componentActivity.removeOnNewIntentListener(consumer) }
             }
-                .collectLatest { handleIntentAction(it, navigator) }
+                .collectLatest {
+                    handleIntentAction(it, navigator, resultEventBus)
+                }
         }
     }
 
@@ -642,6 +703,19 @@ class MainActivity : BaseActivity() {
                         ).show()
                     }
                 }
+                // KUN -->
+                // Unconditional, unlike the two above: the call is idempotent
+                // (`ExistingPeriodicWorkPolicy.UPDATE`) and it is also what *cancels* the sweep when
+                // the setting is off, so an install that turned it off never keeps a stale job.
+                try {
+                    FilteredDownloadCleanupWorker.setupTask(
+                        context,
+                        context.appGraph.downloadPreferences.removeFilteredDownloads.get(),
+                    )
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e)
+                }
+                // KUN <--
             }
         }
     }
@@ -650,7 +724,7 @@ class MainActivity : BaseActivity() {
     @Composable
     private fun CheckForUpdates() {
         val context = LocalContext.current
-        val navigator = LocalNavigator.currentOrThrow
+        val navigator = LocalNavigator.current
 
         // App updates
         LaunchedEffect(Unit) {
@@ -674,15 +748,18 @@ class MainActivity : BaseActivity() {
                         if (
                             result is GetApplicationRelease.Result.NewUpdate &&
                             result.release.version != preferences.skippedAppUpdate.get() &&
-                            navigator.items.none { it is NewUpdateScreen }
+                            navigator.routes.none { it is NewUpdateRoute }
                         ) {
-                            val updateScreen = NewUpdateScreen(
+                            val updateRoute = NewUpdateRoute(
                                 versionName = result.release.version,
                                 changelogInfo = result.release.info,
                                 releaseLink = result.release.releaseLink,
                                 downloadLink = result.release.downloadLink,
+                                // KUN -->
+                                digest = result.release.digest,
+                                // KUN <--
                             )
-                            navigator.push(updateScreen)
+                            navigator.push(updateRoute)
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -705,14 +782,142 @@ class MainActivity : BaseActivity() {
 
     @Composable
     private fun ShowOnboarding() {
-        val navigator = LocalNavigator.currentOrThrow
+        val navigator = LocalNavigator.current
+
+        // KUN -->
+        // The dictionary/OCR opt-in rides on the existing runtime preference architecture (no
+        // versionCode migration: the nightly versionCode is pinned, so a version-gated one would
+        // no-op for every existing install).
+        //   * fresh install (onboarding not complete): answered inside onboarding — nothing here;
+        //   * pre-feature upgrade (onboarding complete, key unset): the same content, once, as a
+        //     standalone screen;
+        //   * already answered: nothing, ever again.
+        val onboardingComplete by preferences.shownOnboardingFlow.collectAsState()
+        // Keeps a configuration change from pushing a second copy while the first is unanswered.
+        var upgradeSetupShown by rememberSaveable { mutableStateOf(false) }
+        // KUN <--
 
         LaunchedEffect(Unit) {
-            if (!preferences.shownOnboardingFlow.get() && navigator.lastItem !is OnboardingScreen) {
-                navigator.push(OnboardingScreen())
+            if (!preferences.shownOnboardingFlow.get() && OnboardingRoute !in navigator.routes) {
+                navigator.push(OnboardingRoute)
+            }
+        }
+
+        // KUN -->
+        LaunchedEffect(onboardingComplete) {
+            val setup = DictionaryOcrSetupPolicy.resolve(
+                preferences = dictionaryOcrPreferences,
+                onboardingComplete = onboardingComplete,
+            )
+            if (
+                DictionaryOcrSetupPolicy.shouldShowUpgradeScreen(
+                    state = setup,
+                    alreadyShown = upgradeSetupShown,
+                    alreadyOnScreen = DictionaryOcrSetupRoute in navigator.routes,
+                )
+            ) {
+                upgradeSetupShown = true
+                navigator.push(DictionaryOcrSetupRoute)
+            }
+        }
+        // KUN <--
+    }
+
+    // KUN -->
+    /**
+     * Resumes work that was already queued: the queue metadata is maintained even while the
+     * dictionaries/OCR switch is off, so a task promoted (or queued) earlier may still be `PENDING`.
+     *
+     * Starts a run only when the switch is **on** *and* the persisted queue actually holds runnable
+     * work, so a cold start or rotation does not raise the worker's foreground notification for an
+     * empty, error-only or waiting-download queue — and a resume still happens the moment the switch
+     * is turned on with work waiting (and at launch when such work is persisted).
+     */
+    @Composable
+    private fun ResumeOcrQueue() {
+        val context = LocalContext.current
+        val enabled by dictionaryOcrPreferences.enabled.collectAsState()
+
+        // Re-read on every switch flip: that is the transition that may have left work waiting.
+        LaunchedEffect(enabled) {
+            // Off means no run and the persisted queue is not even read: the probe deserialises the
+            // whole queue JSON, so it is gated behind the same switch the run itself is.
+            if (!OcrRuntimePolicy.shouldRunQueue(enabled)) return@LaunchedEffect
+            // Off the main thread: answering this deserialises the persisted queue JSON, and doing
+            // that during composition would stall the first frame.
+            val runnableWork = withContext(Dispatchers.IO) { ocrQueueWorkProbe.hasRunnableWork() }
+            // A batch must not run on models that are not the selected release: every release ships
+            // identically named files, so an upgrade across a detector change would OCR the first
+            // batch with the previous detector and mark it COMPLETED, and nothing re-runs those
+            // chapters. Same reason for `Dispatchers.IO` (a marker read plus a few `stat`s); it never
+            // downloads — `MigrateOcrModels` installs the selected release and starts the run then.
+            val modelsReady = withContext(Dispatchers.IO) {
+                context.appGraph.modelDownloader.isPaddleDownloaded
+            }
+            if (OcrRuntimePolicy.shouldResumeQueue(enabled, runnableWork, modelsReady)) {
+                OcrWorker.start(context)
             }
         }
     }
+    // KUN <--
+
+    // KUN -->
+    /**
+     * One-shot **upgrade migration** for the OCR model selection.
+     *
+     * Nothing used to notice that the models on disk were installed for a different release: the
+     * readiness gate found it, but only the Settings status row read that, and the download was only
+     * ever triggered by a tap in Settings. So an install that upgraded across the detector change kept
+     * running the SFX detector under a dialogue selection, silently.
+     *
+     * `OcrRuntimePolicy.shouldMigrateModels` is the whole decision (see its KDoc): off, already
+     * installed, or a fresh install with nothing to migrate all mean "do nothing". Only a superseded
+     * or unidentifiable install with the feature already on reaches the downloader, which is the same
+     * graph-scoped singleton the Settings row drives — so its progress and its failure reason show up
+     * there without a second surface.
+     *
+     * Runs off the main thread (both probes are I/O: a one-line marker read and a few `stat`s), never
+     * blocks startup, and happens **once per process**: a rotation must not start another check. A
+     * failed migration stays retryable from the OCR settings status row.
+     */
+    @Composable
+    private fun MigrateOcrModels() {
+        val context = LocalContext.current
+        val enabled by dictionaryOcrPreferences.enabled.collectAsState()
+
+        LaunchedEffect(enabled) {
+            if (!OcrRuntimePolicy.shouldRunQueue(enabled)) return@LaunchedEffect
+            if (!modelMigrationChecked.compareAndSet(false, true)) return@LaunchedEffect
+            val modelDownloader = context.appGraph.modelDownloader
+            val migrate = withContext(Dispatchers.IO) {
+                OcrRuntimePolicy.shouldMigrateModels(
+                    enabled = enabled,
+                    installedRelease = modelDownloader.installedRelease,
+                    modelFilesPresent = modelDownloader.hasAnyInstalledModelFiles,
+                    selectedRelease = modelDownloader.selectedRelease,
+                )
+            }
+            if (!migrate) return@LaunchedEffect
+            logcat(LogPriority.INFO) {
+                "OCR: installing ${modelDownloader.selectedRelease}; the models on disk are a superseded install"
+            }
+            modelDownloader.triggerPaddleDownload()
+            // Not silent: if the migration fails, say so with the message the OCR settings status row
+            // already uses for the same state, instead of leaving the reader quietly OCR-less. A still
+            // running download reports its progress in Settings, so it needs no notice here.
+            val terminal = withTimeoutOrNull(MIGRATION_NOTICE_TIMEOUT_MS) {
+                modelDownloader.state.first {
+                    it is ModelDownloadState.Completed || it is ModelDownloadState.Failed
+                }
+            }
+            if (terminal is ModelDownloadState.Failed) context.toast(KUNMR.strings.ocr_not_ready)
+            // The selected release is installed now, so a queue that `ResumeOcrQueue` declined for
+            // want of it must not wait for the next launch: kick the run. Nothing runs on a queue
+            // without runnable work — `doWork` re-applies every gate before it touches anything.
+            if (terminal is ModelDownloadState.Completed) OcrWorker.start(context)
+        }
+    }
+    // KUN <--
 
     /**
      * Sets custom splash screen exit animation on devices prior to Android 12.
@@ -758,7 +963,11 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private fun handleIntentAction(intent: Intent, navigator: Navigator): Boolean {
+    private fun handleIntentAction(
+        intent: Intent,
+        navigator: Navigator,
+        resultEventBus: ResultEventBus,
+    ): Boolean {
         val notificationId = intent.getIntExtra("notificationId", -1)
         if (notificationId > -1) {
             NotificationReceiver.dismissNotification(
@@ -769,29 +978,33 @@ class MainActivity : BaseActivity() {
         }
 
         val tabToOpen = when (intent.action) {
-            Constants.SHORTCUT_LIBRARY -> HomeScreen.Tab.Library()
+            Constants.SHORTCUT_LIBRARY -> TabEvent.Library()
             Constants.SHORTCUT_MANGA -> {
                 val idToOpen = intent.extras?.getLong(Constants.MANGA_EXTRA) ?: return false
-                navigator.popUntilRoot()
-                HomeScreen.Tab.Library(idToOpen)
+                navigator.popToRoot()
+                TabEvent.Library(idToOpen)
             }
-            Constants.SHORTCUT_UPDATES -> HomeScreen.Tab.Updates
-            Constants.SHORTCUT_HISTORY -> HomeScreen.Tab.History
-            Constants.SHORTCUT_SOURCES -> HomeScreen.Tab.Browse(false)
-            Constants.SHORTCUT_EXTENSIONS -> HomeScreen.Tab.Browse(true)
+            Constants.SHORTCUT_UPDATES -> TabEvent.Updates
+            Constants.SHORTCUT_HISTORY -> TabEvent.History
+            Constants.SHORTCUT_SOURCES -> TabEvent.Browse(false)
+            Constants.SHORTCUT_EXTENSIONS -> TabEvent.Browse(true)
             Constants.SHORTCUT_DOWNLOADS -> {
-                navigator.popUntilRoot()
-                HomeScreen.Tab.More(toDownloads = true)
+                navigator.popToRoot()
+                TabEvent.More(toDownloads = true)
             }
             // KMK -->
             Constants.SHORTCUT_LIBRARY_UPDATE_ERRORS -> {
-                navigator.popUntilRoot()
-                HomeScreen.Tab.More(toDownloads = false, toLibraryUpdateErrors = true)
+                navigator.popToRoot()
+                TabEvent.More(toDownloads = false, toLibraryUpdateErrors = true)
+            }
+            Constants.SHORTCUT_MANGADEX_SETTINGS -> {
+                navigator.popToRoot()
+                TabEvent.More(toDownloads = false, toMangadexSettings = true)
             }
             // KMK <--
             Intent.ACTION_APPLICATION_PREFERENCES -> {
-                navigator.popUntilRoot()
-                navigator.push(SettingsScreen())
+                navigator.popToRoot()
+                navigator.openSettings(twoPane = resources.configuration.isTabletUi())
                 null
             }
             Intent.ACTION_SEARCH, Intent.ACTION_SEND, "com.google.android.gms.actions.SEARCH_ACTION" -> {
@@ -801,8 +1014,7 @@ class MainActivity : BaseActivity() {
                 // Get the search query provided in extras, and if not null, perform a global search with it.
                 val query = intent.getStringExtra(SearchManager.QUERY) ?: intent.getStringExtra(Intent.EXTRA_TEXT)
                 if (!query.isNullOrEmpty()) {
-                    navigator.popUntilRoot()
-                    navigator.push(DeepLinkScreen(query))
+                    navigator.replaceAll(DeepLinkRoute(query))
                 }
                 null
             }
@@ -810,22 +1022,20 @@ class MainActivity : BaseActivity() {
                 val query = intent.getStringExtra(INTENT_SEARCH_QUERY)
                 if (!query.isNullOrEmpty()) {
                     val filter = intent.getStringExtra(INTENT_SEARCH_FILTER)
-                    navigator.popUntilRoot()
-                    navigator.push(GlobalSearchScreen(query, filter))
+                    navigator.replaceAll(GlobalSearchRoute(query, filter))
                 }
                 null
             }
             Intent.ACTION_VIEW -> {
                 // Handling opening of backup files
                 if (intent.data.toString().endsWith(".tachibk")) {
-                    navigator.popUntilRoot()
-                    navigator.push(RestoreBackupScreen(intent.data.toString()))
+                    navigator.replaceAll(RestoreBackupRoute(intent.data.toString()))
                 }
                 // Deep link to add extension store
                 else if (intent.isAddExtensionStoreIntent()) {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->
-                        navigator.popUntilRoot()
-                        navigator.push(ExtensionStoresScreen(repoUrl))
+                        navigator.replaceAll(ExtensionStoresRoute)
+                        resultEventBus.sendResult(ExtensionStoreDeepLinkEvent(repoUrl))
                     }
                 }
                 null
@@ -834,7 +1044,7 @@ class MainActivity : BaseActivity() {
         }
 
         if (tabToOpen != null) {
-            lifecycleScope.launch { HomeScreen.openTab(tabToOpen) }
+            resultEventBus.sendResult<TabEvent>(tabToOpen)
         }
 
         ready = true
@@ -850,6 +1060,15 @@ class MainActivity : BaseActivity() {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"
+
+        // KUN -->
+        /**
+         * The model-selection migration was decided in this process; see [MigrateOcrModels]. Static on
+         * purpose: an activity recreation (rotation) must not run the check — and its failure notice —
+         * again.
+         */
+        private val modelMigrationChecked = AtomicBoolean(false)
+        // KUN <--
     }
 }
 
@@ -857,6 +1076,15 @@ class MainActivity : BaseActivity() {
 private const val SPLASH_MIN_DURATION = 500 // ms
 private const val SPLASH_MAX_DURATION = 5000 // ms
 private const val SPLASH_EXIT_ANIM_DURATION = 400L // ms
+
+// KUN -->
+/**
+ * How long the upgrade migration watches its download before giving up on reporting a failure. Long
+ * enough for an immediate "no network" failure to surface, short enough that a real download (which
+ * reports its progress in Settings) does not keep a coroutine suspended for the activity's lifetime.
+ */
+private const val MIGRATION_NOTICE_TIMEOUT_MS = 30_000L
+// KUN <--
 
 private val MIGRATING_SCREEN_MIN_DURATION = 1.seconds
 private val APP_UPDATE_CHECK_INTERVAL = 6.hours

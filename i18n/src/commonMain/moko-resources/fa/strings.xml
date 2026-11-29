@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="update_check_notification_update_available">نسخه جدید موجود است!</string>
+    <string name="update_check_notification_download_error">خطا در دانلود</string>
+    <string name="update_check_notification_download_complete">دانلود کامل شد</string>
+    <string name="update_check_notification_download_in_progress">در حال دانلود…</string>
     <string name="update_check_no_new_updates">آپدیت جدیدی موجود نیست</string>
     <string name="update_check_confirm">دانلود</string>
     <string name="file_select_backup">فایل پشتیبان را انتخاب کنید</string>
@@ -229,6 +232,8 @@
     <string name="update_48hour">هر ۴۸ ساعت یکبار</string>
     <string name="update_24hour">هر ۲۴ ساعت یکبار</string>
     <string name="update_6hour">هر ۶ ساعت یکبار</string>
+    <string name="update_1hour">هر ۱ ساعت یکبار</string>
+    <string name="update_3hour">هر ۳ ساعت یکبار</string>
     <string name="update_never">خاموش</string>
     <string name="pref_library_update_interval">به‌روزرسانی‌های خودکار</string>
     <string name="pref_category_library_update">به‌روزرسانی همگانی</string>
@@ -442,6 +447,7 @@
     <string name="update_check_open">بازکردن در گیت هاب</string>
     <string name="getting_started_guide">راهنمای شروع</string>
     <string name="information_empty_category_dialog">شما هنوز هیچ دسته‌بندی ندارید.</string>
+    <string name="channel_app_updates">بروزرسانی برنامه</string>
     <string name="pref_navigate_pan">هنگام ضربه زدن تصاویر را عریض کنید</string>
     <string name="pref_landscape_zoom">بزرگنمایی تصویر چشم انداز</string>
     <string name="action_sort_last_manga_update">بررسی آخرین به روزرسانی</string>
@@ -638,7 +644,6 @@
     <string name="library_sync_complete">همگام سازی کتاب خانه کامل شد</string>
     <string name="transition_animation_flip_right">ورق زدن (راست)</string>
     <string name="webgpu_viewer">پردازش گرافیکی وب</string>
-    <string name="ext_confirm_remove">افزونه حذف شود؟</string>
     <string name="extensionStoresScreen.deleteStore.body">آیا می‌خواهید فروشگاه افزونه \"%1$s\" (%2$s) را حذف کنید؟</string>
     <string name="upcoming_guide">راهنمای پیش‌رو</string>
     <string name="crash_screen_title">اوه!</string>
@@ -646,7 +651,6 @@
     <string name="library_exported">کتابخانه صادر شد</string>
     <string name="information_no_entries_found">هیچ موردی در این دسته‌بندی یافت نشد</string>
     <string name="trackers_updated_summary">ردیاب‌ها به چپتر %d به‌روزرسانی شدند</string>
-    <string name="remove_private_extension_message">آیا واقعاً می‌خواهید افزونه «%s» را حذف کنید؟</string>
     <string name="tracked_privately">درحال ردیابی خصوصی</string>
     <string name="track_remove_start_date_conf_text">این کار تاریخ شروعی را که قبلاً انتخاب کرده‌اید، از %s حذف خواهد کرد</string>
     <string name="label_overview_section">نمای کلی</string>
@@ -871,7 +875,6 @@
     <string name="pref_filter_update_categories_details">به‌روزرسانی‌های مربوط به دسته‌های مستثنی‌شده نمایش داده نخواهند شد، حتی اگر آن موارد در دسته‌های گنجانده‌شده نیز قرار داشته باشند.</string>
     <string name="label_auto">خودکار</string>
     <string name="migrationConfigScreen.deepSearchModeTitle">حالت جستجوی پیشرفته</string>
-    <string name="ext_remove">حذف</string>
     <string name="migrationConfigScreen.selectAllLabel">انتخاب همه</string>
     <string name="seconds_short">%dثانیه</string>
     <string name="migrationListScreen.exitDialog.cancelLabel">لغو</string>
@@ -913,10 +916,4 @@
     <string name="migrationConfigScreen.enhancedOptionsWarning">این گزینه‌ها کند و خطرناک هستند و ممکن است منجر به اعمال محدودیت‌هایی از سوی منابع شوند</string>
     <string name="migrationListScreen.progressDialog.cancelLabel">لغو</string>
     <string name="theme_nord">نورد</string>
-    <string name="update_check_notification_download_error">خطا در دانلود</string>
-    <string name="update_check_notification_download_complete">دانلود کامل شد</string>
-    <string name="update_check_notification_download_in_progress">در حال دانلود…</string>
-    <string name="update_1hour">هر ۱ ساعت یکبار</string>
-    <string name="update_3hour">هر ۳ ساعت یکبار</string>
-    <string name="channel_app_updates">بروزرسانی برنامه</string>
 </resources>

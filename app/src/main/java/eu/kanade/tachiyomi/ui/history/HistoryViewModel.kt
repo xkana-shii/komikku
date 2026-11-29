@@ -16,6 +16,7 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.sync.SyncStateBumper
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.presentation.history.HistoryUiModel
+import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -403,7 +404,16 @@ class HistoryViewModel(
 
             currentSelection.mutate { selection ->
                 list.run {
-                    val firstSelection = selection.isEmpty()
+                    // KMK -->
+                    // The list can change between two selections (reload, search, filter), so read the first and
+                    // last selected index from it rather than trusting the ones stored at the last selection. A
+                    // selection whose items are all out of the list counts as a first one.
+                    // KUN: the two lookups live in `selectionBounds`, which is unit-tested.
+                    val bounds = selectionBounds({ it.chapterId }, selection)
+                    selectedPositions[0] = bounds.first
+                    selectedPositions[1] = bounds.last
+                    val firstSelection = bounds.isEmpty
+                    // KMK <--
                     if (selected) selection.add(item.chapterId) else selection.remove(item.chapterId)
 
                     if (firstSelection) {

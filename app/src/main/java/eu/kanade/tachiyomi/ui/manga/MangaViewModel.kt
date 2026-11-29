@@ -79,6 +79,7 @@ import eu.kanade.tachiyomi.ui.manga.RelatedManga.Companion.isLoading
 import eu.kanade.tachiyomi.ui.manga.RelatedManga.Companion.removeDuplicates
 import eu.kanade.tachiyomi.ui.manga.RelatedManga.Companion.sorted
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
@@ -328,6 +329,20 @@ class MangaViewModel(
 
     internal val autoOpenTrack: Boolean
         get() = successState?.hasLoggedInTrackers == true && trackPreferences.trackOnAddingToLibrary.get()
+
+    // KUN -->
+    /**
+     * Set when the track dialog should open on its own after the entry was added to the library.
+     * The screen consumes it and pushes `TrackInfoDialogRoute` — the dialog is a navigation route
+     * now, so the view model can no longer open it itself.
+     */
+    internal var openTrackDialogRequested: Boolean = false
+        private set
+
+    internal fun consumeTrackDialogRequest() {
+        openTrackDialogRequested = false
+    }
+    // KUN <--
 
     // EXH -->
     val redirectFlow: MutableSharedFlow<EXHRedirect> = MutableSharedFlow()
@@ -1093,7 +1108,9 @@ class MangaViewModel(
                 // Finally match with enhanced tracking when available
                 addTracks.bindEnhancedTrackers(manga, state.source)
                 if (autoOpenTrack && !showTrackDialogAfterCategorySelection) {
-                    showTrackDialog()
+                    // KUN -->
+                    openTrackDialogRequested = true
+                    // KUN <--
                 }
             }
         }
@@ -2010,6 +2027,14 @@ class MangaViewModel(
         if ((item.id in selectedIds) == selected) return
 
         val firstSelection = chapters.none { it.id in selectedIds }
+        // KMK -->
+        // The list can change between two selections (reload, filter, sort), so read the first and last
+        // selected index from it rather than trusting the ones stored at the last selection.
+        // KUN: the two lookups live in `selectionBounds`, which is unit-tested.
+        val bounds = chapters.selectionBounds({ it.id }, selectedIds)
+        selectedPositions[0] = bounds.first
+        selectedPositions[1] = bounds.last
+        // KMK <--
         selectedIds.addOrRemove(item.id, selected)
 
         if (selected && fromLongPress) {
@@ -2120,7 +2145,6 @@ class MangaViewModel(
         // KMK <--
 
         data object SettingsSheet : Dialog
-        data object TrackSheet : Dialog
         data object FullCover : Dialog
 
         // KNS -->
@@ -2155,10 +2179,6 @@ class MangaViewModel(
 
     fun showSettingsDialog() {
         dialog.value = Dialog.SettingsSheet
-    }
-
-    fun showTrackDialog() {
-        dialog.value = Dialog.TrackSheet
     }
 
     fun showCoverDialog() {

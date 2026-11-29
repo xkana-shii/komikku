@@ -122,6 +122,8 @@
     <string name="pref_auto_sync_progress_from_trackers">Auto sync progress from Trackers</string>
     <string name="sync_progress_from_trackers_up_to_chapter">Sync progress from Trackers up to chapter %d</string>
     <string name="pref_track_on_add_library">Open track menu on adding to library</string>
+    <string name="mangadex_session_expired_notification_title">MangaDex session expired</string>
+    <string name="mangadex_session_expired_notification_text">Log in to MangaDex again to keep syncing your follows and tracking.</string>
     <!-- Sync section -->
     <string name="pref_show_restoring_progress_banner">Show restoring progress banner</string>
     <string name="pref_show_syncing_progress_banner">Show syncing progress banner</string>
@@ -245,7 +247,7 @@
     <string name="discord_status_scrolling">Scrolling through</string>
     <string name="discord_status_messing">Messing around with</string>
     <string name="discord_download_button">Read on %s</string>
-    <string name="discord_app_description">Komikku - a manga reader app</string>
+    <string name="discord_app_description">Komikun - a manga reader app</string>
     <!-- Discord RPC Customization -->
     <string name="pref_category_discord_customization">Discord Customization</string>
     <string name="pref_discord_custom_message">Custom Message</string>
@@ -260,7 +262,6 @@
     <string name="pref_discord_show_download_button_summary">Displays a button to download the app</string>
     <string name="pref_discord_show_discord_button">Show Discord Button</string>
     <string name="pref_discord_show_discord_button_summary">Displays a button to join the Discord server</string>
-    <!-- KNS -->
     <string name="action_show">Show</string>
     <string name="category_expand">Expand</string>
     <string name="category_collapse">Collapse</string>
@@ -447,8 +448,6 @@
     <string name="scanlator_coverage_more">and %d more</string>
     <string name="scanlator_hide">Hide %1$s</string>
     <string name="scanlator_show">Show %1$s</string>
-    <string name="action_move_up">Move up</string>
-    <string name="action_move_down">Move down</string>
     <string name="action_smart_scanlator_merge">Smart scanlator merge</string>
     <string name="scanlator_merge_global">Global default</string>
     <string name="scanlator_merge_enabled">Enabled</string>
@@ -457,38 +456,24 @@
     <string name="scanlator_merge_effective_disabled">Effective: disabled</string>
     <string name="autofill_no_eligible_tracker">None of this entry\'s trackers can fill in metadata. Log in to one that can.</string>
     <string name="autofill_no_metadata">%1$s returned no metadata to fill in</string>
-    <!-- KNS <-->
-    <!-- KNS --> restored settings
     <string name="pref_global_search_source_category">Source category</string>
     <string name="pref_global_search_source_category_all">All categories</string>
     <string name="save_search_overwrite_confirm">A saved search with this name already exists. Overwrite?</string>
     <string name="pref_language_flags">Show language flags</string>
     <string name="pref_language_flags_summary">Display flags instead of language names</string>
-    <!-- KNS <-->
-    <!-- KNS --> selective category backups
     <string name="backup_all_categories">All categories</string>
     <string name="backup_categories_selected">%1$d selected</string>
-    <!-- KNS <-->
-    <!-- KUN: History category filter (Komi-kun #96) -->
     <string name="pref_filter_history_categories_details">Tap a category once to include it and twice to exclude it; a third tap clears it. Reset filter clears both lists. The switch above decides which list wins when an entry matches both.</string>
     <string name="pref_history_filter_inclusion_wins">Included categories take precedence</string>
     <string name="pref_history_filter_inclusion_wins_summary">A manga that is in both an included and an excluded category is shown instead of hidden. Off: excluded categories take precedence.</string>
     <string name="pref_history_filter_reset">Reset filter</string>
-
-    <!-- KNS: possible duplicates dialog -->
     <string name="duplicate_checking">Checking your library…</string>
     <string name="duplicate_summary_compare">Your library has entries that look like this one. Tap an entry to migrate to it, or add this one anyway. Long press an entry to open it.</string>
     <string name="duplicate_in_library">In your library</string>
     <string name="duplicate_adding">Adding</string>
-
-    <!-- KNS: automatic priority tracker metadata -->
     <string name="pref_auto_priority_tracker_metadata">Automatically use priority tracker metadata</string>
     <string name="pref_auto_priority_tracker_metadata_summary">Automatically use metadata from the highest-priority linked tracker when tracking starts or an entry is updated.</string>
-
-    <!-- History -->
     <string name="history_reset_all_chapters_of_manga">Reset all chapters of this manga</string>
-
-    <!-- Cloudflare verification -->
     <string name="cloudflare_verification_title">Cloudflare check</string>
     <string name="cloudflare_verification_subtitle">%1$s wants to check you're human.</string>
     <string name="action_expand">Expand</string>

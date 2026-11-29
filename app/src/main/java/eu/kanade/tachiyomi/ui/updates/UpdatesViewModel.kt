@@ -23,6 +23,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.source.EH_SOURCE_ID
@@ -486,6 +487,14 @@ class UpdatesViewModel(
 
         // Only visible items count, since the id set can retain ids filtered out of the list
         val firstSelection = items.none { it.update.chapterId in currentSelection }
+        // KMK -->
+        // The list can change between two selections (reload, filter, sort), so read the first and last
+        // selected index from it rather than trusting the ones stored at the last selection.
+        // KUN: the two lookups live in `selectionBounds`, which is unit-tested.
+        val bounds = items.selectionBounds({ it.update.chapterId }, currentSelection)
+        selectedPositions[0] = bounds.first
+        selectedPositions[1] = bounds.last
+        // KMK <--
         val newSelection = currentSelection.toHashSet()
         newSelection.addOrRemove(item.update.chapterId, selected)
 

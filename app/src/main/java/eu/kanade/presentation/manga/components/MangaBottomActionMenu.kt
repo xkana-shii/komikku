@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.DownloadDropdownMenu
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.manga.DownloadAction
-import eu.kanade.tachiyomi.util.system.isTabletUi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -57,7 +56,6 @@ import mihon.icons.custommaterialsymbols.CustomMaterialSymbols
 import mihon.icons.custommaterialsymbols.rounded.DonePrevious
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Label
-import mihon.icons.materialsymbols.rounded.Block
 import mihon.icons.materialsymbols.rounded.BookmarkAdd
 import mihon.icons.materialsymbols.rounded.BookmarkRemove
 import mihon.icons.materialsymbols.rounded.Delete
@@ -67,8 +65,7 @@ import mihon.icons.materialsymbols.rounded.MoreVert
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import mihon.icons.materialsymbols.rounded.SwapCalls
-import mihon.icons.materialsymbols.roundedfilled.Visibility
-import tachiyomi.domain.chapter.model.BookmarkColor
+import mihon.presentation.core.util.isTabletUi
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
@@ -86,14 +83,6 @@ fun MangaBottomActionMenu(
     onMarkPreviousAsReadClicked: (() -> Unit)? = null,
     onDownloadClicked: (() -> Unit)? = null,
     onDeleteClicked: (() -> Unit)? = null,
-    // KNS -->
-    /** A long press on Bookmark / Remove bookmark picks a color for the selection. */
-    onBookmarkColorSelected: ((BookmarkColor) -> Unit)? = null,
-    /** The selection's single current color for the menu's check; null when unbookmarked or mixed. */
-    bookmarkColor: BookmarkColor? = null,
-    onBlacklistClicked: (() -> Unit)? = null,
-    onUnblacklistClicked: (() -> Unit)? = null,
-    // KNS <--
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -107,11 +96,7 @@ fun MangaBottomActionMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             val haptic = LocalHapticFeedback.current
-            // KNS --> two more slots for the blacklist actions
-            val confirm = remember {
-                mutableStateListOf(false, false, false, false, false, false, false, false, false)
-            }
-            // KNS <--
+            val confirm = remember { mutableStateListOf(false, false, false, false, false, false, false) }
             var resetJob by remember { mutableStateOf<Job?>(null) }
             val onLongClickItem: (Int) -> Unit = { toConfirmIndex ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -122,28 +107,6 @@ fun MangaBottomActionMenu(
                     if (isActive) confirm[toConfirmIndex] = false
                 }
             }
-            // KNS -->
-            var bookmarkColorMenuExpanded by remember { mutableStateOf(false) }
-            val onLongClickBookmark: (Int) -> Unit = { index ->
-                if (onBookmarkColorSelected != null) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    bookmarkColorMenuExpanded = true
-                } else {
-                    onLongClickItem(index)
-                }
-            }
-            val bookmarkColorMenu: @Composable () -> Unit = {
-                BookmarkColorDropdownMenu(
-                    expanded = bookmarkColorMenuExpanded,
-                    selected = bookmarkColor,
-                    onSelect = {
-                        bookmarkColorMenuExpanded = false
-                        onBookmarkColorSelected?.invoke(it)
-                    },
-                    onDismissRequest = { bookmarkColorMenuExpanded = false },
-                )
-            }
-            // KNS <--
             Row(
                 modifier = Modifier
                     .padding(
@@ -158,13 +121,8 @@ fun MangaBottomActionMenu(
                         title = stringResource(MR.strings.action_bookmark),
                         icon = MaterialSymbols.Rounded.BookmarkAdd,
                         toConfirm = confirm[0],
-                        // KNS -->
-                        onLongClick = { onLongClickBookmark(0) },
-                        // KNS <--
+                        onLongClick = { onLongClickItem(0) },
                         onClick = onBookmarkClicked,
-                        // KNS -->
-                        content = bookmarkColorMenu,
-                        // KNS <--
                     )
                 }
                 if (onRemoveBookmarkClicked != null) {
@@ -172,35 +130,10 @@ fun MangaBottomActionMenu(
                         title = stringResource(MR.strings.action_remove_bookmark),
                         icon = MaterialSymbols.Rounded.BookmarkRemove,
                         toConfirm = confirm[1],
-                        // KNS -->
-                        onLongClick = { onLongClickBookmark(1) },
-                        // KNS <--
+                        onLongClick = { onLongClickItem(1) },
                         onClick = onRemoveBookmarkClicked,
-                        // KNS -->
-                        content = bookmarkColorMenu,
-                        // KNS <--
                     )
                 }
-                // KNS --> right after the bookmark actions, as on the previous personal fork
-                if (onBlacklistClicked != null) {
-                    Button(
-                        title = stringResource(KMR.strings.action_blacklist_chapter),
-                        icon = MaterialSymbols.Rounded.Block,
-                        toConfirm = confirm[7],
-                        onLongClick = { onLongClickItem(7) },
-                        onClick = onBlacklistClicked,
-                    )
-                }
-                if (onUnblacklistClicked != null) {
-                    Button(
-                        title = stringResource(KMR.strings.action_unblacklist_chapter),
-                        icon = MaterialSymbols.RoundedFilled.Visibility,
-                        toConfirm = confirm[8],
-                        onLongClick = { onLongClickItem(8) },
-                        onClick = onUnblacklistClicked,
-                    )
-                }
-                // KNS <--
                 if (onMarkAsReadClicked != null) {
                     Button(
                         title = stringResource(MR.strings.action_mark_as_read),

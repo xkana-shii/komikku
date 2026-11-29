@@ -28,6 +28,8 @@
     <string name="update_24hour">Dnevno</string>
     <string name="update_12hour">Svakih 12 sati</string>
     <string name="update_6hour">Svakih 6 sati</string>
+    <string name="update_1hour">Svakih 1 sati</string>
+    <string name="update_3hour">Svakih 3 sati</string>
     <string name="update_never">Isključeno</string>
     <string name="pref_library_update_interval">Automatska aktualiziranja</string>
     <string name="pref_category_library_update">Globalno aktualiziranje</string>
@@ -217,6 +219,9 @@
     <string name="pref_skip_filtered_chapters">Preskoči filtrirana poglavlja</string>
     <string name="pref_skip_read_chapters">Preskoči pročitana poglavlja</string>
     <string name="update_check_notification_update_available">Dostupna je nova verzija!</string>
+    <string name="update_check_notification_download_error">Greška pri preuzimanju</string>
+    <string name="update_check_notification_download_complete">Dodirni za instaliranje nove verzije</string>
+    <string name="update_check_notification_download_in_progress">Preuzimanje …</string>
     <string name="update_check_no_new_updates">Nema novih verzija</string>
     <string name="update_check_confirm">Preuzmi</string>
     <string name="file_select_backup">Odaberi datoteku sigurnosne kopije</string>
@@ -525,6 +530,7 @@
     <string name="label_background_activity">Aktivnost u pozadini</string>
     <string name="pref_hide_threshold">Osjetljivost za skrivanje izbornika pri listanju</string>
     <string name="pref_auto_clear_chapter_cache">Izbriši predmemoriju poglavlja tijekom pokretanja aplikacije</string>
+    <string name="channel_app_updates">Aktualiziranja aplikacije</string>
     <string name="database_clean">Nema se što raščistiti</string>
     <string name="pref_update_only_completely_read">Preskoči unose s nepročitanim poglavljima</string>
     <string name="enhanced_services">Poboljšane usluge praćenja</string>
@@ -556,7 +562,6 @@
     <string name="action_move_to_top_all_for_series">Premjesti seriju na vrh</string>
     <string name="disabled_nav">Deaktivirano</string>
     <string name="empty_backup_error">Nema unosa u biblioteci za spremanje u sigurnosnu kopiju</string>
-    <string name="split_tall_images_summary">Poboljšava performanse čitača</string>
     <string name="complete_list">Potpun popis</string>
     <string name="webview_data_deleted">WebView podaci su izbrisani</string>
     <string name="pref_clear_webview_data">Izbriši WebView podatke</string>
@@ -564,7 +569,6 @@
     <string name="wish_list">Popis želja</string>
     <string name="on_hold_list">Na popisu čekanja</string>
     <string name="unfinished_list">Popis nedovršenih</string>
-    <string name="download_notifier_split_page_not_found">Stranica %d nije pronađena tijekom rastavljanja</string>
     <string name="download_ahead_info">Radi samo ako je trenutačno i sljedeće poglavlje već preuzeto.</string>
     <string name="action_sort_last_manga_update">Zadnja provjera aktualiziranja</string>
     <string name="network_not_metered">Samo na mrežom bez ograničenja</string>
@@ -666,7 +670,6 @@
     <string name="pref_hide_in_library_items">Sakrij unose koji se već nalaze u biblioteci</string>
     <string name="action_copy_to_clipboard">Kopiraj u međuspremnik</string>
     <string name="action_update_category">Aktualiziraj katogoriju</string>
-    <string name="split_tall_images">Rastavi visoke slike</string>
     <string name="overlay_header">Oznake</string>
     <string name="pref_page_rotate">Prilagodi prikaz širokih stranica okretanjem</string>
     <string name="pref_page_rotate_invert">Preokreni položaj širokih stranica</string>
@@ -788,9 +791,6 @@
     <string name="confirm_tracker_update">Aktualizirati praćenja na poglavlje %d?</string>
     <string name="trackers_updated_summary">Praćenja aktualizirana na poglavlje %d</string>
     <string name="pref_security">Sigurnost</string>
-    <string name="ext_remove">Ukloni</string>
-    <string name="ext_confirm_remove">Ukloniti proširenje?</string>
-    <string name="remove_private_extension_message">Stvarno želiš ukloniti proširenje „%s”?</string>
     <string name="label_auto">Automatski</string>
     <string name="action_display_unread_badge">Nepročitana poglavlja</string>
     <string name="action_notes">Bilješke</string>
@@ -869,10 +869,4 @@
     <string name="action_webview_close_tab">Zatvori karticu</string>
     <string name="action_filter_excluded_scanlators">Filtriraj isključene amaterske prevoditelje</string>
     <string name="download_bookmarked">Zabilježeno</string>
-    <string name="update_1hour">Svakih 1 sati</string>
-    <string name="update_3hour">Svakih 3 sati</string>
-    <string name="update_check_notification_download_error">Greška pri preuzimanju</string>
-    <string name="update_check_notification_download_complete">Dodirni za instaliranje nove verzije</string>
-    <string name="update_check_notification_download_in_progress">Preuzimanje …</string>
-    <string name="channel_app_updates">Aktualiziranja aplikacije</string>
 </resources>
