@@ -28,6 +28,9 @@ data object SyncSettingsSelectorRoute : NavKey
 data object SyncTriggerOptionsRoute : NavKey
 
 @Serializable
+data object StorageRoute : NavKey
+
+@Serializable
 data object LibraryUpdateErrorRoute : NavKey
 
 @Serializable

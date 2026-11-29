@@ -360,6 +360,9 @@ dependencies {
     }
     implementation(libs.richeditor.compose)
     implementation(libs.aboutLibraries.compose)
+    // KNS --> Keep fork-specific legacy screens compiling during the Navigation 3 transition.
+    implementation(libs.bundles.voyager)
+    // KNS <--
     implementation(libs.compose.materialmotion)
     implementation(libs.swipe)
     implementation(libs.compose.webview)

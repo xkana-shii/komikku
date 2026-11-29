@@ -39,8 +39,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.track.model.AutoTrackState
 import eu.kanade.presentation.more.settings.Preference
@@ -72,9 +70,8 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 
-object SettingsTrackingScreen : SearchableSettings {
-    @Suppress("unused")
-    private fun readResolve(): Any = SettingsTrackingScreen
+@Serializable
+data object SettingsTrackingScreen : SearchableSettings {
 
     @ReadOnlyComposable
     @Composable
@@ -94,12 +91,24 @@ object SettingsTrackingScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
-        val navigator = LocalNavigator.currentOrThrow
         val trackPreferences = remember { context.appGraph.trackPreferences }
         val trackerManager = remember { context.appGraph.trackerManager }
         val sourceManager = remember { context.appGraph.sourceManager }
-        // KNS --> Preserve main's per-row preferred-tracker state in the Metro settings screen.
+        // KNS --> Preserve the preferred-tracker interaction on every tracker row.
         val priorityTrackerId by trackPreferences.priorityTrackerId.collectAsState()
+        fun trackerPreference(
+            tracker: Tracker,
+            login: () -> Unit,
+            logout: () -> Unit,
+        ) = Preference.PreferenceItem.TrackerPreference(
+            tracker = tracker,
+            isPriority = tracker.id == priorityTrackerId,
+            onLongClick = {
+                trackPreferences.priorityTrackerId.set(if (tracker.id == priorityTrackerId) 0L else tracker.id)
+            },
+            login = login,
+            logout = logout,
+        )
         // KNS <--
 
         var dialog by remember { mutableStateOf<Any?>(null) }
@@ -166,13 +175,6 @@ object SettingsTrackingScreen : SearchableSettings {
                 title = stringResource(KMR.strings.pref_auto_sync_progress_from_trackers),
             ),
             // KMK <--
-            // KNS -->
-            Preference.PreferenceItem.TextPreference(
-                title = stringResource(KMR.strings.pref_auto_reread),
-                subtitle = stringResource(KMR.strings.pref_auto_reread_summary),
-                onClick = { navigator.push(AutoRereadSettingsScreen) },
-            ),
-            // KNS <--
             // SY -->
             Preference.PreferenceItem.SwitchPreference(
                 preference = trackPreferences.resolveUsingSourceMetadata,
@@ -183,102 +185,55 @@ object SettingsTrackingScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.services),
                 preferenceItems = listOf(
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.mangaBaka,
-                        isPriority = trackerManager.mangaBaka.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.mangaBaka.id == priorityTrackerId) 0L else trackerManager.mangaBaka.id,
-                            )
-                        },
                         login = { context.openInBrowser(MangaBakaApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.mangaBaka) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.myAnimeList,
-                        isPriority = trackerManager.myAnimeList.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.myAnimeList.id == priorityTrackerId) 0L else trackerManager.myAnimeList.id,
+                        login = {
+                            context.openInBrowser(
+                                // KMK -->
+                                MyAnimeListApi.authUrl(trackPreferences, trackerManager.myAnimeList),
+                                // KMK <--
+                                forceDefaultBrowser = true,
                             )
                         },
-                        login = { context.openInBrowser(MyAnimeListApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.myAnimeList) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.aniList,
-                        isPriority = trackerManager.aniList.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.aniList.id == priorityTrackerId) 0L else trackerManager.aniList.id,
-                            )
-                        },
                         login = { context.openInBrowser(AnilistApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.aniList) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.kitsu,
-                        isPriority = trackerManager.kitsu.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.kitsu.id == priorityTrackerId) 0L else trackerManager.kitsu.id,
-                            )
-                        },
                         login = { dialog = LoginDialog(trackerManager.kitsu, MR.strings.email) },
                         logout = { dialog = LogoutDialog(trackerManager.kitsu) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.mangaUpdates,
-                        isPriority = trackerManager.mangaUpdates.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.mangaUpdates.id == priorityTrackerId) 0L else trackerManager.mangaUpdates.id,
-                            )
-                        },
                         login = { dialog = LoginDialog(trackerManager.mangaUpdates, MR.strings.username) },
                         logout = { dialog = LogoutDialog(trackerManager.mangaUpdates) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.shikimori,
-                        isPriority = trackerManager.shikimori.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.shikimori.id == priorityTrackerId) 0L else trackerManager.shikimori.id,
-                            )
-                        },
                         login = { context.openInBrowser(ShikimoriApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.shikimori) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.bangumi,
-                        isPriority = trackerManager.bangumi.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.bangumi.id == priorityTrackerId) 0L else trackerManager.bangumi.id,
-                            )
-                        },
                         login = { context.openInBrowser(BangumiApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.bangumi) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.hikka,
-                        isPriority = trackerManager.hikka.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.hikka.id == priorityTrackerId) 0L else trackerManager.hikka.id,
-                            )
-                        },
                         login = { context.openInBrowser(HikkaApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.hikka) },
                     ),
-                    Preference.PreferenceItem.TrackerPreference(
+                    trackerPreference(
                         tracker = trackerManager.comick,
-                        isPriority = trackerManager.comick.id == priorityTrackerId,
-                        onLongClick = {
-                            trackPreferences.priorityTrackerId.set(
-                                if (trackerManager.comick.id == priorityTrackerId) 0L else trackerManager.comick.id,
-                            )
-                        },
                         login = { context.openInBrowser(ComickApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.comick) },
                     ),
@@ -290,14 +245,8 @@ object SettingsTrackingScreen : SearchableSettings {
                 preferenceItems = (
                     enhancedTrackers.first
                         .map { service ->
-                            Preference.PreferenceItem.TrackerPreference(
+                            trackerPreference(
                                 tracker = service,
-                                isPriority = service.id == priorityTrackerId,
-                                onLongClick = {
-                                    trackPreferences.priorityTrackerId.set(
-                                        if (service.id == priorityTrackerId) 0L else service.id,
-                                    )
-                                },
                                 login = { (service as EnhancedTracker).loginNoop() },
                                 logout = service::logout,
                             )

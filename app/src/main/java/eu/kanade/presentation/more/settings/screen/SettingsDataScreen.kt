@@ -59,7 +59,6 @@ import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
-import eu.kanade.tachiyomi.ui.storage.StorageScreen
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
@@ -72,6 +71,7 @@ import logcat.LogPriority
 import mihon.app.di.appGraph
 import mihon.core.navigation.CreateBackupRoute
 import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.StorageRoute
 import mihon.core.navigation.RestoreBackupRoute
 import mihon.core.navigation.SyncSettingsSelectorRoute
 import mihon.core.navigation.SyncTriggerOptionsRoute
@@ -356,7 +356,7 @@ data object SettingsDataScreen : SearchableSettings {
         // SY <--
 
         // KNS -->
-        val storageNavigator = LocalNavigator.currentOrThrow
+        val storageNavigator = LocalNavigator.current
         // KNS <--
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_storage_usage),
@@ -377,7 +377,7 @@ data object SettingsDataScreen : SearchableSettings {
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(KMR.strings.storage_overview),
                     subtitle = stringResource(KMR.strings.storage_overview_summary),
-                    onClick = { storageNavigator.push(StorageScreen()) },
+                    onClick = { storageNavigator.push(StorageRoute) },
                 ),
                 // KNS <--
                 Preference.PreferenceItem.TextPreference(

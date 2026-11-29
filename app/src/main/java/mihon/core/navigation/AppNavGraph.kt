@@ -64,6 +64,7 @@ import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.more.WhatsNewScreen
 import eu.kanade.tachiyomi.ui.setting.connections.DiscordLoginScreen
 import eu.kanade.tachiyomi.ui.stats.StatsScreen
+import eu.kanade.tachiyomi.ui.storage.StorageScreen
 import eu.kanade.tachiyomi.ui.updates.UpdatesTab
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import exh.debug.SettingsDebugScreen
@@ -333,6 +334,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<SyncSettingsSelectorRoute> {
         SyncSettingsSelector()
+    }
+    entry<StorageRoute> {
+        StorageScreen()
     }
     entry<SyncTriggerOptionsRoute> {
         SyncTriggerOptionsScreen()

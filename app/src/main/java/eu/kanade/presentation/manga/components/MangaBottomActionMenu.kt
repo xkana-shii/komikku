@@ -67,6 +67,7 @@ import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import mihon.icons.materialsymbols.rounded.SwapCalls
 import mihon.icons.materialsymbols.roundedfilled.Visibility
+import mihon.presentation.core.util.isTabletUi
 import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR

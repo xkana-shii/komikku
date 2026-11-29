@@ -5,8 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.CategoryScreen
 import eu.kanade.presentation.category.CategoryScreenActions
@@ -19,20 +17,18 @@ import eu.kanade.presentation.category.components.CategoryRenameDialog
 import eu.kanade.presentation.category.components.CategoryRowActions
 import eu.kanade.presentation.category.components.CategoryTrackStatusDialog
 import eu.kanade.presentation.category.components.CategoryUpdateIntervalDialog
-import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.collectLatest
+import mihon.core.navigation.LocalNavigator
 import tachiyomi.domain.category.model.Category
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 
-class CategoryScreen : Screen() {
-
-    @Composable
-    override fun Content() {
+@Composable
+fun CategoryScreen() {
         val context = LocalContext.current
-        val navigator = LocalNavigator.currentOrThrow
+        val navigator = LocalNavigator.current
         val viewModel = metroViewModel<CategoryViewModel>()
 
         val state by viewModel.state.collectAsStateWithLifecycle()
@@ -185,5 +181,4 @@ class CategoryScreen : Screen() {
                 }
             }
         }
-    }
 }
