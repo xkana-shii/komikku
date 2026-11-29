@@ -33,6 +33,7 @@ import tachiyomi.domain.history.repository.PendingHistoryDeletion
 import tachiyomi.i18n.MR
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -56,7 +57,20 @@ class SyncYomiSyncService(
         private val client by lazy { OkHttpClient() }
 
         // SY -->
-        val TIMEOUT = 30.seconds
+        // KUN -->
+        // A dead server should be given up on quickly; a legitimate request should not.
+        val CONNECT_TIMEOUT = 30.seconds
+        // The SyncYomi server bounds one sync request at ten minutes. The client must not give up
+        // before the server does: a slow merge aborted at 30 s leaves the delta unacknowledged and
+        // the whole of it is re-sent on the next attempt.
+        val SYNC_TIMEOUT = 10.minutes
+        // Only the capabilities probe keeps a short budget: it is the single fixed-size call that
+        // touches no store, so a hung server is detected at once instead of stalling sync start-up.
+        // Every other v2 call can reach the item store (a merge, a full-library snapshot, and a
+        // deletions page, which applies tombstones, runs a pending import and re-renders the whole
+        // library), so they use `syncClient` below.
+        val QUICK_TIMEOUT = 30.seconds
+        // KUN <--
         val FULL_SYNC_INTERVAL = 24.hours
         // SY <--
     }
@@ -184,7 +198,11 @@ class SyncYomiSyncService(
             body = body,
         )
 
-        val response = syncClient().newCall(request).await()
+        // KUN -->
+        // The merge lets the server's whole ten-minute budget run: any call where the server may
+        // import or render the library gets this budget (merge, snapshot, deletions).
+        val response = syncClient.newCall(request).await()
+        // KUN <--
 
         if (!response.isSuccessful) {
             val responseBody = response.body.string()
@@ -254,7 +272,11 @@ class SyncYomiSyncService(
             url = "$host/api/sync/v2/capabilities",
             headers = baseHeaders(syncPreferences.clientAPIKey.get()).build(),
         )
-        val response = syncClient().newCall(request).await()
+        // KUN -->
+        // A probe is cheap; a short budget detects a hung server promptly instead of stalling the
+        // whole sync start-up for ten minutes.
+        val response = quickClient.newCall(request).await()
+        // KUN <--
         response.close()
         val supported = when (response.code) {
             HttpStatus.SC_OK -> true
@@ -284,7 +306,7 @@ class SyncYomiSyncService(
             url = "$host/api/sync/v2/snapshot",
             headers = baseHeaders(syncPreferences.clientAPIKey.get()).build(),
         )
-        val response = syncClient().newCall(request).await()
+        val response = syncClient.newCall(request).await()
         response.use { resp ->
             if (resp.code == HttpStatus.SC_NOT_FOUND) return null
             if (!resp.isSuccessful) {
@@ -305,11 +327,26 @@ class SyncYomiSyncService(
     // SY <--
 
     // SY -->
-    private fun syncClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(TIMEOUT)
-        .readTimeout(TIMEOUT)
-        .writeTimeout(TIMEOUT)
-        .build()
+    // KUN -->
+    // Lazily initialised so the dispatcher and connection pool are shared by the requests of one
+    // sync run instead of a fresh client (and pool) being built per call. `SyncManager` builds a
+    // new service per run, so nothing is shared across runs.
+    private val syncClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(CONNECT_TIMEOUT)
+            .readTimeout(SYNC_TIMEOUT)
+            .writeTimeout(SYNC_TIMEOUT)
+            .build()
+    }
+
+    private val quickClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(CONNECT_TIMEOUT)
+            .readTimeout(QUICK_TIMEOUT)
+            .writeTimeout(QUICK_TIMEOUT)
+            .build()
+    }
+    // KUN <--
     // SY <--
 
     // SY -->
@@ -619,7 +656,10 @@ class SyncYomiSyncService(
         )
 
         val response = try {
-            syncClient().newCall(request).await()
+            // Not a cheap call: the server applies these tombstones, runs any pending legacy import
+            // and, if any of them applies, re-renders the whole library inside this request, so it
+            // shares the merge's ten-minute budget.
+            syncClient.newCall(request).await()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
