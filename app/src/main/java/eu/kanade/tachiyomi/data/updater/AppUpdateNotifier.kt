@@ -134,8 +134,15 @@ internal class AppUpdateNotifier(private val context: Context) {
      *
      * @param uri path location of apk.
      */
-    fun promptInstall(uri: Uri, title: String? = null) {
-        val installIntent = NotificationHandler.installApkPendingActivity(context, uri)
+    // KNS --> Carry release identity through delayed manual installation.
+    fun promptInstall(uri: Uri, title: String? = null, digest: String? = null, expectedPackageName: String = context.packageName) {
+        val installIntent = NotificationHandler.installVerifiedAppUpdatePendingBroadcast(
+            context,
+            uri,
+            title,
+            digest,
+            expectedPackageName,
+        )
         with(notificationBuilder) {
             // KMK -->
             title?.let { setContentTitle(title) }
@@ -161,6 +168,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         }
         notificationBuilder.show(Notifications.ID_APP_UPDATE_PROMPT)
     }
+    // KNS <--
 
     /**
      * Call when apk download throws a error
@@ -225,8 +233,15 @@ internal class AppUpdateNotifier(private val context: Context) {
     }
 
     // KMK -->
-    fun onInstalling(uri: Uri) {
-        val installIntent = NotificationHandler.installApkPendingActivity(context, uri)
+    // KNS --> Manual fallback must recheck the same release that started the install session.
+    fun onInstalling(uri: Uri, title: String? = null, digest: String? = null, expectedPackageName: String = context.packageName) {
+        val installIntent = NotificationHandler.installVerifiedAppUpdatePendingBroadcast(
+            context,
+            uri,
+            title,
+            digest,
+            expectedPackageName,
+        )
         with(notificationBuilder) {
             setContentText(context.stringResource(MR.strings.ext_installing))
             setSmallIcon(android.R.drawable.stat_sys_download)
@@ -241,6 +256,7 @@ internal class AppUpdateNotifier(private val context: Context) {
             show(Notifications.ID_APP_INSTALL)
         }
     }
+    // KNS <--
 
     /** Call when apk download is finished. */
     fun onInstallFinished() {
@@ -287,7 +303,8 @@ internal class AppUpdateNotifier(private val context: Context) {
         }
     }
 
-    fun onInstallError(uri: Uri, title: String?) {
+    // KNS --> Keep verification metadata when the user retries an install.
+    fun onInstallError(uri: Uri, title: String?, digest: String? = null, expectedPackageName: String = context.packageName) {
         with(notificationBuilder) {
             title?.let { setContentTitle(title) }
             setContentText(context.stringResource(KMR.strings.could_not_install_update))
@@ -300,7 +317,7 @@ internal class AppUpdateNotifier(private val context: Context) {
             addAction(
                 MaterialSymbolsR.drawable.rounded_refresh,
                 context.stringResource(MR.strings.action_retry),
-                NotificationHandler.installApkPendingActivity(context, uri),
+                NotificationHandler.installVerifiedAppUpdatePendingBroadcast(context, uri, title, digest, expectedPackageName),
             )
             // Cancel action
             addAction(
@@ -312,6 +329,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         }
         notificationBuilder.show(Notifications.ID_APP_UPDATE_ERROR)
     }
+    // KNS <--
 
     fun cancelInstallNotification() {
         NotificationReceiver.dismissNotification(context, Notifications.ID_APP_INSTALL)

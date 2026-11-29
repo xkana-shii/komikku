@@ -25,7 +25,12 @@ class AppUpdateBroadcast : BroadcastReceiver() {
                     appUpdateNotifier.cancelInstallNotification()
                     val uri = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_FILE_URI) ?: return
                     val title = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE)
-                    appUpdateNotifier.promptInstall(uri.toUri(), title)
+                    // KNS --> Keep the original checksum and package through installer callbacks.
+                    val digest = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_DIGEST)
+                    val expectedPackageName = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_EXPECTED_PACKAGE_NAME)
+                        ?: context.packageName
+                    appUpdateNotifier.promptInstall(uri.toUri(), title, digest, expectedPackageName)
+                    // KNS <--
                 }
                 PackageInstaller.STATUS_SUCCESS -> {
                     try {
@@ -48,7 +53,12 @@ class AppUpdateBroadcast : BroadcastReceiver() {
                         val uri = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_FILE_URI) ?: return
                         val title = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE)
                         appUpdateNotifier.cancelInstallNotification()
-                        appUpdateNotifier.onInstallError(uri.toUri(), title)
+                        // KNS -->
+                        val digest = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_DIGEST)
+                        val expectedPackageName = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_EXPECTED_PACKAGE_NAME)
+                            ?: context.packageName
+                        appUpdateNotifier.onInstallError(uri.toUri(), title, digest, expectedPackageName)
+                        // KNS <--
                     }
                 }
             }

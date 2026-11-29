@@ -12,9 +12,12 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Fixed
-- Restored GitHub APK SHA-256 verification through release selection, update navigation, foreground and scheduled downloads, notifications, retries, cached files, and installation. Invalid checksums or wrong application packages now block installation; preview APKs use the preview package ID.
+- Ported Komi-kun #118 so SyncYomi merge, snapshot and deletion requests may use the server's ten-minute sync budget while connection and capabilities checks still fail quickly. A sync run now reuses its HTTP clients.
+- Restored GitHub APK SHA-256 verification through release selection, update navigation, foreground and scheduled downloads, notifications, retries, cached files, and installation. Notification Install actions now recheck the current file after a delay or process restart. Invalid checksums or wrong application packages block installation; preview APKs use the preview package ID.
 - Preserved the fork's bookmark-color chapter filter, incoming chapter counts, nested local and genre searches, and reactive preferred-tracker selection after the Navigation 3 migration.
 - A failed duplicate check in source browsing and MangaDex follows now asks for a retry instead of adding an unchecked title. Library refresh preflight failures now clear progress and foreground state.
+- The source-feed sort action now follows collected screen state, so it becomes available when saved searches arrive without reading a StateFlow value directly during composition.
+- Debug-menu toggle labels now follow the current UI locale when it changes.
 - Applied the upstream reader action-bar landscape insets while keeping the fork's reader controls.
 - Completed the Navigation 3 conversion for the fork's unified tracker editor and auto-reread settings. Tracker edits again reach every linked tracker through the shared update queue, with failure feedback.
 - Restored swipe navigation between enabled phone bottom-bar tabs, and restored local-open, search and browser actions for sequel/prequel titles.

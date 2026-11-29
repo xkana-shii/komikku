@@ -16,6 +16,14 @@ dictionary/OCR and orphaned-download flows and Komi-kun branding are excluded be
 not in this fork's pre-migration baseline or conflict with its identity. Validation results for
 the follow-up must be recorded after its final edits; the earlier 1,296 tests and APK builds cover
 only `c464305cbd`.
+Komi-kun #118 (`f880a251a2`) was then cherry-picked as `22e571eb72` to give SyncYomi's
+store-mutating requests the server's full timeout budget and share clients per sync run.
+The final follow-up validation passed `spotlessApply`, `spotlessCheck`, all debug unit tests,
+database migration verification, debug lint, and debug/nightly/release APK assembly. Test reports
+record 1,304 passed and one skipped test across app, data, domain, core/common and
+presentation-core. The API 36 emulator library was empty; available settings and backup routes
+were smoke-tested, but real manga/tracker navigation and live update/sync services were not.
+See `docs/komikun-pr116-audit.md` for the detailed integration matrix and limits.
 
 ## Objective
 

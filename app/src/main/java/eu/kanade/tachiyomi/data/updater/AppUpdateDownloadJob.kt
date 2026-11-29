@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -234,15 +233,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             network.downloadFileWithResume(url, apkFile, progressListener, expectedDigest = digest)
             // KUN <--
             // KNS --> A checksum alone does not establish that the file is this app's APK.
-            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
-            }
-            if (archiveInfo?.packageName != expectedPackageName ||
-                (digest.isNullOrBlank() && releaseVersion != null && !matchesUpdateVersion(archiveInfo.versionName, releaseVersion))
-            ) {
+            if (!isValidUpdateApk(context, apkFile, expectedPackageName, releaseVersion, digest)) {
                 apkFile.delete()
                 throw IOException("Downloaded file is not an APK for $expectedPackageName")
             }
@@ -256,10 +247,10 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             notifier.cancel()
             // KMK -->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                startInstalling(apkFile, title)
+                startInstalling(apkFile, releaseVersion, digest, expectedPackageName)
             } else {
                 // KMK <--
-                notifier.promptInstall(apkFile.getUriCompat(context))
+                notifier.promptInstall(apkFile.getUriCompat(context), releaseVersion, digest, expectedPackageName)
             }
         } catch (e: Exception) {
             xLogE("App update stopped:", e)
@@ -302,7 +293,8 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
 
     // KMK -->
     @RequiresApi(31)
-    private suspend fun startInstalling(file: File, title: String) {
+    // KNS --> Retain verification metadata for every manual-install fallback.
+    private suspend fun startInstalling(file: File, releaseVersion: String?, digest: String?, expectedPackageName: String) {
         try {
             val packageInstaller = context.packageManager.packageInstaller
             val data = file.inputStream()
@@ -320,7 +312,9 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             val newIntent = Intent(context, AppUpdateBroadcast::class.java)
                 .setAction(PACKAGE_INSTALLED_ACTION)
                 .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
-                .putExtra(EXTRA_DOWNLOAD_TITLE, title)
+                .putExtra(EXTRA_DOWNLOAD_TITLE, releaseVersion)
+                .putExtra(EXTRA_DOWNLOAD_DIGEST, digest)
+                .putExtra(EXTRA_EXPECTED_PACKAGE_NAME, expectedPackageName)
 
             val pendingIntent = PendingIntent.getBroadcast(
                 context,
@@ -330,7 +324,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             )
             val statusReceiver = pendingIntent.intentSender
             session.commit(statusReceiver)
-            notifier.onInstalling(file.getUriCompat(context))
+            notifier.onInstalling(file.getUriCompat(context), releaseVersion, digest, expectedPackageName)
             withContext(Dispatchers.IO) {
                 data.close()
             }
@@ -343,7 +337,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 // set a timeout and let the user manually install
                 if (packageInstaller.getSessionInfo(sessionId) == null && !hasNotification) {
                     notifier.cancelInstallNotification()
-                    notifier.promptInstall(file.getUriCompat(context))
+                    notifier.promptInstall(file.getUriCompat(context), releaseVersion, digest, expectedPackageName)
                 }
             }
             // KUN <--
@@ -352,9 +346,10 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             // with the download manager. Nothing we can workaround.
             context.toast(error.message)
             notifier.cancelInstallNotification()
-            notifier.promptInstall(file.getUriCompat(context))
+            notifier.promptInstall(file.getUriCompat(context), releaseVersion, digest, expectedPackageName)
         }
     }
+    // KNS <--
     // KMK <--
 
     companion object {

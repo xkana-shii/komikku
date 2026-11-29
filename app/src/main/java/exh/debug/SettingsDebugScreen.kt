@@ -40,7 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
@@ -108,6 +108,9 @@ fun FunctionList(
     toggles: List<DebugToggle>,
     scope: CoroutineScope,
 ) {
+    // KNS --> Recompose debug labels when the UI locale changes.
+    val locale = LocalConfiguration.current.locales[0]
+    // KNS <--
     Box(Modifier.fillMaxSize()) {
         var running by remember { mutableStateOf(false) }
         var result by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -157,9 +160,9 @@ fun FunctionList(
             items(toggles) { (name, pref, default) ->
                 var state by pref
                 TextPreferenceWidget(
-                    title = name.replace('_', ' ')
-                        .lowercase(Locale.getDefault())
-                        .capitalize(Locale.getDefault()),
+                    // KNS -->
+                    title = name.replace('_', ' ').lowercase(locale).capitalize(locale),
+                    // KNS <--
                     subtitle = if (pref.value != default) {
                         AnnotatedString("MODIFIED", SpanStyle(color = Color.Red))
                     } else {

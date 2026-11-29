@@ -12,16 +12,23 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
+import eu.kanade.tachiyomi.data.updater.isValidUpdateApk
+import eu.kanade.tachiyomi.data.updater.previewPackageName
+import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.getParcelableExtraCompat
 import eu.kanade.tachiyomi.util.system.notificationManager
 import eu.kanade.tachiyomi.util.system.toShareIntent
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import mihon.core.metro.AppCoroutineScope
 import tachiyomi.core.common.Constants
@@ -33,6 +40,7 @@ import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.kmk.KMR
 import eu.kanade.tachiyomi.BuildConfig.APPLICATION_ID as ID
 
 /**
@@ -92,6 +100,9 @@ class NotificationReceiver : BroadcastReceiver() {
             ACTION_START_APP_UPDATE -> startDownloadAppUpdate(context, intent)
             // Cancel downloading app update
             ACTION_CANCEL_APP_UPDATE_DOWNLOAD -> cancelDownloadAppUpdate(context)
+            // KNS --> Recheck delayed installation actions after process recreation.
+            ACTION_INSTALL_APP_UPDATE -> installVerifiedAppUpdate(context, intent)
+            // KNS <--
 
             // KMK -->
             // Stop Discord RPC service
@@ -190,6 +201,31 @@ class NotificationReceiver : BroadcastReceiver() {
         AppUpdateDownloadJob.stop(context)
     }
 
+    // KNS --> The notification holds metadata, not an unchecked direct ACTION_VIEW intent.
+    private fun installVerifiedAppUpdate(context: Context, intent: Intent) {
+        val releaseVersion = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE)
+        val digest = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_DIGEST)
+        val expectedPackageName = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_EXPECTED_PACKAGE_NAME) ?: return
+        if (expectedPackageName != context.packageName && expectedPackageName != previewPackageName(context.packageName)) return
+
+        launchAsync {
+            val apkFile = AppUpdateDownloadJob.updateApk(context)
+            val verified = withContext(Dispatchers.IO) {
+                isValidUpdateApk(context, apkFile, expectedPackageName, releaseVersion, digest)
+            }
+            if (!verified) {
+                withContext(Dispatchers.Main) { context.toast(KMR.strings.could_not_install_update) }
+                return@launchAsync
+            }
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkFile.getUriCompat(context), ExtensionInstaller.APK_MIME)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+            }
+            withContext(Dispatchers.Main) { context.startActivity(installIntent) }
+        }
+    }
+    // KNS <--
+
     /**
      * Method called when user wants to stop a backup restore job.
      *
@@ -281,6 +317,9 @@ class NotificationReceiver : BroadcastReceiver() {
 
         private const val ACTION_START_APP_UPDATE = "$ID.$NAME.ACTION_START_APP_UPDATE"
         private const val ACTION_CANCEL_APP_UPDATE_DOWNLOAD = "$ID.$NAME.CANCEL_APP_UPDATE_DOWNLOAD"
+        // KNS -->
+        internal const val ACTION_INSTALL_APP_UPDATE = "$ID.$NAME.INSTALL_APP_UPDATE"
+        // KNS <--
 
         private const val ACTION_MARK_AS_READ = "$ID.$NAME.MARK_AS_READ"
         private const val ACTION_DOWNLOAD_CHAPTER = "$ID.$NAME.ACTION_DOWNLOAD_CHAPTER"

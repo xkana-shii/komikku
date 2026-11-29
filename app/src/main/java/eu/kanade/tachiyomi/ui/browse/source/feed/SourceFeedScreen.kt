@@ -153,11 +153,9 @@ fun SourceFeedScreen(sourceId: Long) {
                     }
                 }.takeIf { isConfigurableSource },
                 onSortFeedClick = { showingFeedOrderScreen.value = true }
-                    .takeIf {
-                        viewModel.state.value.items
-                            .filterIsInstance<SourceFeedUI.SourceSavedSearch>()
-                            .isNotEmpty()
-                    },
+                    // KNS --> Observe collected state and stop after the first saved search.
+                    .takeIf { state.items.any { it is SourceFeedUI.SourceSavedSearch } },
+                // KNS <--
                 onLongClickManga = { manga ->
                     if (!bulkFavoriteState.selectionMode) {
                         bulkFavoriteViewModel.addRemoveManga(manga, haptic)

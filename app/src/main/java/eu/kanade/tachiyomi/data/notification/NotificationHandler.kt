@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
-import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
+import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import tachiyomi.core.common.Constants
 
@@ -50,19 +50,30 @@ object NotificationHandler {
         )
     }
 
-    /**
-     * Returns [PendingIntent] that prompts user with apk install intent
-     *
-     * @param context context
-     * @param uri uri of apk that is installed
-     */
-    fun installApkPendingActivity(context: Context, uri: Uri): PendingIntent {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, ExtensionInstaller.APK_MIME)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+    // KNS --> An update notification can survive process recreation or a later download.
+    fun installVerifiedAppUpdatePendingBroadcast(
+        context: Context,
+        uri: Uri,
+        releaseVersion: String?,
+        digest: String?,
+        expectedPackageName: String,
+    ): PendingIntent {
+        val intent = Intent(context, NotificationReceiver::class.java).apply {
+            action = NotificationReceiver.ACTION_INSTALL_APP_UPDATE
+            data = uri
+            putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE, releaseVersion)
+            putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_DIGEST, digest)
+            putExtra(AppUpdateDownloadJob.EXTRA_EXPECTED_PACKAGE_NAME, expectedPackageName)
         }
-        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        val requestCode = listOf(uri, releaseVersion, digest, expectedPackageName).hashCode()
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
+    // KNS <--
 
     fun openUrl(context: Context, url: String): PendingIntent {
         val notificationIntent = Intent(Intent.ACTION_VIEW, url.toUri())
