@@ -2,6 +2,9 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupDeletedItem
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -86,4 +89,43 @@ class BackupRequestBodyTest {
 
         assertArrayEquals(bytesOf(backup), inflated)
     }
+
+    // KNS --> The network response decoder must preserve complete manga and root metadata.
+    @Test
+    fun `streamed sync response matches whole protobuf decode`() {
+        val backup = Backup(
+            backupManga = listOf(
+                BackupManga(
+                    source = 1,
+                    url = "/manga/a",
+                    title = "A",
+                    chapters = listOf(BackupChapter(url = "/chapter/1", name = "One", read = true)),
+                    history = listOf(BackupHistory(url = "/chapter/1", lastRead = 1_700_000_000)),
+                    customTitle = "Edited",
+                ),
+                manga("/manga/b"),
+            ),
+            backupCategories = listOf(BackupCategory(name = "Cat", order = 1)),
+            backupSavedSearches = listOf(BackupSavedSearch(name = "s", query = "q", filterList = "[]", source = 1)),
+            deletions = listOf(BackupDeletedItem(kind = "history", key = "1:/chapter/1", seq = 2, at = 3)),
+        )
+        val encoded = bytesOf(backup)
+
+        val whole = decode(encoded)
+        val streamed = decodeSyncBackup(Buffer().write(encoded), ProtoBuf)
+        assertEquals(whole.backupManga.map { it.url }, streamed.backupManga.map { it.url })
+        assertEquals(
+            whole.backupManga[0].chapters.map { Triple(it.url, it.name, it.read) },
+            streamed.backupManga[0].chapters.map { Triple(it.url, it.name, it.read) },
+        )
+        assertEquals(whole.backupManga[0].history, streamed.backupManga[0].history)
+        assertEquals(whole.backupManga[0].customTitle, streamed.backupManga[0].customTitle)
+        assertEquals(
+            whole.backupCategories.map { it.name to it.order },
+            streamed.backupCategories.map { it.name to it.order },
+        )
+        assertEquals(whole.backupSavedSearches, streamed.backupSavedSearches)
+        assertEquals(whole.deletions, streamed.deletions)
+    }
+    // KNS <--
 }

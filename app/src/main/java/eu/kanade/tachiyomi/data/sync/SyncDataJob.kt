@@ -24,7 +24,9 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.app.di.appGraph
@@ -103,14 +105,14 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             }
         }
 
-        // KMK -->
-        graph.syncStatus.start()
-        // KMK <--
-
-        setForegroundSafely()
-
+        // KNS --> Scheduled and manual work have different WorkManager names. Serialize their runs.
+        if (!runMutex.tryLock()) return Result.retry()
         return try {
-            SyncManager(
+            graph.syncStatus.start()
+            setForegroundSafely()
+            // KNS <--
+            // KNS --> Only a completed local apply counts as WorkManager success.
+            val outcome = SyncManager(
                 context = context,
                 syncRepository = syncRepository,
                 chapterRepository = chapterRepository,
@@ -134,21 +136,40 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 forcePush = inputData.forcePushRequested(),
                 // KUN <--
             )
-            Result.success()
+            when (outcome) {
+                SyncRunOutcome.SUCCESS -> Result.success()
+                SyncRunOutcome.RETRY -> if (runAttemptCount < MAX_RUN_ATTEMPTS - 1) Result.retry() else Result.failure()
+                SyncRunOutcome.PERMANENT_FAILURE -> Result.failure()
+            }
+            // KNS <--
             // SY -->
         } catch (e: OutOfMemoryError) {
             logcat(LogPriority.ERROR, e)
             notifier.showSyncError("Not enough memory to sync this library")
-            Result.success()
+            // KNS --> Avoid looping an allocation failure with the same full payload.
+            Result.failure()
+            // KNS <--
             // SY <--
+            // KNS --> Cancellation belongs to WorkManager; never turn it into a normal failure.
+        } catch (e: CancellationException) {
+            throw e
+            // KNS <--
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             notifier.showSyncError(e.message)
-            Result.success() // try again next time
+            // KNS --> Retry transient failures with a finite attempt budget.
+            if (runAttemptCount < MAX_RUN_ATTEMPTS - 1) Result.retry() else Result.failure()
+            // KNS <--
         } finally {
-            // KMK -->
-            graph.syncStatus.stop()
-            // KMK <--
+            // KNS --> The gate is released even if status cleanup itself fails.
+            try {
+                // KMK -->
+                graph.syncStatus.stop()
+                // KMK <--
+            } finally {
+                runMutex.unlock()
+            }
+            // KNS <--
         }
     }
 
@@ -165,8 +186,15 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     }
 
     companion object {
+        // KNS --> Bound retries; a later periodic or manual run can start fresh.
+        private const val MAX_RUN_ATTEMPTS = 3
+        private val runMutex = Mutex()
+        // KNS <--
         private const val TAG_JOB = "SyncDataJob"
         private const val TAG_AUTO = "$TAG_JOB:auto"
+        // KNS --> One-time automatic work must not replace the periodic schedule.
+        private const val TAG_ONCE = "$TAG_JOB:once"
+        // KNS <--
         const val TAG_MANUAL = "$TAG_JOB:manual"
 
         suspend fun isRunning(context: Context): Boolean {
@@ -210,14 +238,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             // KUN <--
         ) {
             val wm = context.workManager
-            if (wm.isRunning(TAG_JOB)) {
-                // Already running either as a scheduled or manual job
-                return
-            }
-            val tag = if (manual) TAG_MANUAL else TAG_AUTO
+            // KNS --> Enqueue behind an active run; the mutex prevents simultaneous transfers.
+            val tag = if (manual) TAG_MANUAL else TAG_ONCE
+            // KNS <--
             val request = OneTimeWorkRequestBuilder<SyncDataJob>()
                 .addTag(TAG_JOB)
-                .addTag(tag)
+                .addTag(if (manual) TAG_MANUAL else TAG_AUTO)
                 // KUN -->
                 .setInputData(
                     workDataOf(
@@ -230,7 +256,9 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             // KUN -->
             // A force request must not be dropped because a normal manual sync is still queued
             // under the same unique name; KEEP would silently keep the older request.
-            val policy = if (forceFull || forcePush) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+            // KNS --> Preserve an in-flight run and queue a force request after it.
+            val policy = if (forceFull || forcePush) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+            // KNS <--
             context.workManager.enqueueUniqueWork(tag, policy, request)
             // KUN <--
         }

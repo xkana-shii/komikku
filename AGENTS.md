@@ -449,6 +449,8 @@ before installation. Preview APKs are validated against `app.komikku.kns.beta`.
 - `App.kt` – Metro graph bootstrap, logging setup, Coil initialization
 - `MainActivity.kt` – Navigation 3 host
 - `docs/reader/` – reader architecture (Komi-kun's inventory and steps, `kns-pr81-preservation.md`)
+- `docs/sync/large-library-progress.md` – current SyncYomi large-library findings, measured limits, and remaining work
+- `scripts/test-syncyomi-v174.ps1` – disposable official-server wire-test runner (requires Docker)
 - `app/src/main/java/mihon/app/di/AppGraph.kt` / `AppBindings.kt` – the DI graph and its bindings
 - `data/src/main/java/tachiyomi/data/DatabaseBindings.kt` – database wiring
 - `buildSrc/src/main/kotlin/mihon/buildlogic/BuildConfig.kt`, `AndroidConfig.kt` – flags, SDK versions

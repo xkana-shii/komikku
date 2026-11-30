@@ -12,6 +12,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Fixed
+- SyncYomi no longer records a successful worker run when its probe, transfer, cache write, or restore fails. Transient failures receive bounded WorkManager retries, permanent rejections and memory exhaustion fail visibly, and cancellation remains cancellation. The server cursor and local watermark now advance only after snapshot deletions and history resets finish; a failed history reset propagates instead of being silently logged.
+- SyncYomi errors keep the original transport or HTTP cause instead of being replaced with the generic “failed to get remote data” notification. Scheduled and manual sync workers now share a run gate, while a requested force sync can queue after an active run.
 - Ported Komi-kun #118 so SyncYomi merge, snapshot and deletion requests may use the server's ten-minute sync budget while connection and capabilities checks still fail quickly. A sync run now reuses its HTTP clients.
 - Restored GitHub APK SHA-256 verification through release selection, update navigation, foreground and scheduled downloads, notifications, retries, cached files, and installation. Notification Install actions now recheck the current file after a delay or process restart. Invalid checksums or wrong application packages block installation; preview APKs use the preview package ID.
 - Preserved the fork's bookmark-color chapter filter, incoming chapter counts, nested local and genre searches, and reactive preferred-tracker selection after the Navigation 3 migration.
@@ -31,6 +33,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Corrected the app name shown in onboarding and other strings to Komikku, including the Discord description and Korean security messages.
 
 ### Technical
+- Added an opt-in two-device SyncYomi v1.7.4 integration test and disposable Docker runner for wire merge, snapshot, and legacy deletion acknowledgement checks. The container test has not run locally because Docker is unavailable.
+- SyncYomi v2 merge and force-push snapshot responses now use the existing entry-by-entry protobuf reader, avoiding a second full-response byte array. Added a decoder regression test and opt-in deterministic serialization benchmark scenarios, including the 20,362-manga target size.
 - Adapted the upstream APK digest model to the fork's release service and resumable downloader, added integrity, package, and route regression tests, and removed empty KNS compatibility-bridge comment blocks from the app build script and version catalog.
 - Recorded the PR #116 source and pre-migration preservation audit in `docs/komikun-pr116-audit.md`.
 - Removed the Voyager compatibility bridge and app dependency. Added route registration and architecture checks for fork destinations.

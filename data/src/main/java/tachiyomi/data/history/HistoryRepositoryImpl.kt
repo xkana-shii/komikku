@@ -237,6 +237,9 @@ class HistoryRepositoryImpl(
             // KUN <--
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
+            // KNS --> Sync must not advance its cursor when a history reset failed.
+            throw e
+            // KNS <--
         }
     }
 

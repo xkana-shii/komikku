@@ -28,6 +28,7 @@ import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.apache.http.HttpStatus
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.history.repository.PendingHistoryDeletion
 import tachiyomi.i18n.MR
@@ -213,8 +214,9 @@ class SyncYomiSyncService(
             // KUN <--
         }
 
-        val bytes = response.body.bytes()
-        val remote = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
+        // KNS --> Stream the response through the existing protobuf reader and close its body.
+        val remote = response.use { decodeSyncBackup(it.body.source(), protoBuf) }
+        // KNS <--
         val cursor = response.headers["X-Sync-Cursor"]?.toLongOrNull()
             ?: throw SyncYomiException("Missing X-Sync-Cursor")
         val changed = response.headers["X-Sync-Changed"]?.toBoolean() ?: true
@@ -312,10 +314,12 @@ class SyncYomiSyncService(
             if (!resp.isSuccessful) {
                 throw SyncYomiException("Failed to fetch sync snapshot: ${resp.code}")
             }
-            val bytes = resp.body.bytes()
+            // KNS --> Avoid a full-size byte array for force-push snapshots as well.
+            val source = resp.body.source()
             // 404 and an empty protobuf mean the same thing to the caller: no stored data.
-            if (bytes.isEmpty()) return null
-            return protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
+            if (source.exhausted()) return null
+            return decodeSyncBackup(source, protoBuf)
+            // KNS <--
         }
     }
     // KUN <--
@@ -366,7 +370,9 @@ class SyncYomiSyncService(
                 reportSyncEvent(SyncEventStatus.SYNC_CANCELLED, e.message)
                 throw e
             }
-            logcat(LogPriority.ERROR) { "Error syncing: ${e.message}" }
+            // KNS --> Keep the causal exception in diagnostics instead of logging its message alone.
+            logcat(LogPriority.ERROR, e) { "Error syncing" }
+            // KNS <--
             notifier.showSyncError(e.message)
             reportSyncEvent(SyncEventStatus.SYNC_ERROR, e.message)
             // KUN -->

@@ -66,6 +66,7 @@ row will be re-checked when its subsystem is touched.
 | 8 | History, Updates, release prediction, category update schedules | partial (category schedules, refresh scope, History day counts `0f759e47aa`); release prediction open | see session log |
 | 9 | Auto Reread, webhooks, Discord verification, storage, settings | partial (Auto Reread, webhooks `d042b5196f`; storage overview — batch 10) | see session log |
 | 10 | Remaining items (storage, History filters, …), final audit | in progress | see session log |
+| 11 | Large-library SyncYomi reliability and resumable batching | in progress; checkpoint, worker, and response-memory fixes only | `docs/sync/large-library-progress.md` |
 
 ## Requirements
 

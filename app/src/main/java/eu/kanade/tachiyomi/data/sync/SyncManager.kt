@@ -48,6 +48,10 @@ import java.util.Date
 import kotlin.system.measureTimeMillis
 import kotlin.time.Clock
 
+// KNS --> A run is successful only after remote data and local application both complete.
+enum class SyncRunOutcome { SUCCESS, RETRY, PERMANENT_FAILURE }
+// KNS <--
+
 /**
  * A manager to handle synchronization tasks in the app, such as updating
  * sync preferences and performing synchronization with a remote server.
@@ -112,12 +116,14 @@ class SyncManager(
      * later sync through [SyncPreferences.forcePushPending].
      * KUN <--
      */
+    // KNS --> Return an explicit outcome so WorkManager can retry incomplete transfers.
     suspend fun syncData(
         // KUN -->
         forceFull: Boolean = false,
         forcePush: Boolean = false,
         // KUN <--
-    ) {
+    ): SyncRunOutcome {
+        // KNS <--
         // SY -->
         // Epoch seconds. Everything modified before this instant is in this upload; the next delta starts here.
         val syncStart = Clock.System.now().epochSeconds
@@ -213,7 +219,7 @@ class SyncManager(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to probe sync server" }
             notifier.showSyncError(e.message)
-            return
+            return SyncRunOutcome.RETRY
         }
         val full = forcePushV2 || shouldUploadFullLibrary(forceFull, serviceNeedsFull)
         // KUN <--
@@ -239,11 +245,11 @@ class SyncManager(
         // pending force push keeps its flag and uploads nothing.
         if (effectiveForcePush && !forcePushV2) {
             notifier.showSyncError(context.stringResource(KMR.strings.pref_sync_force_push_requires_v2))
-            return
+            return SyncRunOutcome.PERMANENT_FAILURE
         }
         if (forcePushV2 && !syncOptions.supportsForcePush) {
             notifier.showSyncError(context.stringResource(KMR.strings.pref_sync_force_push_requires_sections))
-            return
+            return SyncRunOutcome.PERMANENT_FAILURE
         }
 
         // Shared by the in-memory upload bump and the database bump that server acceptance triggers.
@@ -304,7 +310,7 @@ class SyncManager(
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to fetch snapshot for force push" }
                 notifier.showSyncError(e.message)
-                return
+                return SyncRunOutcome.RETRY
             }
         }
 
@@ -324,7 +330,7 @@ class SyncManager(
                 notifier.showSyncError(
                     context.stringResource(KMR.strings.pref_sync_force_push_snapshot_unavailable),
                 )
-                return
+                return SyncRunOutcome.RETRY
             }
         }
 
@@ -375,7 +381,9 @@ class SyncManager(
         // KUN <--
 
         // SY -->
-        val result: SyncResult = syncService?.doSync(syncData, full) ?: return
+        // KNS --> A missing service or response is a failed run, never a successful no-op.
+        val result: SyncResult = syncService?.doSync(syncData, full) ?: return SyncRunOutcome.PERMANENT_FAILURE
+        // KNS <--
         val remoteBackup = result.backup
         // SY <--
 
@@ -397,9 +405,19 @@ class SyncManager(
                     }
                 }
             }
-            notifier.showSyncError("Sync failed to get remote data")
+            // KNS --> SyncYomi already reported the HTTP or transport cause; keep it visible.
+            if (syncService !is SyncYomiSyncService) {
+                notifier.showSyncError("Sync failed to get remote data")
+            }
+            // KNS <--
             // KUN <--
-            return
+            // KNS --> Honor the service's permanent-rejection verdict.
+            return if (isPermanentForcePushFailure(result.failureStatus, result.permanentFailure)) {
+                SyncRunOutcome.PERMANENT_FAILURE
+            } else {
+                SyncRunOutcome.RETRY
+            }
+            // KNS <--
         }
 
         // KUN -->
@@ -473,14 +491,15 @@ class SyncManager(
             // nothing changed
             logcat(LogPriority.DEBUG) { "Skip restore, nothing new on the remote" }
             // KUN -->
-            commitRemoteState(result)
-            markFullSyncCompleted(full, result)
-            // This branch runs no restore, so it cannot be a partial restore: deletions are safe.
+            // KNS --> Finish local changes before advancing the remote checkpoint.
             applySnapshotMangaDeletions(mangaIdsToDelete)
             applySnapshotHistoryPrune(historyIdsToPrune)
+            commitRemoteState(result)
+            markFullSyncCompleted(full, result)
+            // KNS <--
             // KUN <--
             finishWithSuccess(syncStart, "Sync completed successfully", forcePushCompleted = forcePushV2)
-            return
+            return SyncRunOutcome.SUCCESS
         }
 
         // KUN -->
@@ -666,14 +685,15 @@ class SyncManager(
         ) {
             // update the sync timestamp
             // KUN -->
-            commitRemoteState(result)
-            markFullSyncCompleted(full, result)
-            // Nothing is restored here either, so full-snapshot deletions are safe.
+            // KNS --> A failed local deletion must leave the cursor available for replay.
             applySnapshotMangaDeletions(mangaIdsToDelete)
             applySnapshotHistoryPrune(historyIdsToPrune)
+            commitRemoteState(result)
+            markFullSyncCompleted(full, result)
+            // KNS <--
             // KUN <--
             finishWithSuccess(syncStart, "Sync completed successfully", forcePushCompleted = forcePushV2)
-            return
+            return SyncRunOutcome.SUCCESS
         }
         // SY <--
 
@@ -708,14 +728,15 @@ class SyncManager(
         if (newSyncData.hasNothingToRestore()) {
             // the category deletions above were the whole change; an empty backup cannot be decoded
             // KUN -->
-            commitRemoteState(result)
-            markFullSyncCompleted(full, result)
-            // Nothing is restored here either, so full-snapshot deletions are safe.
+            // KNS --> Keep remote progress behind local application.
             applySnapshotMangaDeletions(mangaIdsToDelete)
             applySnapshotHistoryPrune(historyIdsToPrune)
+            commitRemoteState(result)
+            markFullSyncCompleted(full, result)
+            // KNS <--
             // KUN <--
             finishWithSuccess(syncStart, "Sync completed successfully", forcePushCompleted = forcePushV2)
-            return
+            return SyncRunOutcome.SUCCESS
         }
         // SY <--
 
@@ -744,25 +765,14 @@ class SyncManager(
             )
             // SY <--
             if (applied) {
-                // update the sync timestamp
-                syncPreferences.lastSyncTimestamp.set(Date().time)
-                // SY -->
-                syncPreferences.lastPushedAt.set(syncStart)
-                // SY <--
-                // KUN -->
-                commitRemoteState(result)
-                markFullSyncCompleted(full, result)
-                // The repair is complete: the server has the forced state and the local bump is
-                // written. A failed restore or cache write below leaves the flag set so the next run
-                // resumes the force push instead of doing an ordinary delta.
-                if (forcePushV2) {
-                    syncPreferences.forcePushPending.set(false)
-                }
-                // The snapshot is fully applied, so only now may its omissions delete rows. A
-                // failed restore drops the ids and the next full sync recomputes them.
+                // KNS --> Commit the checkpoint only after the entire local snapshot is applied.
                 applySnapshotMangaDeletions(mangaIdsToDelete)
                 applySnapshotHistoryPrune(historyIdsToPrune)
-                // KUN <--
+                commitRemoteState(result)
+                markFullSyncCompleted(full, result)
+                finishWithSuccess(syncStart, "Sync completed successfully", forcePushCompleted = forcePushV2)
+                // KNS <--
+                return SyncRunOutcome.SUCCESS
             } else {
                 // SY -->
                 // The restore failed, so ask the server for everything on the next run to self-heal.
@@ -770,6 +780,7 @@ class SyncManager(
                 notifier.showSyncError("Failed to apply synced data; will retry with a full sync")
                 logcat(LogPriority.ERROR) { "Sync restore failed; requesting full sync on next run" }
                 // SY <--
+                return SyncRunOutcome.RETRY
             }
         } else {
             // KUN -->
@@ -777,6 +788,7 @@ class SyncManager(
             notifier.showSyncError("Failed to write sync data to cache; will retry with a full sync")
             // KUN <--
             logcat(LogPriority.ERROR) { "Failed to write sync data to file" }
+            return SyncRunOutcome.RETRY
         }
     }
 
