@@ -273,7 +273,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             .onEach(TelemetryConfig::setCrashlyticsEnabled)
             .launchIn(scope)
 
-        setAppCompatDelegateThemeMode(uiPreferences.themeMode.get())
+        uiPreferences.themeMode.changes()
+            .onEach(::setAppCompatDelegateThemeMode)
+            .launchIn(scope)
 
         // KMK -->
         MangaCoverMetadata.load(graph.libraryPreferences)
