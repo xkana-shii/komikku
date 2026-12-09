@@ -145,6 +145,13 @@ internal class HttpPageLoader(
         // EXH <--
 
         // KUN -->
+        // A page whose download succeeded but whose image failed to decode is still Ready, with the
+        // broken image cached. Queue it so a retry is picked up: boostPage only acts on a queued page
+        // and launchLoadOnce only launches a queued or errored one with no job in flight. The loads
+        // below are forced, so they re-fetch the image instead of reusing the cached copy.
+        if (retryNeedsQueue(page.status)) {
+            page.status = Page.State.Queue
+        }
         if (readerPreferences.readerInstantRetry.get()) {
             // Load the page right away, bypassing the rolling chunk schedule
             boostPage(page)
@@ -381,6 +388,16 @@ internal class HttpPageLoader(
     }
     // EXH <--
 }
+
+// KUN -->
+/**
+ * Whether `HttpPageLoader.retryPage` must put the page back in the queue before loading it. A page
+ * whose image failed to decode is still `Page.State.Ready` with the broken image cached, and both
+ * retry paths only load a queued or errored page, so without queueing it the retry silently does
+ * nothing. Pure, so it can be tested without the Android-bound loader.
+ */
+internal fun retryNeedsQueue(status: Page.State): Boolean = status == Page.State.Ready
+// KUN <--
 
 private const val LIMITED_PAGES_AHEAD = 4
 
