@@ -172,6 +172,12 @@ class WebtoonViewer(
                 }
             },
         )
+        // SY -->
+        recycler.autoScrollTogglePauseListener = activity::toggleAutoScrollPause
+        recycler.autoScrollActivateListener = activity::startAutoScrollFromGesture
+        recycler.autoScrollStopListener = activity::stopAutoScrollFromGesture
+        recycler.autoScrollSpeedChangeListener = activity::changeAutoScrollSpeed
+        // SY <--
         recycler.tapListener = { event ->
             val viewPosition = IntArray(2)
             recycler.getLocationOnScreen(viewPosition)
@@ -450,15 +456,31 @@ class WebtoonViewer(
         scrollDownBy()
     }
 
-    // KNS -->
-    /** Scrolls by [pixels] without animation for reader automation; false when it could not move. */
-    fun automationScrollBy(pixels: Int): Boolean {
-        if (pixels <= 0) return recycler.canScrollVertically(1)
-        val before = recycler.computeVerticalScrollOffset()
-        recycler.scrollBy(0, pixels)
-        return recycler.computeVerticalScrollOffset() != before
+    /**
+     * Turns on the auto scroll gestures that are [active] while auto scrolling, and the one that starts it if
+     * [startable].
+     */
+    fun setAutoScrollGestures(active: Boolean, startable: Boolean) {
+        recycler.autoScrollGestureModeEnabled = active
+        recycler.autoScrollActivationGestureEnabled = startable
     }
-    // KNS <--
+
+    val isAutoScrollGestureInProgress: Boolean
+        get() = recycler.isAutoScrollGestureInProgress()
+
+    override fun moveForward() = scrollDown()
+
+    override val isScrollable = true
+
+    /** The fraction of a pixel [scrollBy] couldn't scroll yet, as the recycler only scrolls whole ones. */
+    private var scrollRemainder = 0f
+
+    override fun scrollBy(distance: Float) {
+        scrollRemainder += distance
+        val pixels = scrollRemainder.toInt()
+        scrollRemainder -= pixels
+        recycler.scrollBy(0, pixels)
+    }
 
     private fun scrollDownBy() {
         // SY <--

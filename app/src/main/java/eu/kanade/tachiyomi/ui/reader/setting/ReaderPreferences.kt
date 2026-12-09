@@ -71,23 +71,9 @@ class ReaderPreferences(
 
     val keepScreenOn = preferenceStore.getBoolean("pref_keep_screen_on_key", false)
 
-    // KNS --> reader automation (same keys as the previous personal fork)
-    val autoScroll = preferenceStore.getBoolean("pref_auto_scroll", false)
+    val autoScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_auto_scroll", false)
 
-    /** Seconds one screen height takes to scroll by. */
-    val autoScrollSpeed = preferenceStore.getInt("pref_auto_scroll_speed", 5)
-
-    val autoFlip = preferenceStore.getBoolean("pref_auto_flip", false)
-
-    /** Seconds between automatic page flips. */
-    val autoFlipInterval = preferenceStore.getInt("pref_auto_flip_interval", 5)
-
-    /** 0 = no limit. */
-    val automationMaxChapters = preferenceStore.getInt("pref_automation_max_chapters", 5)
-
-    /** 0 = no limit. */
-    val automationMaxMinutes = preferenceStore.getInt("pref_automation_max_minutes", 15)
-    // KNS <--
+    val autoScrollInterval: Preference<Int> = preferenceStore.getInt("pref_reader_auto_scroll_interval", 8)
 
     val defaultReadingMode = preferenceStore.getInt(
         "pref_default_reading_mode_key",
@@ -241,8 +227,13 @@ class ReaderPreferences(
 
     val cacheSize = preferenceStore.getString("eh_cache_size", "75")
 
-    // KNS: TachiyomiSY's autoscroll (eh_util_autoscroll_interval, smooth_auto_scroll) is not part of this
-    // fork; the reader's only automation is ReaderAutomation (pref_auto_scroll / pref_auto_flip).
+    val smoothAutoScroll = preferenceStore.getBoolean("smooth_auto_scroll", true)
+
+    val autoscrollGesturesEnabled: Preference<Boolean> =
+        preferenceStore.getBoolean("eh_util_autoscroll_gestures", false)
+
+    val autoscrollGestureToastsEnabled: Preference<Boolean> =
+        preferenceStore.getBoolean("eh_util_autoscroll_gesture_toasts", true)
 
     val preserveReadingPosition = preferenceStore.getBoolean("eh_preserve_reading_position", false)
 

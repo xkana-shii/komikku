@@ -439,6 +439,8 @@ abstract class PagerViewer(
         moveRight()
     }
 
+    override fun moveForward() = moveToNext()
+
     /**
      * Moves to the previous page.
      */

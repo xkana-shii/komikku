@@ -7,6 +7,8 @@ import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuous
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -97,14 +99,23 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
 
     override fun moveRight() = scrollByHalfPage(1)
 
-    // KNS -->
-    /** Scrolls by [pixels] without animation for reader automation; false when it could not move. */
-    fun automationScrollBy(pixels: Float): Boolean {
-        val before = state.scrollY
-        state.scrollBy(pixels)
-        return state.scrollY != before
+    override val isScrollable = true
+
+    private var scrollEnd: Job? = null
+
+    override fun scrollBy(distance: Float) {
+        // The state reports progress and the ends of the chapters only while panning or flinging, so this passes for a
+        // drag until it stops
+        state.isPanning = true
+        state.scrollBy(distance)
+        state.invalidate()
+        scrollEnd?.cancel()
+        scrollEnd = scope.launch {
+            delay(SCROLL_END_DELAY_MS)
+            state.isPanning = false
+            state.invalidate()
+        }
     }
-    // KNS <--
 
     override fun moveLeft() = scrollByHalfPage(-1)
 
@@ -120,3 +131,6 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
         state.animateSlideIn(direction)
     }
 }
+
+/** Long enough to bridge the frames between steps of a scroll. */
+private const val SCROLL_END_DELAY_MS = 100L

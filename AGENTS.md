@@ -174,8 +174,9 @@ Every new addition or change authored for `xkana-shii/komikku` **must** be marke
   `00335b2a70`): `ReaderActivity` owns the viewer, viewers read reactive settings from
   `ReaderSettingsViewModel` (`*Settings` classes; the old `*Config` listeners are gone), and each viewer
   draws itself in `Content()`. The WebGPU viewers keep the fork's double tap gate
-  (`WebGpuDoubleTapZoomGateLayout`) around their surface; the reader's only automation is KNS
-  `ui/reader/automation/` (TachiyomiSY's autoscroll is not part of this fork). See
+  (`WebGpuDoubleTapZoomGateLayout`) around their surface; the reader's only automation is Mihon's auto scroll
+  (activity-level `AutoScroll()` in `ReaderActivity`, speed buttons `AutoScrollControls`, TachiyomiSY's webtoon gestures); the
+  fork's former `ui/reader/automation/` is retired and `MoveAutoScrollSettingsMigration` carries its settings over. See
   `docs/reader/kns-pr81-preservation.md`.
 - **JS engine:** QuickJS (used by sources)
 - **Concurrency:** Kotlin coroutines + Flow for new code; RxJava 1 remains in `source-api` for extension compatibility

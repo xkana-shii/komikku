@@ -42,6 +42,21 @@ interface Viewer {
     fun handleKeyEvent(event: KeyEvent): Boolean
 
     /**
+     * Moves forward by a page, or a screen of a long strip.
+     */
+    fun moveForward()
+
+    /**
+     * Whether this viewer scrolls through its pages, with [scrollBy], rather than turning them.
+     */
+    val isScrollable: Boolean get() = false
+
+    /**
+     * Scrolls by [distance] pixels, at once, if [isScrollable].
+     */
+    fun scrollBy(distance: Float) {}
+
+    /**
      * Called from the containing activity when a generic motion [event] is received. It should
      * return true if the event was handled, false otherwise.
      */

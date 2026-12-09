@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,6 +49,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
@@ -59,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.getSystemService
@@ -88,7 +92,6 @@ import eu.kanade.presentation.reader.ReaderPageIndicator
 import eu.kanade.presentation.reader.ReadingModeSelectDialog
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.components.ChapterNavigatorType
-import eu.kanade.presentation.reader.components.ReaderAutomationControls
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.R
@@ -103,7 +106,6 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
-import eu.kanade.tachiyomi.ui.reader.automation.ReaderAutomationController
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -157,6 +159,9 @@ import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.collectAsState
 import java.io.ByteArrayOutputStream
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.time.Duration.Companion.seconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -179,12 +184,6 @@ class ReaderActivity : BaseActivity() {
     }
 
     @Inject private lateinit var readerPreferences: ReaderPreferences
-
-    // KNS -->
-    private val automation by lazy {
-        ReaderAutomationController(this, readerPreferences) { viewModel.state.value }
-    }
-    // KNS <--
 
     @Inject private lateinit var preferences: BasePreferences
 
@@ -223,6 +222,18 @@ class ReaderActivity : BaseActivity() {
     private var assistUrl: String? = null
 
     private var menuToggleToast: Toast? = null
+
+    /** Whether the reader is scrolling or turning pages on its own, until a touch, a key or the menu stops it. */
+    private var isAutoScrolling by mutableStateOf(false)
+
+    // SY -->
+    private var isAutoScrollPaused by mutableStateOf(false)
+
+    /** Seconds per screen that speed gestures set for the current auto scroll, over the saved interval. */
+    private var autoScrollIntervalOverride: Float? by mutableStateOf(null)
+
+    private var autoScrollToast: Toast? = null
+    // SY <--
     private var readingModeToast: Toast? = null
     // KUN -->
     // Constructed lazily (TachiyomiSY 68fd60274e): the field's dependencies are not ready at
@@ -358,8 +369,22 @@ class ReaderActivity : BaseActivity() {
         // KUN <--
         setMenuVisibility(viewModel.state.value.menuVisible)
 
-        // EXH -->
-        // EXH <--
+        // SY -->
+        combine(
+            viewerFlow,
+            snapshotFlow { isAutoScrolling },
+            viewModel.state.map { it.menuVisible }.distinctUntilChanged(),
+            readerPreferences.autoscrollGesturesEnabled.changes(),
+            readerPreferences.autoScroll.changes(),
+        ) { viewer, isAutoScrolling, menuVisible, gesturesEnabled, autoScrollControls ->
+            val gesturesAvailable = gesturesEnabled && !menuVisible
+            (viewer as? WebtoonViewer)?.setAutoScrollGestures(
+                active = gesturesAvailable && isAutoScrolling,
+                startable = gesturesAvailable && !isAutoScrolling && autoScrollControls,
+            )
+        }
+            .launchIn(lifecycleScope)
+        // SY <--
 
         // Finish when incognito mode is disabled
         preferences.incognitoMode.changes()
@@ -458,13 +483,31 @@ class ReaderActivity : BaseActivity() {
                     .background(backgroundColor)
                     .pointerInput(Unit) {
                         awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             navigationOverlayState.hide()
+                            if (!isAutoScrolling) return@awaitEachGesture
+                            // SY -->
+                            // The long strip's gestures pause or stop it instead
+                            if (viewer is WebtoonViewer && readerPreferences.autoscrollGesturesEnabled.get()) {
+                                return@awaitEachGesture
+                            }
+                            // SY <--
+                            isAutoScrolling = false
+                            // A touch that stops auto scrolling does only that, not also turn a page or open the menu
+                            down.consume()
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
                         }
                     }
-                    .then(if (general.keepScreenOn) Modifier.keepScreenOn() else Modifier),
+                    .then(if (general.keepScreenOn || isAutoScrolling) Modifier.keepScreenOn() else Modifier),
             ) {
                 ReaderViewer()
+
+                if (isAutoScrolling) {
+                    AutoScroll()
+                }
 
                 if (isLoadingViewer) {
                     // KUN --> R20: the seed reaches this spinner from ReaderScreen's ambient theme
@@ -695,10 +738,14 @@ class ReaderActivity : BaseActivity() {
         viewer?.destroy()
         menuToggleToast?.cancel()
         readingModeToast?.cancel()
+        // SY -->
+        autoScrollToast?.cancel()
+        // SY <--
     }
 
     override fun onPause() {
         viewModel.saveHistory()
+        isAutoScrolling = false
 
         // AM (DISCORD) -->
         updateDiscordRPC(exitingReader = true)
@@ -778,6 +825,8 @@ class ReaderActivity : BaseActivity() {
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Any key stops the auto scroll
+        if (event.action == KeyEvent.ACTION_UP) isAutoScrolling = false
         val handled = viewer?.handleKeyEvent(event) ?: false
         return handled || super.dispatchKeyEvent(event)
     }
@@ -922,6 +971,7 @@ class ReaderActivity : BaseActivity() {
         val dualPageSplitPaged by readerPreferences.dualPageSplitPaged.collectAsState()
         // SY <--
 
+        val autoScroll by readerPreferences.autoScroll.collectAsState()
         val verticalNavigatorModes by readerPreferences.verticalNavigator.collectAsState()
         val verticalNavigator = verticalNavigatorModes.contains(
             ReadingMode.fromPreference(viewModel.getMangaReadingMode()),
@@ -943,15 +993,6 @@ class ReaderActivity : BaseActivity() {
             // KNS -->
             bookmarkColor = state.bookmarkColor,
             onBookmarkColorSelected = viewModel::setChapterBookmarkColor,
-            automationControls = {
-                // The viewer now belongs to the activity (Komi-kun #81 step 1)
-                ReaderAutomationControls(
-                    viewer = viewer,
-                    preferences = readerPreferences,
-                    running = automation.running.collectAsState().value,
-                    onToggle = { automation.toggle(viewer) },
-                )
-            },
             // KNS <--
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
             onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
@@ -984,6 +1025,11 @@ class ReaderActivity : BaseActivity() {
             onPageIndexChangeFinished = {
                 isScrollingThroughPages = false
             },
+
+            showAutoScrollControls = autoScroll,
+            onAutoScrollFaster = { changeAutoScrollInterval(-1) },
+            onStartAutoScroll = ::startAutoScroll,
+            onAutoScrollSlower = { changeAutoScrollInterval(1) },
 
             readingMode = ReadingMode.fromPreference(
                 viewModel.getMangaReadingMode(resolveDefault = false),
@@ -1045,6 +1091,112 @@ class ReaderActivity : BaseActivity() {
                 ?.let { ComposeColor(it) }
     }
     // KMK <--
+
+    /**
+     * Scrolls a screen's height, or turns a page, every [ReaderPreferences.autoScrollInterval] seconds.
+     */
+    @Composable
+    private fun AutoScroll() {
+        val viewer by viewerFlow.collectAsState()
+        val savedInterval by readerPreferences.autoScrollInterval.collectAsState()
+        // SY -->
+        val interval = autoScrollIntervalOverride ?: savedInterval.toFloat()
+        val smooth by readerPreferences.smoothAutoScroll.collectAsState()
+        // SY <--
+        val screenHeight = LocalWindowInfo.current.containerSize.height
+        LaunchedEffect(viewer, interval, screenHeight, /* SY --> */ smooth, isAutoScrollPaused /* SY <-- */) {
+            val current = viewer ?: return@LaunchedEffect
+            // SY -->
+            if (isAutoScrollPaused) return@LaunchedEffect
+            val isGestureInProgress = { (current as? WebtoonViewer)?.isAutoScrollGestureInProgress == true }
+            // Jumps at once, so a speed change or resume moves on straight away too, as SY's auto scroll did
+            if (current.isScrollable && !smooth) {
+                while (true) {
+                    if (!isGestureInProgress()) current.moveForward()
+                    delay(interval.toDouble().seconds)
+                }
+            }
+            // SY <--
+            if (!current.isScrollable) {
+                while (true) {
+                    delay(interval.toDouble().seconds)
+                    current.moveForward()
+                }
+            }
+            // Each frame scrolls by how long it took, so the speed holds at any refresh rate
+            var lastFrame = withFrameNanos { it }
+            while (true) {
+                withFrameNanos { frame ->
+                    val seconds = (frame - lastFrame) / NANOS_PER_SECOND
+                    // SY -->
+                    if (!isGestureInProgress()) current.scrollBy(screenHeight * seconds / interval)
+                    // SY <--
+                    lastFrame = frame
+                }
+            }
+        }
+    }
+
+    private fun startAutoScroll() {
+        isAutoScrolling = true
+        // SY -->
+        isAutoScrollPaused = false
+        autoScrollIntervalOverride = null
+        // SY <--
+        hideMenu()
+    }
+
+    // SY -->
+    fun toggleAutoScrollPause() {
+        if (!isAutoScrolling) return
+        isAutoScrollPaused = !isAutoScrollPaused
+        showAutoScrollToast(stringResource(if (isAutoScrollPaused) MR.strings.action_pause else MR.strings.action_resume))
+    }
+
+    fun startAutoScrollFromGesture() {
+        if (isAutoScrolling) return
+        startAutoScroll()
+        showAutoScrollToast(stringResource(MR.strings.action_start))
+    }
+
+    fun stopAutoScrollFromGesture() {
+        if (!isAutoScrolling) return
+        isAutoScrolling = false
+        showAutoScrollToast(stringResource(SYMR.strings.action_stop))
+    }
+
+    /**
+     * Speeds the current auto scroll up by 10% for each of [steps], or slows it down for negative ones.
+     */
+    fun changeAutoScrollSpeed(steps: Int) {
+        if (!isAutoScrolling || steps == 0) return
+        val factor = if (steps > 0) 0.9f else 1.1f
+        val interval = autoScrollIntervalOverride ?: readerPreferences.autoScrollInterval.get().toFloat()
+        val newInterval = (interval * factor.pow(abs(steps))).coerceIn(0.25f, 9999f)
+        autoScrollIntervalOverride = newInterval
+        val pattern = if (newInterval < 10f) "%.2fs" else "%.1fs"
+        showAutoScrollToast(String.format(Locale.getDefault(), pattern, newInterval))
+    }
+
+    private fun showAutoScrollToast(message: String) {
+        if (!readerPreferences.autoscrollGestureToastsEnabled.get()) return
+        autoScrollToast?.cancel()
+        autoScrollToast = toast("${stringResource(SYMR.strings.eh_autoscroll)}: $message")
+    }
+    // SY <--
+
+    private fun changeAutoScrollInterval(by: Int) {
+        val interval = (readerPreferences.autoScrollInterval.get() + by)
+            .coerceIn(ReaderPreferences.AUTO_SCROLL_INTERVALS)
+        readerPreferences.autoScrollInterval.set(interval)
+        val text = if (viewer?.isScrollable == true) {
+            MR.plurals.auto_scroll_interval
+        } else {
+            MR.plurals.auto_flip_interval
+        }
+        menuToggleToast?.cancel()
+        menuToggleToast = toast(pluralStringResource(text, interval, interval))
+    }
 
     // EXH -->
     private fun exhRetryAll() {
@@ -1171,11 +1323,10 @@ class ReaderActivity : BaseActivity() {
      * Sets the visibility of the menu according to [visible].
      */
     private fun setMenuVisibility(visible: Boolean) {
-        // KNS --> a tap that brings up the menu also stops reader automation
-        if (visible) automation.stop()
-        // KNS <--
         viewModel.showMenus(visible)
         if (visible) {
+            // The end of the last chapter shows it too
+            isAutoScrolling = false
             windowInsetsController.show(WindowInsetsCompat.Type.systemBars())
         } else if (readerPreferences.fullscreen.get()) {
             windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
@@ -1211,9 +1362,7 @@ class ReaderActivity : BaseActivity() {
         setOrientation(viewModel.getMangaOrientation())
         // KUN <--
 
-        // KNS -->
-        automation.stop()
-        // KNS <--
+        isAutoScrolling = false
         // Destroy previous viewer if there was one
         prevViewer?.destroy()
         viewerFlow.value = newViewer
@@ -1644,3 +1793,5 @@ private fun viewerColorFilter(grayscale: Boolean, invertedColors: Boolean): Colo
     return ColorFilter.colorMatrix(matrix)
 }
 // KUN <--
+
+private const val NANOS_PER_SECOND = 1_000_000_000f

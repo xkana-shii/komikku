@@ -1964,6 +1964,8 @@ open class WebGpuViewer(
         if (isReversed) moveRight() else moveLeft()
     }
 
+    override fun moveForward() = moveToNext()
+
     protected open fun moveRight() {
         viewerState.getPage(0)?.let { page ->
             if (paged.navigateToPan) {
