@@ -221,7 +221,7 @@ private fun HistoryScreenContent(
         history.forEach { model ->
             when (model) {
                 is HistoryUiModel.Header -> stickyHeader(
-                    key = "$STICKY_HEADER_KEY_PREFIX${model.date}",
+                    key = model.key,
                     contentType = "header",
                 ) {
                     // The pinned header needs an opaque background; ListGroupHeader already paints one
@@ -238,7 +238,7 @@ private fun HistoryScreenContent(
                     // KNS <--
                 }
                 is HistoryUiModel.Item -> item(
-                    key = "history-${model.item.id}",
+                    key = model.key,
                     contentType = "item",
                 ) {
                     val value = model.item
@@ -297,15 +297,26 @@ private fun HistoryScreenContent(
 }
 
 sealed interface HistoryUiModel {
+    val key: String
+
     data class Header(
         val date: LocalDate,
         // KNS -->
         /** Different manga read on [date]. */
         val mangaCount: Int = 0,
         // KNS <--
-    ) : HistoryUiModel
+    ) : HistoryUiModel {
+        // KUN -->
+        override val key: String get() = "$STICKY_HEADER_KEY_PREFIX$date"
+        // KUN <--
+    }
+
     // KMK -->
-    data class Item(val item: HistoryWithRelations) : HistoryUiModel
+    data class Item(val item: HistoryWithRelations) : HistoryUiModel {
+        // KUN -->
+        override val key: String get() = "history-${item.id}"
+        // KUN <--
+    }
     // KMK <--
 }
 

@@ -8,6 +8,7 @@ import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
+import tachiyomi.domain.manga.model.RemovedManga
 
 interface MangaRepository {
 
@@ -57,11 +58,14 @@ interface MangaRepository {
 
     // KUN -->
     /**
-     * Deletes the rows [deleteNonLibraryManga] would remove for the same arguments and returns their
-     * `(source_id, remote_url)` keys in one statement, so the tombstones cannot disagree with what
-     * the delete actually removed.
+     * Deletes the rows [deleteNonLibraryManga] would remove for the same arguments and returns them
+     * in one statement, so the tombstones cannot disagree with what the delete actually removed.
+     * Each carries the row's own `lastModifiedAt`, which the tombstone it queues is as new as.
      */
-    suspend fun deleteNonLibraryMangaReturningKeys(sourceIds: List<Long>, keepReadManga: Boolean): List<Pair<Long, String>>
+    suspend fun deleteNonLibraryMangaReturningKeys(
+        sourceIds: List<Long>,
+        keepReadManga: Boolean,
+    ): List<RemovedManga>
     // KUN <--
 
     suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>)

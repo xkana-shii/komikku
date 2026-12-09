@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.FeedBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.PreferenceBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.SavedSearchBackupCreator
+import eu.kanade.tachiyomi.data.backup.create.creators.SourceCategoriesBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.SourcesBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
@@ -25,6 +26,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
+import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.webhook.WebhookNotifier
 import exh.source.MERGED_SOURCE_ID
@@ -71,6 +73,7 @@ class BackupCreator(
     // KMK <--
     // SY -->
     private val savedSearchBackupCreator: SavedSearchBackupCreator,
+    private val sourceCategoriesBackupCreator: SourceCategoriesBackupCreator,
     private val getMergedManga: GetMergedManga,
     // SY <--
     // KNS -->
@@ -135,6 +138,7 @@ class BackupCreator(
 
                             // SY -->
                             backupSavedSearches = backupSavedSearches(options),
+                            backupSourceCategories = backupSourceCategories(options),
                             // SY <--
 
                             // KMK -->
@@ -255,12 +259,21 @@ class BackupCreator(
     }
     // KMK <--
 
+    // SY -->
+    suspend fun backupSourceCategories(options: BackupOptions): List<BackupSourceCategory> {
+        if (!options.sourceCategories) return emptyList()
+
+        return sourceCategoriesBackupCreator()
+    }
+    // SY <--
+
     companion object {
         private const val MAX_AUTO_BACKUPS: Int = 4
-        private val FILENAME_REGEX = """${BuildConfig.APPLICATION_ID}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}.tachibk""".toRegex()
+        private val FILENAME_REGEX =
+            """${BuildConfig.APPLICATION_ID}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(-\d{2})?\.tachibk""".toRegex()
 
         fun getFilename(): String {
-            val date = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.ENGLISH).format(Date())
+            val date = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ENGLISH).format(Date())
             return "${BuildConfig.APPLICATION_ID}_$date.tachibk"
         }
     }

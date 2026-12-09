@@ -26,6 +26,7 @@ import eu.kanade.core.preference.asState
 import eu.kanade.domain.manga.interactor.CheckDuplicateLibraryManga
 import eu.kanade.domain.manga.interactor.DuplicateCheck
 import eu.kanade.domain.manga.interactor.UpdateManga
+import eu.kanade.domain.source.SavedSearchFilters
 import eu.kanade.domain.source.interactor.GetExhSavedSearch
 import eu.kanade.domain.source.interactor.GetIncognitoState
 import eu.kanade.domain.source.interactor.ToggleIncognito
@@ -88,15 +89,21 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
+import tachiyomi.domain.source.interactor.CountFeedSavedSearchBySourceId
 import tachiyomi.domain.source.interactor.DeleteSavedSearchById
 import tachiyomi.domain.source.interactor.GetRemoteManga
+import tachiyomi.domain.source.interactor.GetSavedSearchById
+import tachiyomi.domain.source.interactor.InsertFeedSavedSearch
 import tachiyomi.domain.source.interactor.InsertSavedSearch
+import tachiyomi.domain.source.interactor.ReorderSavedSearch
 import tachiyomi.domain.source.interactor.UpdateSavedSearch
+import tachiyomi.domain.source.interactor.UpsertSavedSearch
 import tachiyomi.domain.source.model.EXHSavedSearch
-import tachiyomi.domain.source.model.SavedSearch
+import tachiyomi.domain.source.model.FeedSavedSearch
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.SourcePagingSource
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.isLocal
 import xyz.nulldev.ts.api.http.serializer.FilterSerializer
@@ -139,9 +146,12 @@ open class BrowseSourceViewModel(
     private val getFlatMetadataById: GetFlatMetadataById,
     private val deleteSavedSearchById: DeleteSavedSearchById,
     private val insertSavedSearch: InsertSavedSearch,
-    // KNS -->
+    private val getSavedSearchById: GetSavedSearchById,
     private val updateSavedSearch: UpdateSavedSearch,
-    // KNS <--
+    private val upsertSavedSearch: UpsertSavedSearch,
+    private val countFeedSavedSearchBySourceId: CountFeedSavedSearchBySourceId,
+    private val insertFeedSavedSearch: InsertFeedSavedSearch,
+    private val reorderSavedSearch: ReorderSavedSearch,
     private val getExhSavedSearch: GetExhSavedSearch,
     // SY <--
 ) : ViewModel() {
@@ -183,7 +193,6 @@ open class BrowseSourceViewModel(
         .filterNotNull()
         .distinctUntilChanged()
         .flatMapLatest { source -> getExhSavedSearch.subscribe(source.id, source::getFilterList) }
-        .map { it.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, EXHSavedSearch::name)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), emptyList())
     // SY <--
 
@@ -453,8 +462,10 @@ open class BrowseSourceViewModel(
                     updateMangaFromRemote(
                         source = source,
                         manga = manga,
-                        fetchDetails = fetchMetadataOnAdd,
-                        fetchChapters = fetchChaptersOnAdd,
+                        // KUN --> upstream 27cee4dfc3 renamed these flags
+                        updateDetails = fetchMetadataOnAdd,
+                        updateChapters = fetchChaptersOnAdd,
+                        // KUN <--
                     )
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e)
@@ -640,6 +651,9 @@ open class BrowseSourceViewModel(
         // SY -->
         data class DeleteSavedSearch(val idToDelete: Long, val name: String) : Dialog
         data class CreateSavedSearch(val currentSavedSearches: List<String>) : Dialog
+        data class RenameSavedSearch(val id: Long, val name: String) : Dialog
+        data class UpdateSavedSearch(val name: String) : Dialog
+        data class AddFeed(val feedId: Long, val name: String) : Dialog
         // SY <--
     }
 
@@ -714,14 +728,99 @@ open class BrowseSourceViewModel(
         }
     }
 
+    fun onSavedSearchRename(search: EXHSavedSearch) {
+        state.update { it.copy(dialog = Dialog.RenameSavedSearch(search.id, search.name)) }
+    }
+
+    fun onSavedSearchUpdate(search: EXHSavedSearch) {
+        state.update { it.copy(dialog = Dialog.UpdateSavedSearch(search.name)) }
+    }
+
+    fun updateSearch(name: String, onToast: (StringResource) -> Unit) {
+        appScope.launch {
+            // KUN -->
+            val source = source ?: return@launch
+            // KUN <--
+            val query = state.value.toolbarQuery?.takeUnless {
+                it.isBlank() || it == GetRemoteManga.QUERY_POPULAR || it == GetRemoteManga.QUERY_LATEST
+            }?.trim()
+            val filterList = state.value.filters.ifEmpty { source.getFilterList() }
+            val filtersJson = try {
+                SavedSearchFilters.serialize(filterList)
+            } catch (_: Exception) {
+                withUIContext {
+                    onToast(SYMR.strings.save_search_invalid)
+                }
+                return@launch
+            }
+            upsertSavedSearch.await(
+                source = source.id,
+                name = name,
+                query = query,
+                filtersJson = filtersJson,
+            )
+        }
+    }
+
     /** Show dialog to delete saved search */
-    fun onSavedSearchPress(search: EXHSavedSearch) {
+    fun onSavedSearchDelete(search: EXHSavedSearch) {
         state.update { it.copy(dialog = Dialog.DeleteSavedSearch(search.id, search.name)) }
+    }
+
+    fun renameSearch(id: Long, name: String, onToast: (StringResource) -> Unit) {
+        appScope.launch {
+            val search = getSavedSearchById.awaitOrNull(id) ?: return@launch
+            try {
+                updateSavedSearch.await(id, name, search.query, search.filtersJson)
+            } catch (_: Exception) {
+                withUIContext {
+                    onToast(SYMR.strings.save_search_invalid_name)
+                }
+            }
+        }
+    }
+
+    private suspend fun hasTooManyFeeds(): Boolean {
+        return countFeedSavedSearchBySourceId.await(sourceId) > 10
+    }
+
+    fun onSavedSearchAddToFeed(
+        search: EXHSavedSearch,
+        onToast: (StringResource) -> Unit,
+    ) {
+        appScope.launch {
+            if (hasTooManyFeeds()) {
+                withUIContext {
+                    onToast(KMR.strings.too_many_in_feed)
+                }
+                return@launch
+            }
+            openAddFeed(search.id, search.name)
+        }
+    }
+
+    fun openAddFeed(feedId: Long, name: String) {
+        state.update { it.copy(dialog = Dialog.AddFeed(feedId, name)) }
+    }
+
+    fun createFeed(savedSearchId: Long) {
+        appScope.launch {
+            insertFeedSavedSearch.await(
+                FeedSavedSearch(
+                    id = -1,
+                    source = sourceId,
+                    savedSearch = savedSearchId,
+                    global = false,
+                    feedOrder = 0,
+                ),
+            )
+        }
     }
 
     /** Save a search */
     fun saveSearch(
         name: String,
+        onToast: (StringResource) -> Unit,
     ) {
         viewModelScope.launchNonCancellable {
             val source = source ?: return@launchNonCancellable
@@ -729,30 +828,32 @@ open class BrowseSourceViewModel(
                 it.isBlank() || it == GetRemoteManga.QUERY_POPULAR || it == GetRemoteManga.QUERY_LATEST
             }?.trim()
             val filterList = state.value.filters.ifEmpty { source.getFilterList() }
-            // KNS --> saving under an existing name replaces that saved search (the dialog asked first),
-            // keeping its id so feeds built on it follow, instead of adding a second one
-            val existing = UpdateSavedSearch.existingFor(name, savedSearches.value) { it.name }
-            val savedSearch = SavedSearch(
-                id = existing?.id ?: -1,
+            val filtersJson = try {
+                SavedSearchFilters.serialize(filterList)
+            } catch (_: Exception) {
+                withUIContext {
+                    onToast(SYMR.strings.save_search_invalid)
+                }
+                return@launchNonCancellable
+            }
+            insertSavedSearch.await(
                 source = source.id,
                 name = name.trim(),
                 query = query,
-                filtersJson = runCatching {
-                    filterSerializer.serialize(filterList).ifEmpty { null }?.let { Json.encodeToString(it) }
-                }.getOrNull(),
+                filtersJson = filtersJson,
             )
-            if (existing != null) {
-                updateSavedSearch.await(savedSearch)
-            } else {
-                insertSavedSearch.await(savedSearch)
-            }
-            // KNS <--
         }
     }
 
     fun deleteSearch(savedSearchId: Long) {
         viewModelScope.launchNonCancellable {
             deleteSavedSearchById.await(savedSearchId)
+        }
+    }
+
+    fun onSavedSearchReorder(orderedIds: List<Long>) {
+        appScope.launch {
+            reorderSavedSearch.changeOrder(sourceId, orderedIds)
         }
     }
 

@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
 import eu.kanade.tachiyomi.data.sync.mangaTombstoneKey
 import tachiyomi.domain.sync.MangaTombstoneRecorder
 
@@ -13,7 +14,13 @@ import tachiyomi.domain.sync.MangaTombstoneRecorder
 class SyncMangaTombstoneRecorder(
     private val syncPreferences: SyncPreferences,
 ) : MangaTombstoneRecorder {
-    override fun rememberDeletedManga(sourceId: Long, mangaUrl: String) {
-        syncPreferences.rememberDeletedManga(listOf(mangaTombstoneKey(sourceId, mangaUrl)))
+    // KUN -->
+    // The row's own `lastModifiedAt` rides along, so a peer can tell this deletion from a copy it
+    // modified afterwards (see `applyDeletions`).
+    override fun rememberDeletedManga(sourceId: Long, mangaUrl: String, lastModifiedAt: Long) {
+        syncPreferences.rememberDeletedManga(
+            listOf(PendingMangaDeletion(mangaTombstoneKey(sourceId, mangaUrl), lastModifiedAt)),
+        )
     }
+    // KUN <--
 }

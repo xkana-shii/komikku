@@ -233,4 +233,8 @@
     <string name="pref_history_filter_inclusion_wins">Включённые категории имеют приоритет</string>
     <string name="pref_history_filter_inclusion_wins_summary">Манга, входящая и во включённую, и в исключённую категорию, показывается, а не скрывается. Выкл.: приоритет у исключённых категорий.</string>
     <string name="pref_history_filter_reset">Сбросить фильтр</string>
+    <!-- SyncYomi proxy headers -->
+    <string name="pref_sync_use_extra_headers">Использовать дополнительные заголовки</string>
+    <string name="pref_sync_extra_headers">Дополнительные заголовки</string>
+    <string name="pref_sync_extra_headers_summ">Введите заголовки прокси в виде \"Имя: значение\" через запятую. Значения не могут содержать запятые</string>
 </resources>

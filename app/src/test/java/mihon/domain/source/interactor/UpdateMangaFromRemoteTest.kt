@@ -61,12 +61,19 @@ class UpdateMangaFromRemoteTest {
 
     @Test
     fun `update without details keeps the source cover URL and the cover cache`() = runBlocking<Unit> {
-        // Like a source that skips the details request: it hands back the SManga it was given
+        // The source always returns details now; what the caller asked for decides whether they are saved
         val source = mockk<Source> {
-            coEvery { getMangaUpdate(any(), any(), false, true) } answers { SMangaUpdate(firstArg(), secondArg()) }
+            coEvery { getMangaUpdate(any(), any(), true, true) } answers {
+                val details = SManga.create().apply {
+                    url = manga.url
+                    title = "Title"
+                    thumbnail_url = NEW_SOURCE_URL
+                }
+                SMangaUpdate(details, secondArg())
+            }
         }
 
-        updateMangaFromRemote(source, manga, fetchDetails = false, fetchChapters = true).isSuccess shouldBe true
+        updateMangaFromRemote(source, manga, updateDetails = false, updateChapters = true).isSuccess shouldBe true
 
         mangaUpdate.captured.thumbnailUrl shouldBe SOURCE_URL
         mangaUpdate.captured.coverLastModified shouldBe null
@@ -86,7 +93,7 @@ class UpdateMangaFromRemoteTest {
             }
         }
 
-        updateMangaFromRemote(source, manga, fetchDetails = true, fetchChapters = true).isSuccess shouldBe true
+        updateMangaFromRemote(source, manga, updateDetails = true, updateChapters = true).isSuccess shouldBe true
 
         mangaUpdate.captured.thumbnailUrl shouldBe NEW_SOURCE_URL
     }

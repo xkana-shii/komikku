@@ -55,6 +55,7 @@ import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.presentation.util.rememberRequestPackageInstallsPermissionState
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionUiModel
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsViewModel
 import eu.kanade.tachiyomi.util.system.LocaleHelper
@@ -189,7 +190,7 @@ private fun ExtensionContent(
         state.items.forEach { (header, items) ->
             item(
                 contentType = "header",
-                key = "extensionHeader-${header.hashCode()}",
+                key = header.key,
             ) {
                 when (header) {
                     is ExtensionUiModel.Header.Resource -> {
@@ -247,13 +248,7 @@ private fun ExtensionContent(
             items(
                 items = items,
                 contentType = { "item" },
-                key = { item ->
-                    when (item.extension) {
-                        is Extension.NotLoaded -> "extension-not-loaded-${item.hashCode()}"
-                        is Extension.Loaded -> "extension-loaded-${item.hashCode()}"
-                        is Extension.Available -> "extension-available-${item.hashCode()}"
-                    }
-                },
+                key = { it.key },
             ) { item ->
                 ExtensionItem(
                     modifier = Modifier.animateItemFastScroll(),
@@ -545,6 +540,9 @@ private fun ExtensionItemActions(
 
         val action = when {
             installStep == InstallStep.Error -> MaterialSymbols.Rounded.Refresh to MR.strings.action_retry
+            extension is Extension.Available && extension.libVersion !in ExtensionLoader.SUPPORTED_LIB_VERSIONS -> {
+                MaterialSymbols.Rounded.Info to MR.strings.ext_unsupported
+            }
             extension is Extension.Available -> MaterialSymbols.Rounded.Download to MR.strings.ext_install
             extension is Extension.Installed && extension.hasUpdate -> {
                 MaterialSymbols.Rounded.Download to MR.strings.ext_update
@@ -712,7 +710,9 @@ private fun ExtensionItemContentPreview() {
         sources = emptyList(),
         apkUrl = "Test",
         iconUrl = "",
-        store = ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null),
+        // KUN -->
+        store = ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null, null),
+        // KUN <--
     )
     val extLoaded = Extension.Loaded(
         name = "Tachiyomi",
@@ -723,7 +723,9 @@ private fun ExtensionItemContentPreview() {
         libVersion = 1.0,
         contentWarning = ContentWarning.NSFW,
         sources = emptyList(),
-        store = ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null),
+        // KUN -->
+        store = ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null, null),
+        // KUN <--
         pkgFactory = null,
         hasUpdate = false,
         isObsolete = false,
@@ -776,6 +778,26 @@ private fun ExtensionItemContentPreview() {
     }
 }
 // KMK <--
+
+@Composable
+fun UnsupportedExtensionDialog(
+    onDismissRequest: () -> Unit,
+) {
+    AlertDialog(
+        title = {
+            Text(text = stringResource(MR.strings.ext_unsupported))
+        },
+        text = {
+            Text(text = stringResource(MR.strings.ext_unsupported_install_message))
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(MR.strings.action_ok))
+            }
+        },
+        onDismissRequest = onDismissRequest,
+    )
+}
 
 /**
  * Confirms uninstalling a privately installed extension, laid out like the system package installer's prompt.

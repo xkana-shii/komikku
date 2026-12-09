@@ -190,8 +190,6 @@
     <string name="reader_preload_amount_20_pages">20 Seiten</string>
     <string name="eh_retry_all">Alle wiederholen</string>
     <string name="eh_boost_page">Seite boosten</string>
-    <string name="eh_autoscroll_help">Auto-Scroll Hilfe</string>
-    <string name="eh_autoscroll_freq_invalid">Ungültige Frequenz</string>
     <string name="reader_cache_size">Lese-Cache Größe</string>
     <string name="auto_webtoon_mode">Auto Webtoon Modus</string>
     <string name="enable_zoom_out">Zoom-Out aktivieren</string>
@@ -506,7 +504,6 @@
     <string name="favorites_sync_processing_throttle">%1$s\n\nDie Synchronisierung wird derzeit gedrosselt (um zu verhindern, dass Sie von ExHentai gesperrt werden) und kann sehr lange dauern, bis sie abgeschlossen ist.</string>
     <string name="eh_boost_page_help_message">Normalerweise kann der Downloader nur eine bestimmte Anzahl von Seiten gleichzeitig herunterladen. Das bedeutet, dass Sie auf das Herunterladen einer Seite warten können, der Downloader aber erst dann mit dem Herunterladen der Seite beginnt, wenn er einen freien Platz zum Herunterladen hat. Wenn Sie auf „Seite boosten“ drücken, wird der Downloader gezwungen, mit dem Herunterladen der aktuellen Seite zu beginnen, unabhängig davon, ob ein Platz frei ist oder nicht.</string>
     <string name="preserve_reading_position">Leseposition bei gelesenen Einträgen beibehalten</string>
-    <string name="eh_autoscroll_help_message">Im angegebenen Intervall automatisch auf die nächste Seite scrollen. Das Intervall ist in Sekunden angegeben.</string>
     <string name="google_drive_sync_data_not_found">Keine Synchronisierungsdaten in Google Drive gefunden</string>
     <string name="data_saver_downloader">Daten-Sparen beim Herunterladen verwenden</string>
     <string name="open_debug_menu_summary"><![CDATA[BERÜHREN SIE DIESES MENÜ NICHT, WENN SIE NICHT WISSEN, WAS SIE TUN! <font color=\'red\'>ES KANN IHRE BIBLIOTHEK BESCHÄDIGEN!</font>]]></string>
@@ -604,4 +601,11 @@
     <string name="file_extension">Dateiendung</string>
     <string name="base_url">Basis-URL</string>
     <string name="final_chapter">Letztes Kapitel</string>
+    <string name="eh_autoscroll_gestures">Auto-Scroll-Gesten</string>
+    <string name="eh_autoscroll_gestures_help_message">Auto-Scroll an:\n- Tippen zum Pausieren oder Fortsetzen\n- Nach oben oder unten wischen, um die Geschwindigkeit anzupassen\n- Mit zwei Fingern ziehen, um manuell zu scrollen\n- Seitwärts wischen zum Stoppen\n\nAuto-Scroll aus:\n- Seitwärts wischen zum Starten\n\nSchließe das Reader-Menü, um die Gesten zu verwenden.</string>
+    <string name="eh_autoscroll_gesture_toasts">Gesten-Hinweise</string>
+    <string name="eh_autoscroll_gesture_toasts_help_message">Wenn diese Option aktiviert ist, zeigt der Reader nach Auto-Scroll-Gesten kurze Hinweise an, etwa für Start, Pause, Fortsetzen, Stopp, Geschwindigkeitsänderungen oder das Weiterblättern im Kapitel.\n\nWenn diese Option deaktiviert ist, funktionieren die Gesten weiterhin gleich, aber diese Hinweise werden nicht angezeigt.</string>
+    <string name="eh_autoscroll_help">Auto-Scroll Hilfe</string>
+    <string name="eh_autoscroll_freq_invalid">Ungültige Frequenz</string>
+    <string name="eh_autoscroll_help_message">Im angegebenen Intervall automatisch auf die nächste Seite scrollen. Das Intervall ist in Sekunden angegeben.</string>
 </resources>

@@ -383,6 +383,103 @@ class MigrationTest {
         }
     }
 
+    /**
+     * `68.sqm` (Komi-kun's 67) normalises `chapter.remote_scanlator` to the empty string: the scanlator filter that
+     * ships with it compares the column with `=`, so a NULL would never match the "no scanlator"
+     * entries the old `IS NULL` path found. A real scanlator must survive untouched.
+     */
+    @Test
+    fun `migration from version 68 replaces a null or blank remote scanlator with the empty string`() {
+        runBlocking {
+            val dbFile = Files.createTempFile("komikku-migration-scanlator-test", ".db")
+            Files.copy(Path.of("src/main/sqldelight/49.db"), dbFile, REPLACE_EXISTING)
+            val driver = JdbcSqliteDriver("jdbc:sqlite:$dbFile")
+            try {
+                populateOldSchema(driver)
+                Database.Schema.migrate(driver, 49L, 68L).await()
+
+                // Rows as they existed at version 68, before `68.sqm` ran (a `.sqm` numbered N upgrades
+                // version N to N+1, so the file applies once the migration passes 68): the NULL and the
+                // blank one are what it is for, the named scanlator is what it must leave alone.
+                driver.execute(
+                    null,
+                    "INSERT INTO chapter(id,manga_id,remote_url,remote_name,remote_scanlator,remote_chapter_number,remote_order,remote_memo,user_read,user_bookmark,user_last_page_read,state_date_fetch) " +
+                        "VALUES (300,1,'https://c300','Ch 300',NULL,300.0,300,'{}',0,0,0,300)," +
+                        "(301,1,'https://c301','Ch 301','  ',301.0,301,'{}',0,0,0,301)," +
+                        "(302,1,'https://c302','Ch 302','Grp',302.0,302,'{}',0,0,0,302)",
+                    0,
+                ).await()
+
+                // 69 is the first version whose migration applies `68.sqm`; stopping at 69 leaves the
+                // later migrations out of this test.
+                Database.Schema.migrate(driver, 68L, 69L).await()
+
+                driver.scalarString("SELECT remote_scanlator FROM chapter WHERE id = 300") shouldBe ""
+                driver.scalarString("SELECT remote_scanlator FROM chapter WHERE id = 301") shouldBe ""
+                // a named scanlator is not a "no scanlator" row
+                driver.scalarString("SELECT remote_scanlator FROM chapter WHERE id = 302") shouldBe "Grp"
+                driver.scalarLong("SELECT count(*) FROM chapter WHERE remote_scanlator IS NULL") shouldBe 0
+                // KUN -->
+                // The normalisation must not stamp last_modified_at through the chapter update
+                // trigger: that would mark every scanlator-less chapter dirty and make the next
+                // sync delta re-upload the whole set. `67.sqm` drops and recreates the trigger
+                // around the UPDATE for exactly this reason.
+                driver.scalarLong("SELECT last_modified_at FROM chapter WHERE id = 300") shouldBe 0
+                driver.scalarLong("SELECT last_modified_at FROM chapter WHERE id = 301") shouldBe 0
+                // KUN <--
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    /**
+     * `69.sqm` collapses the saved searches that shared `(source, name)` before that pair became the
+     * identity, keeping the oldest. `feed_saved_search` references `saved_search` with
+     * ON DELETE CASCADE, so dropping the duplicates without moving the feeds first would silently
+     * delete them and leave the app with fewer feeds than before the upgrade.
+     */
+    @Test
+    fun `migration from version 68 keeps one saved search per source and name and repoints its feeds`() {
+        runBlocking {
+            val dbFile = Files.createTempFile("komikku-migration-saved-search-test", ".db")
+            Files.copy(Path.of("src/main/sqldelight/49.db"), dbFile, REPLACE_EXISTING)
+            val driver = JdbcSqliteDriver("jdbc:sqlite:$dbFile")
+            try {
+                populateOldSchema(driver)
+                Database.Schema.migrate(driver, 49L, 68L).await()
+
+                // The seed's saved search 1 and its feed 1 predate the rule; 6 and 7 are a duplicate
+                // pair, and feed 2 points at the newer one that must not survive.
+                driver.execute(
+                    null,
+                    "INSERT INTO saved_search(_id,source,name,query,filters_json) " +
+                        "VALUES (6,100,'dup','older',NULL),(7,100,'dup','newer',NULL)",
+                    0,
+                ).await()
+                driver.execute(
+                    null,
+                    "INSERT INTO feed_saved_search(_id,source,saved_search,global,feed_order) VALUES (2,100,7,0,2)",
+                    0,
+                ).await()
+
+                Database.Schema.migrate(driver, 68L, Database.Schema.version).await()
+
+                // one row survives, the oldest of the pair, and the unique index now enforces it
+                driver.scalarLong("SELECT count(*) FROM saved_search WHERE source = 100 AND name = 'dup'") shouldBe 1
+                driver.scalarLong("SELECT _id FROM saved_search WHERE name = 'dup'") shouldBe 6
+                driver.columnCount("saved_search", "search_order") shouldBe 1
+                // feed 2 was moved to the survivor, and no feed was cascaded away with the duplicate
+                driver.scalarLong("SELECT saved_search FROM feed_saved_search WHERE _id = 2") shouldBe 6
+                driver.scalarLong("SELECT count(*) FROM feed_saved_search") shouldBe 2
+                // the feed that referenced the keeper is untouched
+                driver.scalarLong("SELECT saved_search FROM feed_saved_search WHERE _id = 1") shouldBe 1
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
     /** A queued row must not lose its only time reference on upgrade, and no other row is queued. */
     @Test
     fun `migration from version 67 carries a queued row into the queue table`() {

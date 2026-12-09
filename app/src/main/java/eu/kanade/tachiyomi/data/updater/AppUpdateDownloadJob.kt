@@ -18,6 +18,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
@@ -91,6 +92,11 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         val idleRun = inputData.getBoolean(SCHEDULED_RUN, false)
         if (idleRun) {
             if (!context.packageManager.canRequestPackageInstalls()) {
+                return Result.failure()
+            }
+            // Auto-download can be turned off after this run was queued: cancelScheduled() cancels
+            // what is queued then, but an update check already under way can still queue it after
+            if (AppUpdatePolicy.DISABLE_AUTO_DOWNLOAD in exhPreferences.appShouldAutoUpdate.get()) {
                 return Result.failure()
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
@@ -225,29 +231,35 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         }
 
         try {
-            // File where the apk will be saved.
-            val apkFile = updateApk(context)
-
             // KMK -->
-            // KUN -->
-            network.downloadFileWithResume(url, apkFile, progressListener, expectedDigest = digest)
-            // KUN <--
-            // KNS --> A checksum alone does not establish that the file is this app's APK.
-            if (!isValidUpdateApk(context, apkFile, expectedPackageName, releaseVersion, digest)) {
-                apkFile.delete()
-                throw IOException("Downloaded file is not an APK for $expectedPackageName")
-            }
-            // KNS <--
-            if (isStopped) {
-                cancel()
-                return@coroutineScope
+            val apk = updateApkFile(context)
+            val apkFile = apk.file
+
+            // A complete APK goes straight to installing: resuming it gets a 416, which downloads
+            // the whole APK again.
+            if (!apk.isDownloaded(url)) {
+                apk.prepare(url)
+                // KUN -->
+                network.downloadFileWithResume(url, apkFile, progressListener, expectedDigest = digest)
+                // KUN <--
+                // KNS --> A checksum alone does not establish that the file is this app's APK.
+                if (!isValidUpdateApk(context, apkFile, expectedPackageName, releaseVersion, digest)) {
+                    apkFile.delete()
+                    throw IOException("Downloaded file is not an APK for $expectedPackageName")
+                }
+                // KNS <--
+                if (isStopped) {
+                    cancel()
+                    return@coroutineScope
+                }
+                apk.markDownloaded(url)
             }
             // KMK <--
 
             notifier.cancel()
             // KMK -->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                startInstalling(apkFile, releaseVersion, digest, expectedPackageName)
+                startInstalling(apkFile, releaseVersion, url, digest, expectedPackageName)
             } else {
                 // KMK <--
                 notifier.promptInstall(apkFile.getUriCompat(context), releaseVersion, digest, expectedPackageName)
@@ -255,7 +267,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         } catch (e: Exception) {
             xLogE("App update stopped:", e)
             // KUN -->
-            val apkFile = updateApk(context)
+            val apkFile = updateApkFile(context).file
             val expectedSha256 = Hash.extractSha256(digest)
             // KNS --> Keep error reporting working even if the corrupt file cannot be read.
             if (apkFile.isFile && digest != null &&
@@ -294,7 +306,13 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
     // KMK -->
     @RequiresApi(31)
     // KNS --> Retain verification metadata for every manual-install fallback.
-    private suspend fun startInstalling(file: File, releaseVersion: String?, digest: String?, expectedPackageName: String) {
+    private suspend fun startInstalling(
+        file: File,
+        releaseVersion: String?,
+        url: String,
+        digest: String?,
+        expectedPackageName: String,
+    ) {
         try {
             val packageInstaller = context.packageManager.packageInstaller
             val data = file.inputStream()
@@ -313,6 +331,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 .setAction(PACKAGE_INSTALLED_ACTION)
                 .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
                 .putExtra(EXTRA_DOWNLOAD_TITLE, releaseVersion)
+                .putExtra(EXTRA_DOWNLOAD_URL, url)
                 .putExtra(EXTRA_DOWNLOAD_DIGEST, digest)
                 .putExtra(EXTRA_EXPECTED_PACKAGE_NAME, expectedPackageName)
 
@@ -362,6 +381,9 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             "${BuildConfig.APPLICATION_ID}.SESSION_SELF_API_PACKAGE_INSTALLED"
         internal const val EXTRA_FILE_URI = "${BuildConfig.APPLICATION_ID}.AppInstaller.FILE_URI"
         private const val SCHEDULED_RUN = "scheduled_run"
+
+        /** Marks an auto-download, which follows the auto-update restrictions. */
+        private const val SCHEDULED_TAG = "$TAG:scheduled"
         // KMK <--
 
         const val EXTRA_DOWNLOAD_URL = "DOWNLOAD_URL"
@@ -384,7 +406,8 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         private var instance: WeakReference<AppUpdateDownloadJob>? = null
         // KMK <--
 
-        fun updateApk(context: Context): File = File(context.externalCacheDir, "update.apk")
+        /** The update APK's file, e.g. for the update screen to check whether it is downloaded. */
+        fun updateApk(context: Context): File = updateApkFile(context).file
 
         fun start(
             context: Context,
@@ -403,6 +426,11 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             // KUN -->
             if (!updaterEnabled) return
             // KUN <--
+            // KMK -->
+            // The update check runs on every cold start, so a scheduled run must not cancel, restart
+            // or repeat a download of the same release that is queued, running or already done
+            if (scheduled && isQueuedOrDownloaded(context, url)) return
+            // KMK <--
             val data = Data.Builder()
             data.putString(EXTRA_DOWNLOAD_URL, url)
             data.putString(EXTRA_DOWNLOAD_TITLE, title)
@@ -414,9 +442,13 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             // KNS <--
             val request = OneTimeWorkRequestBuilder<AppUpdateDownloadJob>()
                 .addTag(TAG)
+                // KMK -->
+                .addTag(urlTag(url))
+                // KMK <--
                 .apply {
                     // KMK -->
                     if (scheduled) {
+                        addTag(SCHEDULED_TAG)
                         data.putBoolean(SCHEDULED_RUN, true)
                         val restrictions = context.appGraph.exhPreferences.appShouldAutoUpdate.get()
                         val networkType = if (AppUpdatePolicy.DEVICE_NETWORK_NOT_METERED in restrictions) {
@@ -460,5 +492,65 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         fun stop(context: Context) {
             context.workManager.cancelUniqueWork(TAG)
         }
+
+        // KMK -->
+        /** The file the update APK is downloaded to, see [downloadApk]. */
+        private fun updateApkFile(context: Context) = UpdateApkFile(context.externalCacheDir) { apk ->
+            context.packageManager.getPackageArchiveInfo(apk.path, 0) != null
+        }
+
+        /** Deletes the downloaded APK and the record of its URL. */
+        fun deleteUpdateApk(context: Context) {
+            updateApkFile(context).delete()
+        }
+
+        /** Deletes the APK of [url] that the system found invalid, see [UpdateApkFile.reject]. */
+        fun rejectUpdateApk(context: Context, url: String) {
+            updateApkFile(context).reject(url)
+        }
+
+        /**
+         * Cancels an auto-download that is queued or running, so that it follows changed auto-update
+         * restrictions: [start] leaves a queued download of the same release alone, which would keep
+         * the constraints it was queued with. The next update check queues it again with the new
+         * ones, unless auto-download is now off. A download started by the user isn't affected.
+         */
+        fun cancelScheduled(context: Context) {
+            context.workManager.cancelAllWorkByTag(SCHEDULED_TAG)
+        }
+
+        private fun urlTag(url: String) = "$TAG:$url"
+
+        /**
+         * Whether a download of [url] is queued or running, or its APK is already downloaded or was
+         * rejected as invalid.
+         *
+         * Blocks on WorkManager's database, so call it off the main thread. If WorkManager can't be
+         * read, only a downloaded or rejected APK counts, so the scheduled download replaces any
+         * other as before.
+         */
+        private fun isQueuedOrDownloaded(context: Context, url: String): Boolean {
+            // Read from the file, not the finished work: WorkManager deletes that after a day.
+            // A rejected APK counts too: downloading it again on every update check would only
+            // repeat the failure, so it is left to the user to retry.
+            val apk = updateApkFile(context)
+            if (apk.isDownloaded(url) || apk.isRejected(url)) return true
+            val infos = try {
+                context.workManager.getWorkInfosForUniqueWork(TAG).get()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            } catch (e: Exception) {
+                xLogE("Unable to read the app update download state", e)
+                return false
+            }
+            return hasUnfinishedDownload(infos, url)
+        }
+
+        /** Whether [infos] has a download of [url] that is queued or running. */
+        internal fun hasUnfinishedDownload(infos: List<WorkInfo>, url: String): Boolean {
+            return infos.any { info -> urlTag(url) in info.tags && !info.state.isFinished }
+        }
+        // KMK <--
     }
 }

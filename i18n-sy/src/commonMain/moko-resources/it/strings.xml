@@ -180,7 +180,6 @@
     <string name="is_visible">Visibile: %1$s</string>
     <string name="relation_adapted_from">Adattato da</string>
     <string name="rating9">Fantastico</string>
-    <string name="eh_autoscroll_freq_invalid">Frequenza non valida</string>
     <string name="eh_boost_page_downloaded">Questa pagina è già stata scaricata!</string>
     <string name="action_share_second_page">Condividi la seconda pagina</string>
     <string name="center_margin_double_and_wide_page">Aggiungi a entrambi</string>
@@ -336,4 +335,5 @@
     <string name="delete_time_range">Elimina intervallo di tempo</string>
     <string name="encrypt_database_subtitle">È necessario riavviare l\'applicazione affinché abbia effetto</string>
     <string name="password_protect_downloads">Proteggi i download con password</string>
+    <string name="eh_autoscroll_freq_invalid">Frequenza non valida</string>
 </resources>

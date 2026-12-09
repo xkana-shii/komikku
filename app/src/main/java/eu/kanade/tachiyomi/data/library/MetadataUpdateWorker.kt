@@ -131,7 +131,7 @@ class MetadataUpdateWorker(private val context: Context, workerParams: WorkerPar
                                         updateMangaFromRemote(
                                             source = source,
                                             manga = manga,
-                                            fetchDetails = true,
+                                            updateDetails = true,
                                             // KMK -->
                                             // Refresh same Url
                                             manualFetch = true,

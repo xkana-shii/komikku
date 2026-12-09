@@ -70,11 +70,31 @@ class OAuth(
         SourceAuth(3),
     ),
 ) {
-    fun getToken(apiUrl: String): String? = authentications.find { it.apiUrl == apiUrl }?.jwtToken
+    fun getToken(apiUrl: String): String? {
+        for (authentication in authentications) {
+            // KMK -->
+            // Read the URL and token together, so a request never gets another server's token
+            synchronized(authentication) {
+                if (authentication.apiUrl == apiUrl) {
+                    return authentication.jwtToken
+                }
+            }
+            // KMK <--
+        }
+        return null
+    }
 }
 
 data class SourceAuth(
     var sourceId: Int,
     var apiUrl: String = "",
     var jwtToken: String = "",
-)
+) {
+    // KMK -->
+    /** Sets the URL and token together; see [OAuth.getToken]. */
+    fun set(apiUrl: String, jwtToken: String) = synchronized(this) {
+        this.apiUrl = apiUrl
+        this.jwtToken = jwtToken
+    }
+    // KMK <--
+}

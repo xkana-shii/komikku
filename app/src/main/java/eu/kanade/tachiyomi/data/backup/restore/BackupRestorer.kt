@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
+import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
@@ -21,6 +22,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.FeedRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.SavedSearchRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.SourceCategoriesRestorer
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.webhook.WebhookNotifier
@@ -43,6 +45,7 @@ import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.i18n.sy.SYMR
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.BitSet
@@ -78,9 +81,9 @@ class BackupRestorer(
     private val webhookNotifier: WebhookNotifier,
     // KNS <--
     private val feedRestorer: FeedRestorer,
+    private val sourceCategoriesRestorer: SourceCategoriesRestorer,
     // SY <--
 ) {
-
     @AssistedFactory
     fun interface Factory {
         fun create(
@@ -100,6 +103,11 @@ class BackupRestorer(
         // SY -->
         mangaRestorer.isSync = isSync
         categoriesRestorer.isSync = isSync
+        // KUN -->
+        // This fork injects the restorers directly and reconfigures them per run instead of
+        // building them from assisted factories, so the source-category restorer follows that shape.
+        sourceCategoriesRestorer.isSync = isSync
+        // KUN <--
         // SY <--
         // KUN -->
         mangaRestorer.removeMissingChaptersBefore = removeMissingChaptersBefore
@@ -159,6 +167,9 @@ class BackupRestorer(
         if (options.savedSearchesFeeds) {
             restoreAmount += 1
         }
+        if (options.sourceCategories) {
+            restoreAmount += 1
+        }
         // SY <--
         if (options.appSettings) {
             restoreAmount += 1
@@ -189,6 +200,9 @@ class BackupRestorer(
                     backup.backupFeeds,
                     // KMK <--
                 )
+            }
+            if (options.sourceCategories) {
+                restoreSourceCategories(backup.backupSourceCategories)
             }
             // SY <--
             if (options.appSettings) {
@@ -281,6 +295,21 @@ class BackupRestorer(
                 .show(Notifications.ID_RESTORE_PROGRESS)
             // KMK <--
         }
+    }
+    // SY <--
+
+    // SY -->
+    private fun CoroutineScope.restoreSourceCategories(backupSourceCategories: List<BackupSourceCategory>) = launch {
+        ensureActive()
+        sourceCategoriesRestorer(backupSourceCategories)
+
+        val progress = restoreProgress.incrementAndFetch()
+        notifier.showRestoreProgress(
+            context.stringResource(SYMR.strings.source_categories),
+            progress,
+            restoreAmount,
+            isSync,
+        )
     }
     // SY <--
 

@@ -108,4 +108,8 @@ data class SmartSearchSourceRoute(
 /** The extensions list filtered to a source's search, opened from a manga's source row. */
 @Serializable
 data class ExtensionsRoute(val searchSource: String? = null) : NavKey
+
+/** Every saved search, grouped by source, opened from the browse settings. */
+@Serializable
+data object SavedSearchesRoute : NavKey
 // KUN <--

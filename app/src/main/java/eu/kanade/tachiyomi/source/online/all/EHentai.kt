@@ -350,6 +350,13 @@ class EHentai(
         )
     }
 
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate = getMangaUpdate(manga, chapters, fetchDetails, fetchChapters) {}
+
     suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,

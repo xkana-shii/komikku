@@ -78,7 +78,10 @@ object DebugFunctions {
     private val throttleManager = ThrottleManager()
 
     fun getDelegatedSourceList(): String = AndroidSourceManager.currentDelegatedSources.map {
-        it.value.sourceName + " : " + it.value.sourceIds + " : " + it.value.factory
+        // KMK -->
+        // The fork's DelegatedSource keeps its ids and whether it is a factory; show both plus the delegate class
+        it.value.sourceName + " : " + it.value.sourceIds + " : " + it.value.newSourceClass.simpleName
+        // KMK <--
     }.joinToString(separator = "\n")
 
     fun resetEHGalleriesForUpdater() {
@@ -99,7 +102,9 @@ object DebugFunctions {
                         else -> return@forEach
                     },
                     manga = manga,
-                    fetchDetails = true,
+                    // KUN --> upstream 27cee4dfc3 renamed the flag
+                    updateDetails = true,
+                    // KUN <--
                     // KMK -->
                     manualFetch = true,
                     // KMK <--
@@ -148,6 +153,11 @@ object DebugFunctions {
         getAllManga.await().count {
             it.favorite && getSearchMetadata.await(it.id) == null
         }
+    }
+
+    fun healEhFavoritesAlternatives(): String {
+        val deleted = runBlocking { app.appGraph.favoritesEntryRepository.healAlternatives() }
+        return "Deleted $deleted corrupted alternative rows"
     }
 
     fun clearSavedSearches() = runBlocking { app.appGraph.savedSearchRepository.deleteAll() }

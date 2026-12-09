@@ -18,7 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,6 +123,11 @@ private fun ExtensionStoresListItem(
                     .clip(MaterialTheme.shapes.extraSmall)
                     .align(Alignment.CenterVertically),
             )
+            Text(
+                text = store.name,
+                modifier = Modifier.padding(start = MaterialTheme.padding.medium),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Column {
                 // KMK <--
                 Row(
@@ -195,8 +203,8 @@ private fun ExtensionStoresListItem(
 
 // KMK -->
 /**
- * Bundled icon for stores signed by a known key, otherwise the GitHub owner's avatar for GitHub-hosted stores,
- * otherwise the generic extension icon.
+ * The store's own icon when it provides one, otherwise a bundled icon for stores signed by a known key,
+ * otherwise the GitHub owner's avatar for GitHub-hosted stores, otherwise the generic extension icon.
  */
 @Composable
 private fun ExtensionStoreIcon(
@@ -207,8 +215,21 @@ private fun ExtensionStoreIcon(
     val alpha = if (isDisabled) 0.4f else 1f
     val knownResId = repoResId(store.signingKey)
     val avatarUrl = if (knownResId == null) store.githubAvatarUrl else null
+    // KUN -->
+    var storeIconFailed by remember(store.iconUrl) { mutableStateOf(false) }
+    // KUN <--
 
-    if (avatarUrl != null) {
+    // KUN -->
+    if (store.iconUrl != null && !storeIconFailed) {
+        AsyncImage(
+            model = store.iconUrl,
+            contentDescription = null,
+            alpha = alpha,
+            onError = { storeIconFailed = true },
+            modifier = modifier,
+        )
+    } else if (avatarUrl != null) {
+        // KUN <--
         val fallback = painterResource(id = R.mipmap.extension)
         val placeholderColor = MaterialTheme.colorScheme.surfaceVariant
         val placeholder = remember(placeholderColor) { ColorPainter(placeholderColor) }
@@ -241,10 +262,11 @@ fun repoResId(signKey: String) = when (signKey) {
 @PreviewLightDark
 @Composable
 fun ExtensionReposContentPreview() {
+    // KUN -->
     val repos = listOf(
-        ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null),
-        ExtensionStore("https://repo", "Repo", "", REPO_SIGNATURE, ExtensionStore.Contact("", ""), false, null),
-        ExtensionStore("https://other", "Other", "", "key2", ExtensionStore.Contact("", ""), true, null),
+        ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null, null),
+        ExtensionStore("https://repo", "Repo", "", REPO_SIGNATURE, ExtensionStore.Contact("", ""), false, null, null),
+        ExtensionStore("https://other", "Other", "", "key2", ExtensionStore.Contact("", ""), true, null, null),
         ExtensionStore(
             "https://raw.githubusercontent.com/yuzono/manga-repo/repo",
             "Yuzono",
@@ -253,8 +275,10 @@ fun ExtensionReposContentPreview() {
             ExtensionStore.Contact("", ""),
             false,
             null,
+            null,
         ),
     )
+    // KUN <--
     TachiyomiPreviewTheme {
         Surface {
             ExtensionStoresContent(

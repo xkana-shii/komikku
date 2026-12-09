@@ -61,6 +61,9 @@ class DownloadProviderTest {
         private const val URL = "/chapter/1"
 
         @JvmStatic
+        fun blankScanlators() = listOf("", "  ")
+
+        @JvmStatic
         fun chapters() = listOf(
             Arguments.of("Chapter 1", "Group", false),
             Arguments.of(" Chapter 1", "Group", false),

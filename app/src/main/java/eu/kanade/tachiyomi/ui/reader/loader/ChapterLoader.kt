@@ -35,6 +35,7 @@ class ChapterLoader(
     private val chapterCache: ChapterCache,
     private val appScope: CoroutineScope,
     private val canLoadAhead: () -> Boolean,
+    private val isBeingRead: (ReaderChapter) -> Boolean,
     private val manga: Manga,
     private val source: Source,
     // SY -->
@@ -61,15 +62,8 @@ class ChapterLoader(
                 val loader = getPageLoader(chapter)
                 chapter.pageLoader = loader
 
-                val pages = loader.getPages()
-                    .onEach { it.chapter = chapter }
-
-                if (pages.isEmpty()) {
-                    throw Exception(context.stringResource(MR.strings.page_list_empty_error))
-                }
-
                 // If the chapter is partially read, set the starting page to the last the user read
-                // otherwise use the requested page.
+                // otherwise use the requested page. Before getPages, which starts loading from it.
                 if (!chapter.chapter.read /* --> EH */ ||
                     readerPrefs
                         .preserveReadingPosition
@@ -77,6 +71,13 @@ class ChapterLoader(
                     page != null // <-- EH
                 ) {
                     chapter.requestedPage = /* SY --> */ page ?: /* SY <-- */ chapter.chapter.lastPageRead
+                }
+
+                val pages = loader.getPages()
+                    .onEach { it.chapter = chapter }
+
+                if (pages.isEmpty()) {
+                    throw Exception(context.stringResource(MR.strings.page_list_empty_error))
                 }
 
                 chapter.state = ReaderChapter.State.Loaded(pages)
@@ -138,6 +139,7 @@ class ChapterLoader(
                         chapterCache,
                         appScope,
                         canLoadAhead,
+                        { isBeingRead(chapter) },
                         readerPrefs,
                         sourcePreferences,
                     )
@@ -159,14 +161,16 @@ class ChapterLoader(
                 downloadManager,
                 downloadProvider,
             )
-            source is LocalSource -> source.getFormat(chapter.chapter.toSChapter()).let { format ->
-                when (format) {
-                    is Format.Directory -> DirectoryPageLoader(format.file)
-                    is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context), context, readerPrefs)
-                    is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
-                }
-            }
-            source is HttpSource -> HttpPageLoader(chapter, source, chapterCache, appScope, canLoadAhead, readerPrefs, sourcePreferences)
+            source is HttpSource -> HttpPageLoader(
+                chapter,
+                source,
+                chapterCache,
+                appScope,
+                canLoadAhead,
+                { isBeingRead(chapter) },
+                readerPrefs,
+                sourcePreferences,
+            )
             source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))
             else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
         }

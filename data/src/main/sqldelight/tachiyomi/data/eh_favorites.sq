@@ -19,12 +19,33 @@ CREATE INDEX eh_favorites_alternatives_gid_token_index ON eh_favorites_alternati
 CREATE INDEX eh_favorites_alternatives_other_gid_token_index ON eh_favorites_alternatives(otherGid, otherToken);
 
 selectAll:
-SELECT coalesce(a.gid, f.gid), coalesce(a.token, f.token), f.title, f.category, a.otherGid, a.otherToken
-FROM eh_favorites AS f
-LEFT JOIN eh_favorites_alternatives AS a ON (f.gid = a.gid AND f.token = a.token) OR (f.gid = a.otherGid AND f.token = a.otherToken);
+SELECT gid, token, title, category
+FROM eh_favorites;
+
+selectAllAlternatives:
+SELECT gid, token, otherGid, otherToken
+FROM eh_favorites_alternatives;
 
 insertEhFavorites:
 INSERT INTO eh_favorites (title, gid, token, category) VALUES (?, ?, ?, ?);
+
+upsertEhFavorite:
+INSERT INTO eh_favorites(gid, token, title, category)
+VALUES (:gid, :token, :title, :category)
+ON CONFLICT (gid, token) DO UPDATE SET
+    title = excluded.title,
+    category = excluded.category;
+
+deleteEhFavoriteWithAlternatives:
+DELETE FROM eh_favorites
+WHERE (gid = :gid AND token = :token)
+   OR EXISTS (
+       SELECT 1 FROM eh_favorites_alternatives A
+       WHERE (A.gid = eh_favorites.gid AND A.token = eh_favorites.token
+              AND A.otherGid = :gid AND A.otherToken = :token)
+          OR (A.otherGid = eh_favorites.gid AND A.otherToken = eh_favorites.token
+              AND A.gid = :gid AND A.token = :token)
+   );
 
 deleteAll:
 DELETE FROM eh_favorites;
@@ -32,3 +53,31 @@ DELETE FROM eh_favorites;
 addAlternative:
 INSERT INTO eh_favorites_alternatives (gid, token, otherGid, otherToken)
 VALUES (:gid, :token, :otherGid, :otherToken);
+
+deleteSelfReferencedAlternatives:
+DELETE FROM eh_favorites_alternatives
+WHERE gid = otherGid AND token = otherToken;
+
+deleteDuplicateAlternatives:
+DELETE FROM eh_favorites_alternatives
+WHERE id > (
+    SELECT MIN(A2.id)
+    FROM eh_favorites_alternatives A2
+    WHERE A2.gid = eh_favorites_alternatives.otherGid
+      AND A2.token = eh_favorites_alternatives.otherToken
+      AND A2.otherGid = eh_favorites_alternatives.gid
+      AND A2.otherToken = eh_favorites_alternatives.token
+);
+
+deleteOrphanedAlternatives:
+DELETE FROM eh_favorites_alternatives
+WHERE NOT EXISTS (
+    SELECT 1 FROM eh_favorites F
+    WHERE F.gid = eh_favorites_alternatives.gid
+      AND F.token = eh_favorites_alternatives.token
+)
+AND NOT EXISTS (
+    SELECT 1 FROM eh_favorites F
+    WHERE F.gid = eh_favorites_alternatives.otherGid
+      AND F.token = eh_favorites_alternatives.otherToken
+);

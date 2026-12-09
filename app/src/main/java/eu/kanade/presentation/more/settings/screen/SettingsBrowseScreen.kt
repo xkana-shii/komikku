@@ -17,6 +17,7 @@ import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
 import mihon.core.navigation.ExtensionStoresRoute
 import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.SavedSearchesRoute
 import mihon.core.navigation.SourceCategoryRoute
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import mihon.domain.extension.model.ContentWarning
@@ -91,7 +92,12 @@ data object SettingsBrowseScreen : SearchableSettings {
                     ),
                     // KNS <--
                     run {
-                        val count by sourcePreferences.sourcesTabCategories.collectAsState()
+                        // KUN -->
+                        // The categories live in the database now: SourceCategoriesToDatabaseMigration
+                        // deletes `sourcesTabCategories`, so counting it would always show zero.
+                        val count by remember { context.appGraph.sourceCategoryRepository.getCategoriesAsFlow() }
+                            .collectAsState(emptyList())
+                        // KUN <--
                         Preference.PreferenceItem.TextPreference(
                             title = stringResource(MR.strings.action_edit_categories),
                             subtitle = pluralStringResource(MR.plurals.num_categories, count.size, count.size),
@@ -104,6 +110,11 @@ data object SettingsBrowseScreen : SearchableSettings {
                         preference = sourcePreferences.sourcesTabCategoriesFilter,
                         title = stringResource(SYMR.strings.pref_source_source_filtering),
                         subtitle = stringResource(SYMR.strings.pref_source_source_filtering_summery),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = sourcePreferences.sourcesTabShowCategoryCounts,
+                        title = stringResource(SYMR.strings.pref_source_category_counts),
+                        subtitle = stringResource(SYMR.strings.pref_source_category_counts_summary),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = uiPreferences.useNewSourceNavigation,
@@ -129,6 +140,12 @@ data object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(SYMR.strings.pref_feed_position),
                         subtitle = stringResource(SYMR.strings.pref_feed_position_summery),
                         visible = hideFeedTab.not(),
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(SYMR.strings.saved_searches_manage),
+                        onClick = {
+                            navigator.push(SavedSearchesRoute)
+                        },
                     ),
                     // KMK -->
                     Preference.PreferenceItem.SwitchPreference(

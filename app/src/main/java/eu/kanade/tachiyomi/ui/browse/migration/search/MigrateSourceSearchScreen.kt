@@ -225,7 +225,11 @@ fun MigrateSourceSearchScreen(
                 onSavedSearchPressDesc = stringResource(SYMR.strings.saved_searches),
                 shouldShowSavingButton = false,
                 // KMK <--
-                onSavedSearchPress = {},
+                onSavedSearchRename = {},
+                onSavedSearchUpdate = {},
+                onSavedSearchAddToFeed = {},
+                onSavedSearchDelete = {},
+                onSavedSearchReorder = {},
                 openMangaDexRandom = null,
                 openMangaDexFollows = null,
                 // SY <--

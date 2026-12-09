@@ -2,6 +2,7 @@ package tachiyomi.domain.release.interactor
 
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
@@ -129,6 +130,30 @@ class GetApplicationReleaseTest {
         )
 
         result shouldBe GetApplicationRelease.Result.NoNewUpdate
+    }
+
+    @Test
+    fun `When checking again right away expect another check`() = runTest {
+        val next = Release(
+            "v1.1.0",
+            "info",
+            "http://example.com/release_link",
+            "http://example.com/release_link.apk",
+        )
+        coEvery { releaseService.releaseNotes(any()) } returns listOf(next)
+
+        val arguments = GetApplicationRelease.Arguments(
+            isFoss = false,
+            isNightly = false,
+            commitCount = 0,
+            versionName = "v1.0.0",
+            repository = "test",
+        )
+        getApplicationRelease.await(arguments)
+        val result = getApplicationRelease.await(arguments)
+
+        coVerify(exactly = 2) { releaseService.releaseNotes(any()) }
+        result shouldBe GetApplicationRelease.Result.NewUpdate(listOf(next).getLatest()!!)
     }
 
     @Test

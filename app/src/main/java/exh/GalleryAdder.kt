@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.online.all.EHentai
 import exh.log.ResettableLogger
 import exh.log.safeXLogStackTag
 import exh.source.getMainSource
+import kotlinx.coroutines.CancellationException
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.chapter.interactor.GetChapter
@@ -77,6 +78,8 @@ class GalleryAdder(
                     } else {
                         return GalleryAddEvent.Fail.UnknownSource(url, context)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logger()?.e(context.stringResource(SYMR.strings.gallery_adder_source_uri_must_match), e)
                     return GalleryAddEvent.Fail.UnknownType(url, context)
@@ -89,7 +92,9 @@ class GalleryAdder(
                             it.id !in filters.disabledSources &&
                             try {
                                 it.matchesUri(uri)
-                            } catch (_: Exception) {
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
                                 false
                             }
                     } ?: return GalleryAddEvent.Fail.UnknownSource(url, context)
@@ -97,6 +102,8 @@ class GalleryAdder(
 
             val realChapterUrl = try {
                 source.mapUrlToChapterUrl(uri)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger()?.e(context.stringResource(SYMR.strings.gallery_adder_uri_map_to_chapter_error), e)
                 null
@@ -105,6 +112,8 @@ class GalleryAdder(
             val cleanedChapterUrl = if (realChapterUrl != null) {
                 try {
                     source.cleanChapterUrl(realChapterUrl)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logger()?.e(context.stringResource(SYMR.strings.gallery_adder_uri_clean_error), e)
                     null
@@ -122,6 +131,8 @@ class GalleryAdder(
             // Map URL to manga URL
             val realMangaUrl = try {
                 chapterMangaUrl ?: source.mapUrlToMangaUrl(uri)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger()?.e(context.stringResource(SYMR.strings.gallery_adder_uri_map_to_gallery_error), e)
                 null
@@ -130,6 +141,8 @@ class GalleryAdder(
             // Clean URL
             val cleanedMangaUrl = try {
                 source.cleanMangaUrl(realMangaUrl)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger()?.e(context.stringResource(SYMR.strings.gallery_adder_uri_clean_error), e)
                 null
@@ -147,8 +160,10 @@ class GalleryAdder(
             manga = retry(retry) {
                 updateMangaFromRemote(
                     manga = manga,
-                    fetchDetails = true,
-                    fetchChapters = true,
+                    // KUN --> upstream 27cee4dfc3 renamed the flags
+                    updateDetails = true,
+                    updateChapters = true,
+                    // KUN <--
                     throttleFunc = throttleFunc,
                 ).getOrThrow().manga
             }
@@ -168,6 +183,8 @@ class GalleryAdder(
             } else {
                 GalleryAddEvent.Success(url, manga, context)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger()?.w(context.stringResource(SYMR.strings.gallery_adder_could_not_add_gallery, url), e)
 

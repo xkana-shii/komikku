@@ -16,6 +16,10 @@ class DeleteMangaById(
         // A row that is already gone has no key left to record, so there is nothing to tombstone.
         val manga = mangaRepository.getMangaByIdOrNull(id) ?: return
         mangaRepository.deleteManga(id)
-        tombstones.rememberDeletedManga(manga.source, manga.url)
+        // KUN -->
+        // The tombstone carries the deleted row's own modification time, so a peer whose copy was
+        // modified afterwards keeps it (see the sync's manga tombstone guard).
+        tombstones.rememberDeletedManga(manga.source, manga.url, manga.lastModifiedAt)
+        // KUN <--
     }
 }

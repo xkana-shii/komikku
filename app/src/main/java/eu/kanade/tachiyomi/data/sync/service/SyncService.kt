@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
+import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.sync.siblingNameKey
 import kotlinx.serialization.Serializable
@@ -40,11 +41,19 @@ data class SyncResult(
     // KUN -->
     val cursor: Long? = null,
     val pendingDeletedCategories: Set<String> = emptySet(),
+    // KUN -->
+    val pendingDeletedSourceCategories: Set<String> = emptySet(),
+    // KUN <--
     val fullSyncRequested: Boolean = false,
     /** HTTP status of a failed request, when the service reported one. */
     val failureStatus: Int? = null,
     /** True when retrying the same request cannot succeed (e.g. the forced payload exceeds a body limit). */
     val permanentFailure: Boolean = false,
+    /**
+     * The failure behind a null [backup], so the caller can tell a connectivity failure the next run
+     * may get past from one that will not (see [eu.kanade.tachiyomi.data.sync.SyncOutcome]).
+     */
+    val failure: Throwable? = null,
     // KUN <--
 )
 
@@ -55,8 +64,10 @@ abstract class SyncService(
 ) {
     /**
      * @param full true when [syncData] carries the complete library rather than a delta.
+     * @param itemsMode true when the server lists the client-defined items capability, so a source
+     * category rides the item store instead of the legacy field. Ignored by services without items.
      */
-    abstract suspend fun doSync(syncData: SyncData, full: Boolean): SyncResult
+    abstract suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult
 
     /**
      * Whether the next upload has to carry the complete library. Services without delta support always do.
@@ -119,6 +130,16 @@ abstract class SyncService(
                 remoteSyncData.backup?.backupSavedSearches,
             )
         }
+        // KUN -->
+        val mergedSourceCategoriesList = if (!syncSettings.sourceCategories) {
+            remoteSyncData.backup?.backupSourceCategories.orEmpty()
+        } else {
+            mergeSourceCategoriesLists(
+                localSyncData.backup?.backupSourceCategories,
+                remoteSyncData.backup?.backupSourceCategories,
+            )
+        }
+        // KUN <--
         // SY <--
 
         val mergedExtensionStoresList = if (!syncSettings.extensionStores) {
@@ -150,6 +171,9 @@ abstract class SyncService(
 
             // SY -->
             backupSavedSearches = mergedSavedSearchesList,
+            // KUN -->
+            backupSourceCategories = mergedSourceCategoriesList,
+            // KUN <--
             // SY <--
             // KMK -->
             backupFeeds = mergedFeedsList,
@@ -506,6 +530,95 @@ abstract class SyncService(
 
         return result.sortedBy { it.order }
     }
+
+    // KUN -->
+    /**
+     * Merges two lists of [BackupSourceCategory] objects, matching by uid (name fallback) and
+     * resolving conflicts by version (local wins on a tie). New and remote-deleted entries are gated
+     * on [SyncPreferences.lastSyncTimestamp], mirroring [mergeCategoriesLists].
+     */
+    private fun mergeSourceCategoriesLists(
+        localCategoriesList: List<BackupSourceCategory>?,
+        remoteCategoriesList: List<BackupSourceCategory>?,
+    ): List<BackupSourceCategory> {
+        val logTag = "MergeSourceCategories"
+        if (localCategoriesList == null) return remoteCategoriesList ?: emptyList()
+        if (remoteCategoriesList == null) return localCategoriesList
+
+        val result = mutableListOf<BackupSourceCategory>()
+        val processedLocals = mutableSetOf<BackupSourceCategory>()
+
+        val localMapByUid = localCategoriesList.filter { it.uid != 0L }.associateBy { it.uid }
+        val localMapByName = localCategoriesList.associateBy { it.name }
+
+        val lastSyncTime = syncPreferences.lastSyncTimestamp.get()
+
+        remoteCategoriesList.forEach { remote ->
+            var localMatch: BackupSourceCategory? = null
+
+            // 1. Try match by UID
+            if (remote.uid != 0L) {
+                localMatch = localMapByUid[remote.uid]
+            }
+
+            // 2. Try match by Name (fallback)
+            if (localMatch == null) {
+                localMatch = localMapByName[remote.name]
+            }
+
+            if (localMatch != null) {
+                processedLocals.add(localMatch)
+                // Conflict resolution
+                if (localMatch.version >= remote.version) {
+                    logcat(LogPriority.DEBUG, logTag) {
+                        "Keeping local source category: ${localMatch.name} (UID: ${localMatch.uid})"
+                    }
+                    result.add(localMatch)
+                } else {
+                    logcat(LogPriority.DEBUG, logTag) {
+                        "Keeping remote source category: ${remote.name} (UID: ${remote.uid})"
+                    }
+                    // Preserve Local UID if Remote was 0
+                    if (remote.uid == 0L) {
+                        remote.uid = localMatch.uid
+                    }
+                    result.add(remote)
+                }
+            } else {
+                val remoteModifiedTimeMillis = remote.lastModifiedAt.seconds.inWholeMilliseconds
+                if (lastSyncTime == 0L || remoteModifiedTimeMillis > lastSyncTime) {
+                    logcat(LogPriority.DEBUG, logTag) {
+                        "Adding new remote source category: ${remote.name} (UID: ${remote.uid})"
+                    }
+                    result.add(remote)
+                } else {
+                    logcat(LogPriority.DEBUG, logTag) {
+                        "Dropping deleted remote source category: ${remote.name} (UID: ${remote.uid})"
+                    }
+                }
+            }
+        }
+
+        // Add remaining Local Categories
+        localCategoriesList.forEach { local ->
+            if (local !in processedLocals) {
+                val localModifiedTimeMillis = local.lastModifiedAt.seconds.inWholeMilliseconds
+                if (lastSyncTime == 0L || localModifiedTimeMillis > lastSyncTime) {
+                    logcat(LogPriority.DEBUG, logTag) {
+                        "Keeping local only source category: ${local.name} (UID: ${local.uid})"
+                    }
+                    result.add(local)
+                } else {
+                    logcat(LogPriority.DEBUG, logTag) {
+                        "Dropping local source category deleted on remote: ${local.name} (UID: ${local.uid})"
+                    }
+                }
+            }
+        }
+
+        return result.sortedBy { it.order }
+    }
+    // KUN <--
 
     private fun mergeSourcesLists(
         localSources: List<BackupSource>?,

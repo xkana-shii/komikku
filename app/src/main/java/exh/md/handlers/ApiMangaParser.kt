@@ -9,6 +9,8 @@ import exh.md.dto.ChapterDto
 import exh.md.dto.MangaDto
 import exh.md.dto.StatisticsMangaDto
 import exh.md.utils.MdConstants
+import exh.md.utils.MdLang
+import exh.md.utils.MdPreferredTitle
 import exh.md.utils.MdUtil
 import exh.md.utils.asMdMap
 import exh.metadata.metadata.MangaDexSearchMetadata
@@ -16,9 +18,11 @@ import exh.metadata.metadata.base.RaisedTag
 import exh.util.capitalize
 import exh.util.floor
 import exh.util.nullIfEmpty
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.InsertFlatMetadata
+import tachiyomi.i18n.kmk.KMR
 import java.util.Locale
 
 class ApiMangaParser(
@@ -45,7 +49,8 @@ class ApiMangaParser(
         coverQuality: String,
         altTitlesInDesc: Boolean,
         finalChapterInDesc: Boolean,
-        preferExtensionLangTitle: Boolean,
+        /* KMK --> */
+        preferredTitle: MdPreferredTitle, // KMK <--
     ): SManga {
         val mangaId = getManga.await(manga.url, sourceId)?.id
         val metadata = if (mangaId != null) {
@@ -64,7 +69,7 @@ class ApiMangaParser(
             coverQuality,
             altTitlesInDesc,
             finalChapterInDesc,
-            preferExtensionLangTitle,
+            preferredTitle,
         )
         if (mangaId != null) {
             metadata.mangaId = mangaId
@@ -83,18 +88,24 @@ class ApiMangaParser(
         coverQuality: String,
         altTitlesInDesc: Boolean,
         finalChapterInDesc: Boolean,
-        preferExtensionLangTitle: Boolean,
+        /* KMK --> */
+        preferredTitle: MdPreferredTitle, // KMK <--
     ) {
         with(metadata) {
             try {
                 val mangaAttributesDto = mangaDto.data.attributes
                 mdUuid = mangaDto.data.id
-                title = MdUtil.getTitleFromManga(mangaAttributesDto, lang, preferExtensionLangTitle)
+                title = MdUtil.getTitleFromManga(mangaAttributesDto, lang, preferredTitle)
                 altTitles = mangaAttributesDto.altTitles
                     // KMK -->
                     .mapNotNull { langMap ->
                         langMap
-                            .filter { it.key == lang || it.key == "${mangaAttributesDto.originalLanguage}-ro" }
+                            .filter {
+                                // The source of every language has no language of its own to keep
+                                lang == MdLang.ALL ||
+                                    it.key == lang ||
+                                    it.key == "${mangaAttributesDto.originalLanguage}-ro"
+                            }
                             .takeIf { it.isNotEmpty() }
                     }
                     .flatMap { it.values }
@@ -313,6 +324,18 @@ class ApiMangaParser(
             .ifEmpty { setOf("No Group") }
 
         val scanlator = MdUtil.getScanlatorString(scanlatorName)
+            // KMK -->
+            // Like the extension does: these chapters are listed but have no pages, and the source of every language
+            // lists chapters of any language
+            .let {
+                if (attributes.isUnavailable) {
+                    "${context.stringResource(KMR.strings.mangadex_chapter_unavailable)} - $it"
+                } else {
+                    it
+                }
+            }
+            .let { if (lang == MdLang.ALL) "[${attributes.translatedLanguage}] $it" else it }
+        // KMK <--
 
         // chapter.mangadex_chapter_id = MdUtil.getChapterId(chapter.url)
 

@@ -7,9 +7,13 @@ import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.source.Source
-import okhttp3.Dns
-import okhttp3.OkHttpClient
+import eu.kanade.tachiyomi.source.online.HttpSource
+import exh.source.KOMGA_IDS
+import exh.source.MERGED_SOURCE_ID
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.interactor.GetMergedMangaById
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
@@ -21,13 +25,15 @@ class Komga(id: Long) : BaseTracker(id, "Komga"), EnhancedTracker {
         const val COMPLETED = 3L
     }
 
-    override val client: OkHttpClient by lazy {
-        networkService.client.newBuilder()
-            .dns(Dns.SYSTEM) // don't use DNS over HTTPS as it breaks IP addressing
-            .build()
-    }
+    // KUN -->
+    private val getManga: Lazy<GetManga> = lazy { appGraph.getManga }
+    private val getMergedMangaById: Lazy<GetMergedMangaById> = lazy { appGraph.getMergedMangaById }
+    private val sourceManager: Lazy<SourceManager> = lazy { appGraph.sourceManager }
+    // KUN <--
 
-    val api by lazy { KomgaApi(id, client) }
+    // KUN -->
+    val api by lazy { KomgaApi(id) }
+    // KUN <--
 
     override fun getLogo() = R.drawable.brand_komga
 
@@ -61,7 +67,7 @@ class Komga(id: Long) : BaseTracker(id, "Komga"), EnhancedTracker {
             }
         }
 
-        return api.updateProgress(track)
+        return api.updateProgress(getSource(track), track)
     }
 
     override suspend fun bind(track: Track, hasReadChapters: Boolean): Track {
@@ -73,7 +79,7 @@ class Komga(id: Long) : BaseTracker(id, "Komga"), EnhancedTracker {
     }
 
     override suspend fun refresh(track: Track): Track {
-        val remoteTrack = api.getTrackSearch(track.tracking_url)
+        val remoteTrack = api.getTrackSearch(getSource(track), track.tracking_url)
         track.copyPersonalFrom(remoteTrack)
         track.total_chapters = remoteTrack.total_chapters
         return track
@@ -89,20 +95,24 @@ class Komga(id: Long) : BaseTracker(id, "Komga"), EnhancedTracker {
         saveCredentials("user", "pass")
     }
 
-    override fun getAcceptedSources() = listOf("eu.kanade.tachiyomi.extension.all.komga.Komga")
+    // KMK -->
+    override fun getAcceptedSources() = KOMGA_IDS
+    // KMK <--
 
     override suspend fun match(manga: Manga): TrackSearch? =
         try {
-            api.getTrackSearch(manga.url)
+            api.getTrackSearch(getSource(manga.source), manga.url)
         } catch (_: Exception) {
             null
         }
 
     override fun isTrackFrom(track: DomainTrack, manga: Manga, source: Source?): Boolean =
-        track.remoteUrl == manga.url && source?.let { accept(it) } == true
+        track.trackerId == id &&
+            track.remoteUrl.komgaPath()?.let { it == manga.url.komgaPath() } == true &&
+            source?.let { accept(it) } == true
 
     override fun migrateTrack(track: DomainTrack, manga: Manga, newSource: Source): DomainTrack? =
-        if (accept(newSource)) {
+        if (accept(newSource) && manga.url.komgaPath() != null) {
             track.copy(remoteUrl = manga.url)
         } else {
             null
@@ -113,4 +123,39 @@ class Komga(id: Long) : BaseTracker(id, "Komga"), EnhancedTracker {
     // KMK <--
 
     override suspend fun updateUserConfig() = Unit
+
+    private suspend fun getSource(track: Track): HttpSource {
+        // KUN -->
+        // A track can outlive its manga row (the entry was deleted while the track remained). Fail in
+        // the helper's own style instead of throwing a NullPointerException out of refresh()/update().
+        val manga = getManga.value.await(track.manga_id) ?: throw Exception("Komga: entry not found")
+        val sourceId = manga.source
+        // KUN <--
+        if (sourceId == MERGED_SOURCE_ID) {
+            // A merged entry's track belongs to one of its Komga entries: use the source of the entry the track
+            // points at, found by its API path, which stays the same when the server's address changes
+            val trackPath = track.tracking_url.komgaPath()
+            // KUN -->
+            // The fork exposes the merge's member mangas rather than Komikku's merged references.
+            val trackSource = getMergedMangaById.value.await(track.manga_id)
+                .firstOrNull { trackPath != null && it.url.komgaPath() == trackPath }
+                ?.let { mergedManga -> sourceManager.value.get(mergedManga.source) as? HttpSource }
+            // KUN <--
+            trackSource
+                ?.takeIf { accept(it) }
+                ?.let { return it }
+            // Otherwise the Komga source the track's address points at
+            val komgaSources = sourceManager.value.getOnlineSources().filter { accept(it) }
+            return komgaSources
+                .firstOrNull { it.baseUrl.isNotBlank() && track.tracking_url.startsWith(it.baseUrl.trimEnd('/') + "/") }
+                // The server's address changed: the track can only belong to the one Komga source in use
+                ?: komgaSources.singleOrNull { it.baseUrl.isNotBlank() }
+                ?: throw Exception("Komga extension not installed")
+        }
+        return getSource(sourceId)
+    }
+
+    // Requests go through the source so they carry the extension's authentication
+    private suspend fun getSource(sourceId: Long): HttpSource =
+        sourceManager.value.get(sourceId) as? HttpSource ?: throw Exception("Komga extension not installed")
 }

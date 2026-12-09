@@ -37,8 +37,8 @@ class CheckDuplicateLibraryMangaTest {
 
     private suspend fun MockKMatcherScope.loadFrom(manga: Manga, details: Boolean = true) = updateFromRemote(
         manga = manga,
-        fetchDetails = details,
-        fetchChapters = true,
+        updateDetails = details,
+        updateChapters = true,
         manualFetch = false,
         fetchWindow = null,
         throttleFunc = any<suspend () -> Unit>(),

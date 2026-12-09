@@ -39,6 +39,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.presentation.browse.components.SourceIcon
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
+import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
 import eu.kanade.tachiyomi.data.sync.mangaTombstoneKey
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
@@ -263,8 +264,12 @@ class ClearDatabaseViewModel(
             // no row can slip in or out between the read and the write. Recording is inside
             // rememberDeletedManga's own v2/library gate, so this is always safe.
             val deleted = mangaRepository.deleteNonLibraryMangaReturningKeys(state.selection, keepReadManga)
+            // Each tombstone carries the removed row's own modification time, so a peer whose copy
+            // was modified afterwards keeps it.
             syncPreferences.rememberDeletedManga(
-                deleted.map { (sourceId, url) -> mangaTombstoneKey(sourceId, url) },
+                deleted.map {
+                    PendingMangaDeletion(mangaTombstoneKey(it.sourceId, it.url), it.lastModifiedAt)
+                },
             )
             // KUN <--
             historyRepository.deleteResetHistory()

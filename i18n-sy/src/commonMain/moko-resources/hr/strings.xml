@@ -299,9 +299,6 @@
     <string name="pref_smooth_scroll">Glatko automatsko listanje</string>
     <string name="eh_autoscroll">Automatsko listanje</string>
     <string name="eh_retry_all">Pokušaj sve ponovo</string>
-    <string name="eh_autoscroll_help">Pomoć za automatsko listanje</string>
-    <string name="eh_autoscroll_help_message">Automatski listaj na sljedeću stranicu u navedenom intervalu. Interval se određuje u sekundama.</string>
-    <string name="eh_autoscroll_freq_invalid">Nevaljana učestalost</string>
     <string name="eh_retry_all_help">Pomoć za pokušaj sve ponovo</string>
     <string name="eh_boost_page_errored">Stranica se nije uspjela učitati, umjesto toga pritisni gumb za ponovni pokušaj!</string>
     <string name="eh_boost_page_downloading">Ova se stranica već preuzima!</string>
@@ -604,4 +601,7 @@
     <string name="final_chapter">Završno poglavlje</string>
     <string name="pref_include_chapter_url_hash">Uključi hash URL-a poglavlja</string>
     <string name="pref_include_chapter_url_hash_desc">Dodaj prvih šest znakova MD5 hash-a URL-a poglavlja imenu datoteke ili mapi poglavlja.</string>
+    <string name="eh_autoscroll_help">Pomoć za automatsko listanje</string>
+    <string name="eh_autoscroll_help_message">Automatski listaj na sljedeću stranicu u navedenom intervalu. Interval se određuje u sekundama.</string>
+    <string name="eh_autoscroll_freq_invalid">Nevaljana učestalost</string>
 </resources>

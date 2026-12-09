@@ -1,7 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import android.webkit.WebStorage
@@ -36,7 +35,7 @@ import eu.kanade.domain.source.service.SourcePreferences.DataSaver
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadCache
-import eu.kanade.tachiyomi.data.library.MetadataUpdateWorker
+import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
@@ -60,8 +59,8 @@ import eu.kanade.tachiyomi.util.system.isReleaseBuildType
 import eu.kanade.tachiyomi.util.system.isShizukuInstalled
 import eu.kanade.tachiyomi.util.system.powerManager
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.system.workManager
 import exh.debug.SettingsDebugScreen
 import exh.log.EHLogLevel
 import exh.util.toAnnotatedString
@@ -152,7 +151,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                     }
-                    context.startActivity(intent)
+                    context.startActivityOrToast(intent)
                 },
             ),
             // KMK -->
@@ -169,6 +168,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 onValueChanged = {
                     // Post to event looper to allow the preference to be updated.
                     ContextCompat.getMainExecutor(context).execute { AppUpdateJob.setupTask(context) }
+                    AppUpdateDownloadJob.cancelScheduled(context)
                     true
                 },
             ),
@@ -204,17 +204,16 @@ data object SettingsAdvancedScreen : SearchableSettings {
                     onClick = {
                         val packageName: String = context.packageName
                         if (!context.powerManager.isIgnoringBatteryOptimizations(packageName)) {
-                            try {
-                                @SuppressLint("BatteryLife")
-                                val intent = Intent().apply {
-                                    action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                                    data = "package:$packageName".toUri()
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                context.toast(MR.strings.battery_optimization_setting_activity_not_found)
+                            @SuppressLint("BatteryLife")
+                            val intent = Intent().apply {
+                                action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                                data = "package:$packageName".toUri()
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
+                            context.startActivityOrToast(
+                                intent,
+                                MR.strings.battery_optimization_setting_activity_not_found,
+                            )
                         } else {
                             context.toast(MR.strings.battery_optimization_disabled)
                         }
@@ -369,10 +368,6 @@ data object SettingsAdvancedScreen : SearchableSettings {
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_library),
             preferenceItems = listOf(
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(MR.strings.pref_refresh_library_covers),
-                    onClick = { scope.launch { MetadataUpdateWorker.startNow(context.workManager) } },
-                ),
                 // KMK -->
                 Preference.PreferenceItem.SwitchPreference(
                     preference = uiPreferences.preloadLibraryColor,

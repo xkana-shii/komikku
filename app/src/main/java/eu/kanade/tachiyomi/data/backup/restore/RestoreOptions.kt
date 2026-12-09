@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup.restore
 import dev.icerock.moko.resources.StringResource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.i18n.sy.SYMR
 
 data class RestoreOptions(
     val libraryEntries: Boolean = true,
@@ -12,6 +13,7 @@ data class RestoreOptions(
     val sourceSettings: Boolean = true,
     // SY -->
     val savedSearchesFeeds: Boolean = true,
+    val sourceCategories: Boolean = true,
     // SY <--
     // KUN -->
     // Sections inside the manga payload. Manual restore has no UI for them yet, so they default to
@@ -51,6 +53,9 @@ data class RestoreOptions(
         // Index 9 is replace (kept stable for queued work from the earlier revision); skip is 10.
         replacePinnedSources,
         skipPinnedSources,
+        // SY's source-category toggle is appended after the fork fields, not next to its sibling
+        // above, so every index a queued restore job already carries keeps its meaning.
+        sourceCategories,
         // KUN <--
     )
 
@@ -59,8 +64,11 @@ data class RestoreOptions(
             categories ||
             appSettings ||
             extensionStores ||
-            sourceSettings /* SY --> */ ||
-            savedSearchesFeeds /* SY <-- */
+            sourceSettings ||
+            // SY -->
+            savedSearchesFeeds ||
+            sourceCategories
+    // SY <--
 
     companion object {
         val options = listOf(
@@ -97,6 +105,11 @@ data class RestoreOptions(
                 getter = RestoreOptions::savedSearchesFeeds,
                 setter = { options, enabled -> options.copy(savedSearchesFeeds = enabled) },
             ),
+            Entry(
+                label = SYMR.strings.source_categories,
+                getter = RestoreOptions::sourceCategories,
+                setter = { options, enabled -> options.copy(sourceCategories = enabled) },
+            ),
             // SY <--
         )
 
@@ -108,6 +121,7 @@ data class RestoreOptions(
             sourceSettings = array[4],
             // SY -->
             savedSearchesFeeds = array[5],
+            sourceCategories = array.getOrElse(11) { true },
             // SY <--
             // KUN -->
             // Old WorkManager input arrays predate these flags; treat a missing entry as enabled so

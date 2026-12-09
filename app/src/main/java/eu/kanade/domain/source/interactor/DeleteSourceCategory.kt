@@ -1,17 +1,34 @@
 package eu.kanade.domain.source.interactor
 
 import dev.zacsweers.metro.Inject
-import eu.kanade.domain.source.service.SourcePreferences
-import tachiyomi.core.common.preference.getAndSet
-import tachiyomi.core.common.preference.minusAssign
+import eu.kanade.domain.sync.SyncPreferences
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import tachiyomi.domain.source.repository.SourceCategoryRepository
 
+/**
+ * SY-specific file
+ */
 @Inject
-class DeleteSourceCategory(private val preferences: SourcePreferences) {
+class DeleteSourceCategory(
+    private val repository: SourceCategoryRepository,
+    // KUN -->
+    private val syncPreferences: SyncPreferences,
+    // KUN <--
+) {
 
-    fun await(category: String) {
-        preferences.sourcesTabSourcesInCategories.getAndSet { sourcesInCategories ->
-            sourcesInCategories.filterNot { it.substringAfter("|") == category }.toSet()
+    suspend fun await(category: String) {
+        // KUN -->
+        val deleted = repository.getCategoriesAsFlow().first()
+            .firstOrNull { it.name.equals(category, ignoreCase = true) }
+            ?: return
+        // Queue the tombstone in the same non-cancellable step as the delete: a cancelled screen must
+        // not leave the row gone on this device while a peer keeps it.
+        withContext(NonCancellable) {
+            repository.delete(deleted.id)
+            if (syncPreferences.syncsItems()) syncPreferences.rememberDeletedSourceCategory(deleted.uid)
         }
-        preferences.sourcesTabCategories -= category
+        // KUN <--
     }
 }

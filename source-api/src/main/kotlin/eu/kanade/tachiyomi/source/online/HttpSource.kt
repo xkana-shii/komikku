@@ -18,6 +18,9 @@ import exh.pref.DelegateSourcePreferences
 import exh.source.DelegatedHttpSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -255,7 +258,7 @@ abstract class HttpSource : CatalogueSource {
         message = "The helper functions are inherently limiting and hides the underlying implementation. " +
             "Source developers should make their own implementation according to their needs.",
     )
-    open fun latestUpdatesRequest(page: Int): Request = throw UnsupportedOperationException()
+    protected open fun latestUpdatesRequest(page: Int): Request = throw UnsupportedOperationException()
 
     /**
      * Parses the response from the site and returns a [MangasPage] object.
@@ -266,7 +269,7 @@ abstract class HttpSource : CatalogueSource {
         message = "The helper functions are inherently limiting and hides the underlying implementation. " +
             "Source developers should make their own implementation according to their needs.",
     )
-    open fun latestUpdatesParse(response: Response): MangasPage = throw UnsupportedOperationException()
+    protected open fun latestUpdatesParse(response: Response): MangasPage = throw UnsupportedOperationException()
 
     /**
      * Returns an observable with the updated details for a manga. Normally it's not needed to
@@ -327,29 +330,28 @@ abstract class HttpSource : CatalogueSource {
      * @return the related mangas for the current manga, or empty if a source doesn't support related mangas.
      */
     override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
-        if (!isRelatedMangaListParseAvailable) return emptyList()
+        if (relatedMangaListUnsupported) return emptyList()
 
-        return client.newCall(relatedMangaListRequest(manga))
-            .awaitSuccess()
-            .use { response ->
-                relatedMangaListParse(response)
-            }
-    }
-
-    private val isRelatedMangaListParseAvailable by lazy(LazyThreadSafetyMode.NONE) {
-        try {
-            var clazz: Class<*>? = javaClass
-            while (clazz != null && clazz != HttpSource::class.java) {
-                if (clazz.declaredMethods.any { it.name == "relatedMangaListParse" || it.name == "popularMangaParse" }) {
-                    return@lazy true
+        return try {
+            client.newCall(relatedMangaListRequest(manga))
+                .awaitSuccess()
+                .use { response ->
+                    relatedMangaListParse(response)
                 }
-                clazz = clazz.superclass
-            }
-            false
-        } catch (_: Exception) {
-            false
+        } catch (_: UnsupportedOperationException) {
+            relatedMangaListUnsupported = true
+            emptyList()
         }
     }
+
+    /**
+     * Set once the source turns out to have neither [relatedMangaListParse] nor [popularMangaParse]: the defaults of
+     * both end in the [UnsupportedOperationException] of [popularMangaParse]. This is the case for sources built on
+     * extensions-lib 1.6, which has neither, and for older ones that load their lists without them. Found out by
+     * asking once instead of by looking the methods up by name, which R8 may have changed.
+     */
+    @Volatile
+    private var relatedMangaListUnsupported = false
 
     /**
      * Returns the request for get related manga list. Override only if it's needed to override
@@ -501,10 +503,14 @@ abstract class HttpSource : CatalogueSource {
     )
     protected open fun imageUrlParse(response: Response): String = throw UnsupportedOperationException()
 
+    @OptIn(InternalCoroutinesApi::class)
     /* SY --> protected <-- SY */
     open suspend fun getImage(page: Page, existingSize: Long = 0L): Response {
-        return client.newCachelessCallWithProgress(imageRequest(page), page, existingSize)
-            .awaitSuccess()
+        val call = client.newCachelessCallWithProgress(imageRequest(page), page, existingSize)
+        // The body is read after this returns, where cancelling the caller no longer reaches the call. Cancelling it
+        // fails a read stalled on the connection, which otherwise only ends at the read timeout.
+        currentCoroutineContext()[Job]?.invokeOnCompletion(onCancelling = true) { if (it != null) call.cancel() }
+        return call.awaitSuccess()
     }
 
     /**

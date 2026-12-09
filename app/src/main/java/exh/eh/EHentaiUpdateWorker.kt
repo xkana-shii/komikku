@@ -260,8 +260,10 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
             val result = updateMangaFromRemote(
                 source = source,
                 manga = manga,
-                fetchDetails = true,
-                fetchChapters = true,
+                // KUN --> upstream 27cee4dfc3 renamed the flags
+                updateDetails = true,
+                updateChapters = true,
+                // KUN <--
             ).getOrThrow()
             return result.newChapters to getChaptersByMangaId.await(manga.id)
         } catch (t: Throwable) {

@@ -124,7 +124,7 @@ fun MigrateMangaScreen(sourceId: Long) {
             MigrateMangaBottomBar(
                 selectionMode = state.selectionMode,
                 onMultiMigrateClicked = {
-                    navigator.push(MigrationConfigRoute(state.selection))
+                    navigator.push(MigrationConfigRoute(state.selection.toList()))
                 },
                 enableScrollToTop = enableScrollToTop,
                 enableScrollToBottom = enableScrollToBottom,

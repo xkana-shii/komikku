@@ -1,5 +1,9 @@
 package eu.kanade.domain.sync
 
+import eu.kanade.tachiyomi.data.sync.ItemId
+import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
+import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
+import eu.kanade.tachiyomi.data.sync.SyncedItem
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -55,6 +59,48 @@ class SyncPreferencesTest {
 
     // KUN -->
     @Test
+    fun `a deleted source category is remembered with the time it was deleted`() {
+        val prefs = syncPreferences(syncService = 1)
+
+        prefs.rememberDeletedSourceCategory(7, atSeconds = 1_700_000_000)
+
+        assertEquals(
+            listOf(PendingSourceCategoryDeletion(7, 1_700_000_000)),
+            prefs.pendingSourceCategoryDeletions(),
+        )
+    }
+
+    @Test
+    fun `deleting a source category again replaces its earlier time`() {
+        val prefs = syncPreferences(syncService = 1)
+
+        prefs.rememberDeletedSourceCategory(7, atSeconds = 1_700_000_000)
+        prefs.rememberDeletedSourceCategory(7, atSeconds = 1_700_000_900)
+
+        assertEquals(listOf(1_700_000_900L), prefs.pendingSourceCategoryDeletions().map { it.atSeconds })
+    }
+
+    @Test
+    fun `a source category deletion without a usable time is stamped with the current time`() {
+        val prefs = syncPreferences(syncService = 1)
+
+        prefs.rememberDeletedSourceCategory(7, atSeconds = 0)
+        prefs.rememberDeletedSourceCategory(8)
+
+        assertEquals(true, prefs.pendingSourceCategoryDeletions().all { (it.atSeconds ?: 0) > 1_700_000_000 })
+    }
+
+    @Test
+    fun `forgetting source categories works by uid whatever the time stored`() {
+        val prefs = syncPreferences(syncService = 1)
+        prefs.pendingDeletedSourceCategoryUids.set(setOf("7", "8|1700000000", "9|1700000001"))
+
+        prefs.forgetDeletedSourceCategories(listOf("7", "8"))
+
+        assertEquals(setOf("9"), prefs.pendingSourceCategoryUids())
+    }
+
+    @Test
     fun `pinned source sync is off by default`() {
         val prefs = SyncPreferences(InMemoryPreferenceStore())
 
@@ -97,29 +143,72 @@ class SyncPreferencesTest {
     fun `deleted manga stay pending until the server acknowledges them`() {
         val prefs = syncPreferences(syncService = 1)
 
-        prefs.rememberDeletedManga(listOf("1|/a", "2|/b"))
+        prefs.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500), PendingMangaDeletion("2|/b", 600)))
         prefs.forgetDeletedManga(listOf("1|/a", "3|/c"))
 
-        assertEquals(setOf("2|/b"), prefs.pendingDeletedMangaKeys.get())
+        assertEquals(listOf(PendingMangaDeletion("2|/b", 600)), prefs.pendingMangaDeletions())
+    }
+
+    @Test
+    fun `a manga deletion keeps the row time it is as new as`() {
+        val prefs = syncPreferences(syncService = 1)
+
+        prefs.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 1_700_000_000)))
+
+        assertEquals(listOf(PendingMangaDeletion("1|/a", 1_700_000_000)), prefs.pendingMangaDeletions())
+    }
+
+    @Test
+    fun `a manga deletion queued by an older build is still read`() {
+        // The bare key is what every build before the timestamp wrote; losing it would make a peer
+        // keep a manga this device deleted.
+        val prefs = SyncPreferences(
+            InMemoryPreferenceStore(
+                sequenceOf(
+                    InMemoryPreference("sync_service", 1, 0),
+                    InMemoryPreference("__APP_STATE_sync_server_supports_v2", true, false),
+                    InMemoryPreference("__APP_STATE_sync_v2_probed_host", "https://sync.tachiyomi.org", ""),
+                    InMemoryPreference(
+                        "__APP_STATE_sync_pending_deleted_manga_keys",
+                        setOf("1|/a", "2|/b"),
+                        emptySet<String>(),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(
+            listOf(PendingMangaDeletion("1|/a", null), PendingMangaDeletion("2|/b", null)),
+            prefs.pendingMangaDeletions().sortedBy { it.key },
+        )
+    }
+
+    @Test
+    fun `a deletion without a time is still queued, not dropped`() {
+        val prefs = syncPreferences(syncService = 1)
+
+        prefs.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", null)))
+
+        assertEquals(listOf(PendingMangaDeletion("1|/a", null)), prefs.pendingMangaDeletions())
     }
 
     @Test
     fun `deleted manga are not tracked while sync is off`() {
         assertEquals(
-            emptySet<String>(),
-            syncPreferences(syncService = 0).also { it.rememberDeletedManga(listOf("1|/a")) }
-                .pendingDeletedMangaKeys.get(),
+            emptyList<PendingMangaDeletion>(),
+            syncPreferences(syncService = 0).also { it.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500))) }
+                .pendingMangaDeletions(),
         )
         assertEquals(
-            emptySet<String>(),
-            syncPreferences(syncService = 2).also { it.rememberDeletedManga(listOf("1|/a")) }
-                .pendingDeletedMangaKeys.get(),
+            emptyList<PendingMangaDeletion>(),
+            syncPreferences(syncService = 2).also { it.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500))) }
+                .pendingMangaDeletions(),
         )
         assertEquals(
-            emptySet<String>(),
+            emptyList<PendingMangaDeletion>(),
             syncPreferences(syncService = 1, serverSupportsV2 = false)
-                .also { it.rememberDeletedManga(listOf("1|/a")) }
-                .pendingDeletedMangaKeys.get(),
+                .also { it.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500))) }
+                .pendingMangaDeletions(),
         )
     }
 
@@ -127,22 +216,40 @@ class SyncPreferencesTest {
     fun `deleted manga are not tracked while library sync is disabled`() {
         val prefs = syncPreferences(syncService = 1, libraryEntries = false)
 
-        prefs.rememberDeletedManga(listOf("1|/a"))
+        prefs.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500)))
 
-        assertEquals(emptySet<String>(), prefs.pendingDeletedMangaKeys.get())
+        assertEquals(emptyList<PendingMangaDeletion>(), prefs.pendingMangaDeletions())
     }
 
     @Test
     fun `forgetting the acknowledged manga keys keeps a key recorded meanwhile pending`() {
         val prefs = syncPreferences(syncService = 1)
-        prefs.rememberDeletedManga(listOf("1|/a", "2|/b"))
+        prefs.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500), PendingMangaDeletion("2|/b", 600)))
         val sent = setOf("1|/a", "2|/b")
 
         // A delete that happens while the deletions request is in flight must survive the clear.
-        prefs.rememberDeletedManga(listOf("3|/c"))
+        prefs.rememberDeletedManga(listOf(PendingMangaDeletion("3|/c", 700)))
         prefs.forgetDeletedManga(sent)
 
-        assertEquals(setOf("3|/c"), prefs.pendingDeletedMangaKeys.get())
+        assertEquals(listOf(PendingMangaDeletion("3|/c", 700)), prefs.pendingMangaDeletions())
+    }
+
+    @Test
+    fun `the synced items start empty and are stored and reset`() {
+        val prefs = syncPreferences(syncService = 1)
+        assertEquals(emptyMap<ItemId, SyncedItem>(), prefs.syncedItems())
+
+        val items = mapOf(
+            ItemId("sy.x", "uid:7") to SyncedItem(version = 3, modifiedAt = 1_700_000_000, content = byteArrayOf(9, 3, 5)),
+            ItemId("sy.x", "list") to SyncedItem(version = 2, modifiedAt = 10, content = byteArrayOf()),
+        )
+        prefs.setSyncedItems(items)
+        assertEquals(items, prefs.syncedItems())
+
+        prefs.resetSyncedItems()
+        assertEquals(emptyMap<ItemId, SyncedItem>(), prefs.syncedItems())
+        // the item store is no longer trusted, so only a full answer re-establishes it
+        assertEquals(true, prefs.fullSyncRequested.get())
     }
 
     @Test

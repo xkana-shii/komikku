@@ -47,6 +47,7 @@ import eu.kanade.tachiyomi.ui.browse.source.SourcesFilterScreen
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.feed.SourceFeedScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
+import eu.kanade.tachiyomi.ui.browse.source.savedsearches.SavedSearchesScreen
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.category.biometric.BiometricTimesScreen
 import eu.kanade.tachiyomi.ui.category.genre.SortTagScreen
@@ -125,7 +126,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
 
     entry<GlobalSearchRoute> { route ->
-        GlobalSearchScreen(route.searchQuery, route.extensionFilter)
+        GlobalSearchScreen(route.searchQuery, route.extensionFilter, /* SY --> */ route.categoryId /* SY <-- */)
     }
 
     entry<UpcomingRoute> {
@@ -300,6 +301,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<BatchAddRoute> {
         BatchAddScreen()
+    }
+    entry<SavedSearchesRoute> {
+        SavedSearchesScreen()
     }
     entry<SettingsDebugRoute> {
         SettingsDebugScreen()

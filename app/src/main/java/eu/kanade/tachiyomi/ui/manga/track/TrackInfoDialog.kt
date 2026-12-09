@@ -1114,7 +1114,9 @@ class TrackerSearchViewModel(
 
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val results = tracker.search(query.sanitize())
+                    // KUN -->
+                    val results = tracker.search(query.sanitize()).distinctBy { it.remote_id }
+                    // KUN <--
                     Result.success(results)
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e

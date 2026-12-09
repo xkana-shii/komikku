@@ -17,6 +17,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.core.preference.asState
+import eu.kanade.domain.source.SavedSearchFilters
 import eu.kanade.domain.source.interactor.GetExhSavedSearch
 import eu.kanade.domain.source.interactor.GetIncognitoState
 import eu.kanade.domain.source.interactor.ToggleIncognito
@@ -50,7 +51,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
+import mihon.core.metro.AppCoroutineScope
 import mihon.domain.manga.model.toDomainManga
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.core.common.util.lang.SubscriberGate
@@ -62,10 +63,16 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.source.interactor.CountFeedSavedSearchBySourceId
 import tachiyomi.domain.source.interactor.DeleteFeedSavedSearchById
+import tachiyomi.domain.source.interactor.DeleteSavedSearchById
 import tachiyomi.domain.source.interactor.GetFeedSavedSearchBySourceId
+import tachiyomi.domain.source.interactor.GetSavedSearchById
+import tachiyomi.domain.source.interactor.GetSavedSearchBySourceIdFeed
 import tachiyomi.domain.source.interactor.InsertFeedSavedSearch
 import tachiyomi.domain.source.interactor.ObserveSavedSearches
 import tachiyomi.domain.source.interactor.ReorderFeed
+import tachiyomi.domain.source.interactor.ReorderSavedSearch
+import tachiyomi.domain.source.interactor.UpdateSavedSearch
+import tachiyomi.domain.source.interactor.UpsertSavedSearch
 import tachiyomi.domain.source.model.EXHSavedSearch
 import tachiyomi.domain.source.model.FeedSavedSearch
 import tachiyomi.domain.source.model.SavedSearch
@@ -74,7 +81,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.isLocal
-import xyz.nulldev.ts.api.http.serializer.FilterSerializer
+import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 import tachiyomi.domain.manga.model.Manga as DomainManga
 
@@ -92,7 +99,12 @@ class SourceFeedViewModel(
     private val countFeedSavedSearchBySourceId: CountFeedSavedSearchBySourceId,
     private val insertFeedSavedSearch: InsertFeedSavedSearch,
     private val deleteFeedSavedSearchById: DeleteFeedSavedSearchById,
+    private val getSavedSearchById: GetSavedSearchById,
+    private val updateSavedSearch: UpdateSavedSearch,
+    private val upsertSavedSearch: UpsertSavedSearch,
+    private val deleteSavedSearchById: DeleteSavedSearchById,
     private val getExhSavedSearch: GetExhSavedSearch,
+    private val reorderSavedSearch: ReorderSavedSearch,
     // KMK -->
     private val reorderFeed: ReorderFeed,
     getIncognitoState: GetIncognitoState,
@@ -294,7 +306,8 @@ class SourceFeedViewModel(
                             is SourceFeedUI.SourceSavedSearch -> source.getSearchManga(
                                 page = 1,
                                 query = sourceFeed.savedSearch.query?.sanitize().orEmpty(),
-                                filters = getFilterList(sourceFeed.savedSearch, source),
+                                filters = SavedSearchFilters.deserialize(sourceFeed.savedSearch) { source.getFilterList() }
+                                    ?: FilterList(),
                             )
                         }
                     }.mangas
@@ -339,20 +352,6 @@ class SourceFeedViewModel(
         // KNS <--
     }
 
-    private val filterSerializer = FilterSerializer()
-
-    private fun getFilterList(savedSearch: SavedSearch, source: Source): FilterList {
-        val filters = savedSearch.filtersJson ?: return FilterList()
-        return runCatching {
-            val originalFilters = source.getFilterList()
-            filterSerializer.deserialize(
-                filters = originalFilters,
-                json = Json.decodeFromString(filters),
-            )
-            originalFilters
-        }.getOrElse { FilterList() }
-    }
-
     @Composable
     fun getManga(initialManga: DomainManga): State<DomainManga> {
         return produceState(initialValue = initialManga) {
@@ -363,7 +362,6 @@ class SourceFeedViewModel(
                 }
         }
     }
-
     // KMK -->
     private fun reloadSavedSearches() {
         viewModelScope.launchIO {
@@ -376,7 +374,6 @@ class SourceFeedViewModel(
     private suspend fun loadSearches(): List<EXHSavedSearch> {
         val source = source ?: return emptyList()
         return getExhSavedSearch.await(source.id, source::getFilterList)
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, EXHSavedSearch::name))
             .toList()
     }
 
@@ -393,7 +390,7 @@ class SourceFeedViewModel(
             } else {
                 onBrowseClick(
                     mutableState.value.searchQuery?.nullIfBlank(),
-                    Json.encodeToString(filterSerializer.serialize(mutableState.value.filters)),
+                    SavedSearchFilters.serialize(mutableState.value.filters),
                 )
             }
         }
@@ -446,6 +443,64 @@ class SourceFeedViewModel(
                 return@launchIO
             }
             openAddFeed(search.id, search.name)
+        }
+    }
+
+    fun onSavedSearchRename(search: EXHSavedSearch) {
+        mutableState.update { it.copy(dialog = Dialog.RenameSavedSearch(search.id, search.name)) }
+    }
+
+    fun onSavedSearchUpdate(search: EXHSavedSearch) {
+        mutableState.update { it.copy(dialog = Dialog.UpdateSavedSearch(search.name)) }
+    }
+
+    fun updateSearch(name: String, onToast: (StringResource) -> Unit) {
+        viewModelScope.launch {
+            val query = mutableState.value.searchQuery?.takeIf { it.isNotBlank() }?.trim()
+            val filterList = mutableState.value.filters
+            val filtersJson = try {
+                SavedSearchFilters.serialize(filterList)
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    onToast(SYMR.strings.save_search_invalid)
+                }
+                return@launch
+            }
+            upsertSavedSearch.await(
+                source = sourceId,
+                name = name,
+                query = query,
+                filtersJson = filtersJson,
+            )
+        }
+    }
+
+    fun onSavedSearchDelete(search: EXHSavedSearch) {
+        mutableState.update { it.copy(dialog = Dialog.DeleteSavedSearch(search.id, search.name)) }
+    }
+
+    fun renameSearch(id: Long, name: String, onToast: (StringResource) -> Unit) {
+        viewModelScope.launch {
+            val search = getSavedSearchById.awaitOrNull(id) ?: return@launch
+            try {
+                updateSavedSearch.await(id, name, search.query, search.filtersJson)
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    onToast(SYMR.strings.save_search_invalid_name)
+                }
+            }
+        }
+    }
+
+    fun deleteSearch(savedSearchId: Long) {
+        viewModelScope.launch {
+            deleteSavedSearchById.await(savedSearchId)
+        }
+    }
+
+    fun onSavedSearchReorder(orderedIds: List<Long>) {
+        viewModelScope.launch {
+            reorderSavedSearch.changeOrder(sourceId, orderedIds)
         }
     }
 
@@ -506,12 +561,14 @@ class SourceFeedViewModel(
         data object Filter : Dialog()
         data class DeleteFeed(val feed: FeedSavedSearch) : Dialog()
         data class AddFeed(val feedId: Long, val name: String) : Dialog()
-
         // KMK -->
         data class FeedActions(
             val feedItem: SourceFeedUI.SourceSavedSearch,
         ) : Dialog()
         // KMK <--
+        data class RenameSavedSearch(val id: Long, val name: String) : Dialog()
+        data class UpdateSavedSearch(val name: String) : Dialog()
+        data class DeleteSavedSearch(val id: Long, val name: String) : Dialog()
     }
 
     // KUN -->

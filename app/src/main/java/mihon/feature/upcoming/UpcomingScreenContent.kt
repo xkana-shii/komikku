@@ -248,7 +248,9 @@ private fun UpcomingScreenSmallImpl(
         }
         items(
             items = items,
-            key = { (if (isShowingUpdatingMangas) "updating" else "upcoming") + it.hashCode() },
+            // KUN -->
+            key = { if (isShowingUpdatingMangas) "updating-${it.key}" else it.key },
+            // KUN <--
             contentType = {
                 when (it) {
                     is UpcomingUIModel.Header -> "header"
@@ -303,7 +305,9 @@ private fun UpcomingScreenLargeImpl(
             FastScrollLazyColumn(state = listState) {
                 items(
                     items = items,
-                    key = { (if (isShowingUpdatingMangas) "updating" else "upcoming") + it.hashCode() },
+                    // KUN -->
+                    key = { if (isShowingUpdatingMangas) "updating-${it.key}" else it.key },
+                    // KUN <--
                     contentType = {
                         when (it) {
                             is UpcomingUIModel.Header -> "header"

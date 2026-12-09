@@ -22,17 +22,6 @@ class SavedSearchRepositoryImpl(
     private val database: Database,
 ) : SavedSearchRepository {
 
-    // KNS --> Explicit runtime invalidation for in-place replacements used by live feeds.
-    private val updates = MutableSharedFlow<SavedSearch>(extraBufferCapacity = 64)
-    // KNS <--
-
-    override suspend fun getById(savedSearchId: Long): SavedSearch? {
-        return database.saved_searchQueries
-            .selectById(savedSearchId, SavedSearchMapper::map)
-            .awaitAsOneOrNull()
-    }
-
-    // KUN -->
     override suspend fun getAll(): List<SavedSearch> {
         return database.saved_searchQueries
             .selectAll(SavedSearchMapper::map)
@@ -41,16 +30,17 @@ class SavedSearchRepositoryImpl(
 
     // KNS -->
     override fun getAllAsFlow(): Flow<List<SavedSearch>> {
-        return database.saved_searchQueries.selectAll(SavedSearchMapper::map).subscribeToList()
+        return database.saved_searchQueries
+            .selectAll(SavedSearchMapper::map)
+            .subscribeToList()
     }
-
-    override fun getUpdatesAsFlow(): Flow<SavedSearch> = updates.asSharedFlow()
     // KNS <--
 
-    override suspend fun deleteAll() {
-        database.saved_searchQueries.deleteAll()
+    override suspend fun getById(id: Long): SavedSearch? {
+        return database.saved_searchQueries
+            .selectById(id, SavedSearchMapper::map)
+            .awaitAsOneOrNull()
     }
-    // KUN <--
 
     override suspend fun getBySourceId(sourceId: Long): List<SavedSearch> {
         return database.saved_searchQueries
@@ -64,38 +54,37 @@ class SavedSearchRepositoryImpl(
             .subscribeToList()
     }
 
-    override suspend fun delete(savedSearchId: Long) {
-        database.saved_searchQueries
-            .deleteById(savedSearchId)
+    override suspend fun findId(source: Long, name: String): Long? {
+        return database.saved_searchQueries
+            .findId(source = source, name = name)
+            .awaitAsOneOrNull()
     }
 
-    override suspend fun insert(savedSearch: SavedSearch): Long {
+    override suspend fun insert(source: Long, name: String, query: String?, filtersJson: String?): Long {
         // KMK -->
         return database.transactionWithResult {
-            val currentSavedSearches = database.saved_searchQueries
-                .selectAll(SavedSearchMapper::map)
-                .awaitAsList()
-            val existedSavedSearchId = currentSavedSearches.find { currentSavedSearch ->
-                currentSavedSearch.source == savedSearch.source &&
-                    currentSavedSearch.name == savedSearch.name &&
-                    currentSavedSearch.query == savedSearch.query &&
-                    currentSavedSearch.filtersJson == savedSearch.filtersJson
-            }?.id
+            // KUN -->
+            // The dedupe keys on (source, name) now, the identity the unique index enforces: the KMK
+            // version also compared the filters, which the constraint no longer allows two rows of.
+            // KUN <--
+            val existedSavedSearchId = database.saved_searchQueries
+                .findId(source = source, name = name)
+                .awaitAsOneOrNull()
 
             existedSavedSearchId
                 // KMK <--
                 ?: database.saved_searchQueries.insert(
-                    savedSearch.source,
-                    savedSearch.name,
-                    savedSearch.query,
-                    savedSearch.filtersJson,
+                    source = source,
+                    name = name,
+                    query = query,
+                    filtersJson = filtersJson,
                 ).awaitAsOne()
         }
     }
 
-    override suspend fun insertAll(savedSearch: List<SavedSearch>) {
+    override suspend fun insertAll(searches: List<SavedSearch>) {
         database.transaction {
-            savedSearch.forEach {
+            searches.forEach {
                 database.saved_searchQueries.insert(
                     it.source,
                     it.name,
@@ -106,16 +95,55 @@ class SavedSearchRepositoryImpl(
         }
     }
 
-    // KUN -->
-    override suspend fun update(savedSearch: SavedSearch) {
-        database.saved_searchQueries.update(
-            query = savedSearch.query,
-            filtersJson = savedSearch.filtersJson,
-            id = savedSearch.id,
-        )
-        // KNS --> Do not make an active feed depend only on SQLDelight query invalidation timing.
-        updates.emit(savedSearch)
-        // KNS <--
+    override suspend fun upsert(source: Long, name: String, query: String?, filtersJson: String?): Long {
+        return database.transactionWithResult {
+            database.saved_searchQueries.upsert(
+                source = source,
+                name = name,
+                query = query,
+                filtersJson = filtersJson,
+            ).awaitAsOne()
+        }
     }
-    // KUN <--
+
+    override suspend fun upsertAll(searches: List<SavedSearch>) {
+        database.transaction {
+            searches.forEach {
+                database.saved_searchQueries.upsert(
+                    source = it.source,
+                    name = it.name,
+                    query = it.query,
+                    filtersJson = it.filtersJson,
+                )
+            }
+        }
+    }
+
+    override suspend fun update(id: Long, name: String, query: String?, filtersJson: String?) {
+        database.saved_searchQueries.update(
+            name = name,
+            query = query,
+            filtersJson = filtersJson,
+            id = id,
+        )
+    }
+
+    override suspend fun delete(id: Long) {
+        database.saved_searchQueries
+            .deleteById(id)
+    }
+
+    override suspend fun deleteAll() {
+        database.saved_searchQueries.deleteAll()
+    }
+
+    override suspend fun updateAllOrders(orderedIds: List<Long>, sourceId: Long) {
+        database.transaction {
+            val current = database.saved_searchQueries.selectIdsBySource(sourceId = sourceId).awaitAsList()
+            val ids = orderedIds.filter { it in current } + current.filterNot { it in orderedIds }
+            ids.forEachIndexed { index, id ->
+                database.saved_searchQueries.updateOrder(order = index.toLong(), id = id)
+            }
+        }
+    }
 }

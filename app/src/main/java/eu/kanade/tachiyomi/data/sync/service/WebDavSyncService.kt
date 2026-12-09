@@ -99,7 +99,7 @@ class WebDavSyncService(
         return success
     }
 
-    override suspend fun doSync(syncData: SyncData, full: Boolean): SyncResult {
+    override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult {
         ensureFolderExists()
         try {
             val (remoteData, etag) = pullSyncData()

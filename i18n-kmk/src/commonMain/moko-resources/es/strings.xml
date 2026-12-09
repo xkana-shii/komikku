@@ -202,4 +202,8 @@
     <string name="pref_history_filter_inclusion_wins">Las categorías incluidas tienen prioridad</string>
     <string name="pref_history_filter_inclusion_wins_summary">Un manga que está tanto en una categoría incluida como en una excluida se muestra en lugar de ocultarse. Desactivado: las categorías excluidas tienen prioridad.</string>
     <string name="pref_history_filter_reset">Restablecer filtro</string>
+    <!-- SyncYomi proxy headers -->
+    <string name="pref_sync_use_extra_headers">Usar cabeceras adicionales</string>
+    <string name="pref_sync_extra_headers">Cabeceras adicionales</string>
+    <string name="pref_sync_extra_headers_summ">Introduce las cabeceras del proxy como \"Nombre: valor\", separadas por comas. Los valores no pueden contener comas</string>
 </resources>

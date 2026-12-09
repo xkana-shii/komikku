@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import eu.kanade.tachiyomi.data.sync.ITEM_KIND_SOURCE_CATEGORY
+import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
+import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -27,7 +30,7 @@ class DeletionRequestTest {
                 DeletionItem("chapter", "c1"),
                 DeletionItem("manga", "1|/m"),
             ),
-            deletionItems(chapters = listOf("c1"), mangas = listOf("1|/m")),
+            deletionItems(chapters = listOf("c1"), mangas = listOf(PendingMangaDeletion("1|/m", null))),
         )
     }
 
@@ -35,7 +38,9 @@ class DeletionRequestTest {
     fun `the deletions body is the canonical items JSON`() {
         val body = json.encodeToString(
             DeletionRequest.serializer(),
-            DeletionRequest(deletionItems(chapters = listOf("c1"), mangas = listOf("1|/m"))),
+            DeletionRequest(
+                deletionItems(chapters = listOf("c1"), mangas = listOf(PendingMangaDeletion("1|/m", null))),
+            ),
         )
 
         assertEquals(
@@ -49,7 +54,9 @@ class DeletionRequestTest {
     fun `manga-only deletions carry just the manga items`() {
         val body = json.encodeToString(
             DeletionRequest.serializer(),
-            DeletionRequest(deletionItems(chapters = emptyList(), mangas = listOf("7|/m"))),
+            DeletionRequest(
+                deletionItems(chapters = emptyList(), mangas = listOf(PendingMangaDeletion("7|/m", null))),
+            ),
         )
 
         assertEquals("""{"items":[{"kind":"manga","key":"7|/m"}],"deletedChapters":[]}""", body)
@@ -63,7 +70,10 @@ class DeletionRequestTest {
         val body = json.encodeToString(
             DeletionRequest.serializer(),
             DeletionRequest(
-                items = deletionItems(chapters = listOf("c1", "c2"), mangas = listOf("1|/m")),
+                items = deletionItems(
+                    chapters = listOf("c1", "c2"),
+                    mangas = listOf(PendingMangaDeletion("1|/m", null)),
+                ),
                 deletedChapters = listOf("c1", "c2"),
             ),
         )
@@ -92,7 +102,7 @@ class DeletionRequestTest {
             DeletionRequest(
                 items = deletionItems(
                     chapters = listOf(chapterKey),
-                    mangas = listOf("1|/m"),
+                    mangas = listOf(PendingMangaDeletion("1|/m", null)),
                     histories = listOf(HistoryTombstone(historyKey, removedAtSeconds = 1_700_000_000L)),
                 ),
                 deletedChapters = listOf(chapterKey),
@@ -113,6 +123,44 @@ class DeletionRequestTest {
             listOf(chapterKey),
             root.getValue("deletedChapters").jsonArray.map { it.jsonPrimitive.content },
         )
+    }
+
+    @Test
+    fun `a source category deletion is an item with its uid key and time`() {
+        // catches a source-category tombstone sent under the wrong kind or key, which the server
+        // would not match to any category and would silently ignore
+        val items = deletionItems(
+            chapters = emptyList(),
+            mangas = emptyList(),
+            sourceCategories = listOf(PendingSourceCategoryDeletion(uid = 7, atSeconds = 1_700_000_100)),
+        )
+
+        assertEquals(listOf(DeletionItem(ITEM_KIND_SOURCE_CATEGORY, "uid:7", 1_700_000_100)), items)
+    }
+
+    @Test
+    fun `an untimed source category deletion is stamped with the run time`() {
+        // catches an untimed entry sent without `at`, which the server would treat as newer than
+        // nothing and could refuse to apply against a row it still holds
+        val items = deletionItems(
+            chapters = emptyList(),
+            mangas = emptyList(),
+            sourceCategories = listOf(PendingSourceCategoryDeletion(uid = 7, atSeconds = null)),
+            nowSeconds = 9_000,
+        )
+
+        assertEquals(listOf(DeletionItem(ITEM_KIND_SOURCE_CATEGORY, "uid:7", 9_000)), items)
+    }
+
+    @Test
+    fun `source category acknowledgements follow the full-batch rule`() {
+        // a legacy answer (`applied` absent) ignores `items`, so a source category tombstone has no
+        // legacy shape and must stay pending; a covered answer clears it
+        val source = listOf("7")
+        val covered = acknowledgedDeletions("""{"acknowledged":1,"applied":1}""", emptyList(), emptyList(), emptyList(), source)
+        assertEquals(source, covered.sourceCategories.toList())
+        val legacy = acknowledgedDeletions("""{"acknowledged":1}""", emptyList(), emptyList(), emptyList(), source)
+        assertEquals(emptyList<String>(), legacy.sourceCategories.toList())
     }
 
     @Test
@@ -256,7 +304,7 @@ class DeletionRequestTest {
             DeletionRequest(
                 items = deletionItems(
                     chapters = listOf("c1"),
-                    mangas = listOf("1|/m"),
+                    mangas = listOf(PendingMangaDeletion("1|/m", null)),
                     histories = listOf(HistoryTombstone(historyKey, removedAtSeconds = 1_700_000_000L)),
                 ),
                 deletedChapters = listOf("c1"),
@@ -274,9 +322,30 @@ class DeletionRequestTest {
                 """"deletedChapters":[]}""",
             json.encodeToString(
                 DeletionRequest.serializer(),
-                DeletionRequest(deletionItems(chapters = listOf("c1"), mangas = listOf("1|/m"))),
+                DeletionRequest(
+                    deletionItems(chapters = listOf("c1"), mangas = listOf(PendingMangaDeletion("1|/m", null))),
+                ),
             ),
         )
+    }
+
+    @Test
+    fun `a manga deletion with a recorded time sends it`() {
+        // catches a manga tombstone that arrives as "no time", which a peer cannot compare with its row
+        val body = json.encodeToString(
+            DeletionRequest.serializer(),
+            DeletionRequest(
+                items = deletionItems(
+                    chapters = emptyList(),
+                    mangas = listOf(PendingMangaDeletion("1|/m", 1_700_000_000L)),
+                ),
+            ),
+        )
+
+        val item = Json.parseToJsonElement(body).jsonObject.getValue("items").jsonArray.single().jsonObject
+        assertEquals("manga", item.getValue("kind").jsonPrimitive.content)
+        assertEquals("1|/m", item.getValue("key").jsonPrimitive.content)
+        assertEquals(1_700_000_000L, item.getValue("at").jsonPrimitive.long)
     }
 
     @Test

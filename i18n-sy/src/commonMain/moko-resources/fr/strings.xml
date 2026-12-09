@@ -187,8 +187,6 @@
     <string name="eh_autoscroll">Défilement automatique</string>
     <string name="eh_retry_all">Tout réessayer</string>
     <string name="eh_boost_page">Booster la page</string>
-    <string name="eh_autoscroll_help">Aide du défilement automatique</string>
-    <string name="eh_autoscroll_help_message">Faites défiler automatiquement jusqu\'à la page suivante dans l\'intervalle spécifié. L\'intervalle est spécifié en secondes.</string>
     <string name="eh_retry_all_help">Réessayer toute l\'aide</string>
     <string name="eh_retry_all_help_message">Ajouter à nouveau toutes les pages ayant échoué à la file d\'attente de téléchargement.</string>
     <string name="eh_boost_page_help">Aide de la page Boost</string>
@@ -489,7 +487,6 @@
     <string name="download_threads">Téléchargement des threads</string>
     <string name="reader_bottom_buttons">Boutons du bas du lecteur</string>
     <string name="eh_boost_page_downloading">Cette page est déjà en cours de téléchargement !</string>
-    <string name="eh_autoscroll_freq_invalid">Fréquence non valide</string>
     <string name="pref_crop_borders_continuous_vertical">Rogner les bordures Vertical Continu</string>
     <string name="pref_crop_borders_webtoon">Rogner les bordures Webtoon</string>
     <string name="action_set_first_page_cover">Définir la première page comme couverture</string>
@@ -649,5 +646,12 @@
     <string name="file_extension">Extension du fichier</string>
     <string name="base_url">URL de base</string>
     <string name="final_chapter">Chapitre final</string>
+    <string name="eh_autoscroll_gestures">Gestes de défilement automatique</string>
+    <string name="eh_autoscroll_gestures_help_message">Défilement automatique activé :\n- Appuyez pour mettre en pause ou reprendre\n- Balayez vers le haut ou le bas pour régler la vitesse\n- Faites glisser avec deux doigts pour défiler manuellement\n- Balayez sur le côté pour arrêter\n\nDéfilement automatique désactivé :\n- Balayez sur le côté pour démarrer\n\nFermez le menu du lecteur pour utiliser les gestes.</string>
+    <string name="eh_autoscroll_gesture_toasts">Messages des gestes</string>
+    <string name="eh_autoscroll_gesture_toasts_help_message">Lorsque cette option est activée, le lecteur affiche de brefs messages après les gestes de défilement automatique, par exemple pour le démarrage, la pause, la reprise, l\'arrêt, les changements de vitesse ou le passage au chapitre suivant.\n\nLorsque cette option est désactivée, les gestes fonctionnent de la même manière, mais ces messages ne sont pas affichés.</string>
     <string name="select_scanlators">Groupes de scantrad à afficher</string>
+    <string name="eh_autoscroll_help">Aide du défilement automatique</string>
+    <string name="eh_autoscroll_help_message">Faites défiler automatiquement jusqu\'à la page suivante dans l\'intervalle spécifié. L\'intervalle est spécifié en secondes.</string>
+    <string name="eh_autoscroll_freq_invalid">Fréquence non valide</string>
 </resources>

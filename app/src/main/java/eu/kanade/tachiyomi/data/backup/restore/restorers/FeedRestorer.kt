@@ -48,14 +48,11 @@ class FeedRestorer(
 
                 existedSavedSearchId ?: savedSearchRepository.insert(
                     // Just in case, trying to create the associated saved_search
-                    SavedSearch(
-                        id = -1,
-                        source = backupFeed.source,
-                        name = backupFeed.savedSearch.name,
-                        query = backupFeed.savedSearch.query.nullIfBlank(),
-                        filtersJson = backupFeed.savedSearch.filterList.nullIfBlank()
-                            ?.takeUnless { it == "[]" },
-                    ),
+                    source = backupFeed.source,
+                    name = backupFeed.savedSearch.name,
+                    query = backupFeed.savedSearch.query.nullIfBlank(),
+                    filtersJson = backupFeed.savedSearch.filterList.nullIfBlank()
+                        ?.takeUnless { it == "[]" },
                 )
             }
 

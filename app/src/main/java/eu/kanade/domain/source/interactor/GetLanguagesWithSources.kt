@@ -20,9 +20,9 @@ class GetLanguagesWithSources(
         return combine(
             preferences.enabledLanguages.changes(),
             preferences.disabledSources.changes(),
-            repository.getOnlineSources(),
-        ) { enabledLanguage, disabledSource, onlineSources ->
-            val sortedSources = onlineSources.filterNot { it.id in BlacklistedSources.HIDDEN_SOURCES }.sortedWith(
+            repository.getSources(),
+        ) { enabledLanguage, disabledSource, sources ->
+            val sortedSources = sources.filterNot { it.id in BlacklistedSources.HIDDEN_SOURCES }.sortedWith(
                 compareBy<Source> { it.id.toString() in disabledSource }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
             )

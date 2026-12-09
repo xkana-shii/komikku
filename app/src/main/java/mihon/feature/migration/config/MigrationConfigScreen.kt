@@ -54,7 +54,7 @@ import eu.kanade.presentation.components.AnimatedFloatingSearchBox
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SOURCE_SEARCH_BOX_HEIGHT
-import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.source.isLocalOrStub
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +96,7 @@ import tachiyomi.presentation.core.util.shouldExpandFAB
  * @param mangaIds IDs of the manga that will be migrated using the sources configured on this screen.
  */
 @Composable
-fun MigrationConfigScreen(mangaIds: Collection<Long>) {
+fun MigrationConfigScreen(mangaIds: List<Long>) {
     val navigator = LocalNavigator.current
 
     val viewModel = metroViewModel<MigrationConfigViewModel>()
@@ -459,7 +459,7 @@ class MigrationConfigViewModel(
             .getVisibleSources()
             // KMK <--
             .asSequence()
-            .filterIsInstance<HttpSource>()
+            .filterNot { it.isLocalOrStub() }
             // SY -->
             .filterNot { it.id == MERGED_SOURCE_ID }
             // SY <--

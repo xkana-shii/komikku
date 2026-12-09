@@ -25,12 +25,17 @@ import tachiyomi.presentation.core.screens.LoadingScreen
 fun GlobalSearchScreen(
     searchQuery: String,
     extensionFilter: String?,
+    // SY -->
+    categoryId: Long? = null,
+    // SY <--
 ) {
     val navigator = LocalNavigator.current
 
     val viewModel =
         assistedMetroViewModel<GlobalSearchViewModel, GlobalSearchViewModel.Factory> {
-            create(initialQuery = searchQuery, initialExtensionFilter = extensionFilter)
+            // SY -->
+            create(initialQuery = searchQuery, initialExtensionFilter = extensionFilter, initialCategoryId = categoryId)
+            // SY <--
         }
     val state by viewModel.state.collectAsState()
     var showSingleLoadingScreen by remember {
@@ -75,35 +80,30 @@ fun GlobalSearchScreen(
             getManga = { viewModel.getManga(it) },
             onChangeSearchFilter = viewModel::setSourceFilter,
             onToggleResults = viewModel::toggleFilterResults,
-            // KNS -->
-            sourceCategories = viewModel.sourceCategories.collectAsState().value,
-            onChangeSourceCategory = viewModel::setSourceCategory,
-            // KNS <--
             onClickSource = {
                 navigator.push(BrowseSourceRoute(it.id, state.searchQuery))
             },
+            // KMK -->
             onClickItem = { manga ->
-                // KMK -->
                 if (bulkFavoriteState.selectionMode) {
                     bulkFavoriteViewModel.toggleSelection(manga)
                 } else {
-                    // KMK <--
                     navigator.push(MangaRoute(manga.id, true))
                 }
             },
             onLongClickItem = { manga ->
-                // KMK -->
                 if (!bulkFavoriteState.selectionMode) {
                     bulkFavoriteViewModel.addRemoveManga(manga, haptic)
                 } else {
-                    // KMK <--
                     navigator.push(MangaRoute(manga.id, true))
                 }
             },
-            // KMK -->
             bulkFavoriteViewModel = bulkFavoriteViewModel,
             hasPinnedSources = produceState(initialValue = false) { value = viewModel.hasPinnedSources() }.value,
             // KMK <--
+            // SY -->
+            onCategoryFilterChange = viewModel::setCategoryFilter,
+            // SY <--
         )
     }
 

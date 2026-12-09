@@ -80,7 +80,7 @@ class DeepLinkViewModel(
         val localChapter = getChapterByUrlAndMangaId.await(sChapter.url, manga.id)
 
         if (localChapter != null) return localChapter
-        updateMangaFromRemote(manga = manga, fetchChapters = true).getOrElse { return null }
+        updateMangaFromRemote(manga = manga, updateChapters = true).getOrElse { return null }
         return getChapterByUrlAndMangaId.await(sChapter.url, manga.id)
     }
 

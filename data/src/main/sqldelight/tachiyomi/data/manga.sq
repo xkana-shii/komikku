@@ -493,7 +493,9 @@ AND (
 AND id NOT IN (
     SELECT DISTINCT manga_id FROM merged_entry
 )
-RETURNING source_id, remote_url;
+-- KUN -->
+-- `last_modified_at` rides along: the queued tombstone is only as new as the row it removed.
+RETURNING source_id, remote_url, last_modified_at;
 -- KUN <--
 
 insert:

@@ -120,11 +120,11 @@ class MergedSource(private val context: Context) : HttpSource() {
                                 if (loadedManga != null && entry.fetchChapterUpdates) {
                                     // KUN -->
                                     // The fork's UpdateMangaFromRemote takes the source/manga by name and
-                                    // defaults fetchDetails to false.
+                                    // defaults updateDetails to false; upstream 27cee4dfc3 renamed the flags.
                                     val results = updateMangaFromRemote(
                                         source = source,
                                         manga = loadedManga,
-                                        fetchChapters = true,
+                                        updateChapters = true,
                                     ).getOrThrow().newChapters
                                     // KUN <--
 

@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
+import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
@@ -26,6 +27,7 @@ import tachiyomi.data.category.CategoryRepositoryImpl
 import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.source.SavedSearchRepositoryImpl
+import tachiyomi.data.source.SourceCategoryRepositoryImpl
 import tachiyomi.data.sync.SyncRepositoryImpl
 import tachiyomi.domain.category.interactor.PruneCategoryReferences
 import tachiyomi.domain.category.service.CategoryIdPreferences
@@ -131,7 +133,7 @@ class SyncDeletionsTest {
             ),
         )
 
-        plan.manga shouldBe listOf(1L to "/m", 3L to "/a|b")
+        plan.manga shouldBe listOf(MangaTombstone(1, "/m"), MangaTombstone(3, "/a|b"))
         plan.chapters shouldBe listOf(ChapterTombstone(sourceId = 1, mangaUrl = "/m", chapterUrl = "/m/ch1"))
         plan.history shouldBe listOf(
             HistoryDeletion(
@@ -203,16 +205,49 @@ class SyncDeletionsTest {
     fun `a manga tombstone deletes the row and its chapters and history with it`(): Unit = runBlocking {
         val fixture = Fixture()
         try {
+            // the row's `last_modified_at` is 10 (see insertManga), so a later removal outranks it
             fixture.insertManga(id = 7L, sourceId = 1L, url = "/m")
             fixture.insertChapter(mangaId = 7L, chapterId = 107L, url = "/m/ch1")
             fixture.insertHistory(mangaId = 7L, chapterId = 107L, historyId = 1007L)
 
-            fixture.apply(deletionPlan(listOf(item("manga", "1|/m")))) shouldBe emptySet()
+            fixture.apply(deletionPlan(listOf(item("manga", "1|/m", at = 20)))) shouldBe emptySet()
 
             fixture.mangaIds().shouldBeEmpty()
             // the foreign keys carry the children: no separate chapter or history call is needed
             fixture.chapterIds().shouldBeEmpty()
             fixture.historyIds().shouldBeEmpty()
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a manga tombstone the local row is not older than keeps the row`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            // touched at 10: a removal stamped at the same second, or earlier, may predate the row
+            fixture.insertManga(id = 7L, sourceId = 1L, url = "/m")
+
+            fixture.apply(deletionPlan(listOf(item("manga", "1|/m", at = 10)))) shouldBe emptySet()
+            fixture.mangaIds() shouldBe listOf(7L)
+
+            fixture.apply(deletionPlan(listOf(item("manga", "1|/m", at = 9)))) shouldBe emptySet()
+            fixture.mangaIds() shouldBe listOf(7L)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a manga tombstone without a time cannot outrank a local row`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertManga(id = 7L, sourceId = 1L, url = "/m")
+
+            fixture.apply(deletionPlan(listOf(item("manga", "1|/m")))) shouldBe emptySet()
+
+            // nothing says when it was removed, so the row may have been re-added since: it stays
+            fixture.mangaIds() shouldBe listOf(7L)
         } finally {
             fixture.close()
         }
@@ -430,6 +465,151 @@ class SyncDeletionsTest {
             fixture.close()
         }
     }
+
+    // KUN -->
+    @Test
+    fun `source category tombstones delete by uid and leave the others`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertSourceCategory(id = 3L, name = "Reading", order = 0L, uid = 12L)
+            fixture.insertSourceCategory(id = 4L, name = "Kept", order = 1L, uid = 13L)
+
+            fixture.apply(
+                deletionPlan(
+                    listOf(
+                        // the item kind carries the uid in its key; the wrong kind is not a source category
+                        item("sy.source_category", "uid:12"),
+                        item("sy.source_category", "uid:404"),
+                        item("sy.source_category", "name:Reading"),
+                    ),
+                ),
+            ) shouldBe emptySet()
+
+            // 12 was tombstoned by uid; 13 is untouched and the name-keyed entry matched nothing
+            fixture.sourceCategoryUids() shouldBe listOf(13L)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `source category tombstones are skipped when source category sync is off`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertSourceCategory(id = 3L, name = "Reading", order = 0L, uid = 12L)
+
+            val skipped = fixture.apply(
+                deletionPlan(listOf(item("sy.source_category", "uid:12"))),
+                sourceCategoriesEnabled = false,
+            )
+
+            skipped shouldBe setOf("sy.source_category")
+            fixture.sourceCategoryUids() shouldBe listOf(12L)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    /**
+     * A v2 delta lists only the source categories that changed, so absence there means nothing. The
+     * prune must therefore delete none of the several local categories the answer does not name, and
+     * queuing a tombstone here would push the loss to the server and every other device.
+     */
+    @Test
+    fun `a v2 delta answer prunes no source category and queues no tombstone`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertSourceCategory(id = 3L, name = "Reading", order = 0L, uid = 11L)
+            fixture.insertSourceCategory(id = 4L, name = "Planning", order = 1L, uid = 12L)
+            fixture.insertSourceCategory(id = 5L, name = "Done", order = 2L, uid = 13L)
+
+            val prune = pruneSourceCategoriesMissingFromSnapshot(
+                full = false,
+                protocolV2 = true,
+                enabled = true,
+                listed = listOf(BackupSourceCategory(uid = 12L, name = "Planning", order = 0L)),
+                sourceCategoryRepository = fixture.sourceCategoryRepository,
+            )
+
+            prune.deleted shouldBe emptyList()
+            prune.queueTombstones shouldBe false
+            // every row is still there: a delta may not infer a deletion
+            fixture.sourceCategoryUids() shouldBe listOf(11L, 12L, 13L)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a full v2 answer prunes the source categories it does not name and queues tombstones`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertSourceCategory(id = 3L, name = "Reading", order = 0L, uid = 11L)
+            fixture.insertSourceCategory(id = 4L, name = "Planning", order = 1L, uid = 12L)
+            fixture.insertSourceCategory(id = 5L, name = "Done", order = 2L, uid = 13L)
+
+            val prune = pruneSourceCategoriesMissingFromSnapshot(
+                full = true,
+                protocolV2 = true,
+                enabled = true,
+                listed = listOf(BackupSourceCategory(uid = 12L, name = "Planning", order = 0L)),
+                sourceCategoryRepository = fixture.sourceCategoryRepository,
+            )
+
+            prune.deleted.map { it.uid } shouldBe listOf(11L, 13L)
+            prune.queueTombstones shouldBe true
+            fixture.sourceCategoryUids() shouldBe listOf(12L)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `an empty source category list deletes nothing even on a full answer`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertSourceCategory(id = 3L, name = "Reading", order = 0L, uid = 11L)
+
+            val prune = pruneSourceCategoriesMissingFromSnapshot(
+                full = true,
+                protocolV2 = true,
+                enabled = true,
+                listed = emptyList(),
+                sourceCategoryRepository = fixture.sourceCategoryRepository,
+            )
+
+            prune.deleted shouldBe emptyList()
+            prune.queueTombstones shouldBe false
+            fixture.sourceCategoryUids() shouldBe listOf(11L)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a v1 answer keeps the whole-list prune but queues no tombstone`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertSourceCategory(id = 3L, name = "Reading", order = 0L, uid = 11L)
+            fixture.insertSourceCategory(id = 4L, name = "Planning", order = 1L, uid = 12L)
+
+            val prune = pruneSourceCategoriesMissingFromSnapshot(
+                full = false,
+                protocolV2 = false,
+                enabled = true,
+                listed = listOf(BackupSourceCategory(uid = 12L, name = "Planning", order = 0L)),
+                sourceCategoryRepository = fixture.sourceCategoryRepository,
+            )
+
+            prune.deleted.map { it.uid } shouldBe listOf(11L)
+            // a v1 server has no tombstone channel, so the deletion is applied but never queued
+            prune.queueTombstones shouldBe false
+            fixture.sourceCategoryUids() shouldBe listOf(12L)
+        } finally {
+            fixture.close()
+        }
+    }
+    // KUN <--
 
     @Test
     fun `several tombstones resolve their chapters in one batch read`(): Unit = runBlocking {
@@ -752,7 +932,7 @@ class SyncDeletionsTest {
         try {
             fixture.insertManga(id = 7L, sourceId = 1L, url = "/m")
 
-            fixture.apply(deletionPlan(listOf(item("manga", "1|/m")))) shouldBe emptySet()
+            fixture.apply(deletionPlan(listOf(item("manga", "1|/m", at = 20)))) shouldBe emptySet()
 
             // The hook is the only thing that can still reach the download directory (keyed by the
             // row's title and source) and the queued chapters, so it has to run before the row goes.
@@ -1048,6 +1228,7 @@ class SyncDeletionsTest {
         val historyRepository = HistoryRepositoryImpl(database)
         val savedSearchRepository = SavedSearchRepositoryImpl(database)
         private val categoryRepository = CategoryRepositoryImpl(database)
+        val sourceCategoryRepository = SourceCategoryRepositoryImpl(database)
 
         /** Manga handed to the download-cleanup hook, in order, as `(sourceId, url)`. */
         val cleanupCalls = mutableListOf<Pair<Long, String>>()
@@ -1117,6 +1298,7 @@ class SyncDeletionsTest {
             historySyncEnabled: Boolean = true,
             chaptersEnabled: Boolean = true,
             categoriesEnabled: Boolean = true,
+            sourceCategoriesEnabled: Boolean = true,
             savedSearchesEnabled: Boolean = true,
         ): Set<String> = applyDeletions(
             plan = plan,
@@ -1126,6 +1308,7 @@ class SyncDeletionsTest {
             categoryRepository = categoryRepository,
             pruneCategoryReferences = pruneCategoryReferences,
             savedSearchRepository = savedSearchRepository,
+            sourceCategoryRepository = sourceCategoryRepository,
             // Stand-in for DownloadManager.deleteManga: records the call and whether the row was
             // still there, then removes the row like the real path does.
             deleteManga = { manga ->
@@ -1137,6 +1320,7 @@ class SyncDeletionsTest {
             historySyncEnabled = historySyncEnabled,
             chaptersEnabled = chaptersEnabled,
             categoriesEnabled = categoriesEnabled,
+            sourceCategoriesEnabled = sourceCategoriesEnabled,
             savedSearchesEnabled = savedSearchesEnabled,
         )
 
@@ -1234,6 +1418,18 @@ class SyncDeletionsTest {
                 0,
             ).await()
         }
+
+        suspend fun insertSourceCategory(id: Long, name: String, order: Long, uid: Long) {
+            driver.execute(
+                null,
+                "INSERT INTO source_category(id, name, `order`, state_version, state_uid, " +
+                    "state_last_modified_at, state_is_syncing) " +
+                    "VALUES ($id, '$name', $order, 0, $uid, 0, 1)",
+                0,
+            ).await()
+        }
+
+        fun sourceCategoryUids(): List<Long> = longs("SELECT state_uid FROM source_category ORDER BY id")
 
         suspend fun insertSavedSearch(id: Long, name: String, sourceId: Long) {
             driver.execute(

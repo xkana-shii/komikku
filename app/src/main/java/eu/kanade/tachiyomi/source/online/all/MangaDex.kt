@@ -9,13 +9,11 @@ import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.mdlist.MdList
-import eu.kanade.tachiyomi.network.asObservableSuccess
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.FollowsSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.LoginSource
@@ -41,14 +39,20 @@ import exh.md.service.MangaDexService
 import exh.md.utils.FollowStatus
 import exh.md.utils.MdApi
 import exh.md.utils.MdLang
+import exh.md.utils.MdPreferredTitle
 import exh.md.utils.MdUtil
 import exh.metadata.metadata.MangaDexSearchMetadata
 import exh.source.DelegatedHttpSource
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import mihon.app.di.appGraph
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import rx.Observable
-import tachiyomi.core.common.util.lang.runAsObservable
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
 import kotlin.reflect.KClass
 
 @Suppress("OverridingDeprecatedMember")
@@ -62,9 +66,9 @@ class MangaDex(delegate: HttpSource, val context: Context) :
     NamespaceSource {
     override val lang: String = delegate.lang
 
-    private val mdLang by lazy {
-        MdLang.fromExt(lang) ?: MdLang.ENGLISH
-    }
+    // KMK -->
+    private val dexLang by lazy { MdLang.dexLang(lang) }
+    // KMK <--
 
     override val matchingHosts: List<String> = listOf("mangadex.org", "www.mangadex.org")
 
@@ -87,15 +91,20 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         .addInterceptor(mdList.interceptor)
         .build()
 
-    private fun dataSaver() = sourcePreferences.getBoolean(getDataSaverPreferenceKey(mdLang.lang), false)
-    private fun usePort443Only() = sourcePreferences.getBoolean(getStandardHttpsPreferenceKey(mdLang.lang), false)
-    private fun blockedGroups() = sourcePreferences.getString(getBlockedGroupsPrefKey(mdLang.lang), "").orEmpty()
-    private fun blockedUploaders() = sourcePreferences.getString(getBlockedUploaderPrefKey(mdLang.lang), "").orEmpty()
-    private fun coverQuality() = sourcePreferences.getString(getCoverQualityPrefKey(mdLang.lang), "").orEmpty()
-    private fun tryUsingFirstVolumeCover() = sourcePreferences.getBoolean(getTryUsingFirstVolumeCoverKey(mdLang.lang), false)
-    private fun altTitlesInDesc() = sourcePreferences.getBoolean(getAltTitlesInDescKey(mdLang.lang), false)
-    private fun finalChapterInDesc() = sourcePreferences.getBoolean(getFinalChapterInDescPrefKey(mdLang.lang), false)
-    private fun preferExtensionLangTitle() = sourcePreferences.getBoolean(getPreferExtensionLangTitlePrefKey(mdLang.extLang), true)
+    private fun dataSaver() = sourcePreferences.getBoolean(getDataSaverPreferenceKey(dexLang), false)
+    private fun usePort443Only() = sourcePreferences.getBoolean(getStandardHttpsPreferenceKey(dexLang), false)
+    private fun blockedGroups() = sourcePreferences.getString(getBlockedGroupsPrefKey(dexLang), "").orEmpty()
+    private fun blockedUploaders() = sourcePreferences.getString(getBlockedUploaderPrefKey(dexLang), "").orEmpty()
+    private fun coverQuality() = sourcePreferences.getString(getCoverQualityPrefKey(dexLang), "").orEmpty()
+    private fun tryUsingFirstVolumeCover() = sourcePreferences.getBoolean(getTryUsingFirstVolumeCoverKey(dexLang), false)
+    private fun altTitlesInDesc() = sourcePreferences.getBoolean(getAltTitlesInDescKey(dexLang), false)
+    private fun finalChapterInDesc() = sourcePreferences.getBoolean(getFinalChapterInDescPrefKey(dexLang), false)
+
+    // KMK -->
+    private fun includeUnavailable() = sourcePreferences.getBoolean(getIncludeUnavailablePrefKey(dexLang), false)
+
+    private fun preferredTitle(): MdPreferredTitle = getPreferredTitle(sourcePreferences, dexLang)
+    // KMK <--
 
     private val mangadexService by lazy {
         MangaDexService(client, headers)
@@ -105,7 +114,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
     }
     private val apiMangaParser by lazy {
         ApiMangaParser(
-            mdLang.lang,
+            dexLang,
             context.appGraph.getManga,
             context.appGraph.insertFlatMetadata,
             context.appGraph.getFlatMetadataById,
@@ -113,10 +122,16 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         )
     }
     private val followsHandler by lazy {
-        FollowsHandler(mdLang.lang, mangadexAuthService)
+        FollowsHandler(
+            dexLang,
+            mangadexAuthService,
+            // KMK -->
+            ::preferredTitle,
+            // KMK <--
+        )
     }
     private val mangaHandler by lazy {
-        MangaHandler(mdLang.lang, mangadexService, apiMangaParser)
+        MangaHandler(dexLang, mangadexService, apiMangaParser)
     }
     private val mangaPlusHandler by lazy {
         // KUN -->
@@ -173,43 +188,6 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         return mangaHandler.getMangaFromChapterId(id)?.let { MdUtil.buildMangaUrl(it) }
     }
 
-    @Deprecated("Use the suspend API instead", replaceWith = ReplaceWith("getLatestUpdates"))
-    override fun fetchLatestUpdates(page: Int): Observable<MangasPage> {
-        val request = delegate.latestUpdatesRequest(page)
-        val url = request.url.newBuilder()
-            .removeAllQueryParameters("includeFutureUpdates")
-            .build()
-        return client.newCall(request.newBuilder().url(url).build())
-            .asObservableSuccess()
-            .map { response ->
-                delegate.latestUpdatesParse(response)
-            }
-    }
-
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
-        val request = delegate.latestUpdatesRequest(page)
-        val url = request.url.newBuilder()
-            .removeAllQueryParameters("includeFutureUpdates")
-            .build()
-
-        val response = client.newCall(request.newBuilder().url(url).build()).awaitSuccess()
-        return delegate.latestUpdatesParse(response)
-    }
-
-    // KMK -->
-    override suspend fun getMangaUpdate(
-        manga: SManga,
-        chapters: List<SChapter>,
-        fetchDetails: Boolean,
-        fetchChapters: Boolean,
-    ): SMangaUpdate {
-        val asyncManga = if (fetchDetails) getMangaDetails(manga) else null
-        val asyncChapters = if (fetchChapters) getChapterList(manga) else null
-        return SMangaUpdate(asyncManga ?: manga, asyncChapters ?: chapters)
-    }
-    // KMK <--
-
-    // SY -->
     override val overridesMangaDetails = true
     override val overridesChapterList = true
     // SY <--
@@ -223,7 +201,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
             tryUsingFirstVolumeCover(),
             altTitlesInDesc(),
             finalChapterInDesc(),
-            preferExtensionLangTitle(),
+            preferredTitle(),
         )
     }
 
@@ -235,39 +213,33 @@ class MangaDex(delegate: HttpSource, val context: Context) :
             tryUsingFirstVolumeCover(),
             altTitlesInDesc(),
             finalChapterInDesc(),
-            preferExtensionLangTitle(),
+            preferredTitle(),
         )
     }
 
     @Deprecated("Use the combined suspend API instead", replaceWith = ReplaceWith("getMangaUpdate"))
     override fun fetchChapterList(manga: SManga): Observable<List<SChapter>> {
-        return mangaHandler.fetchChapterListObservable(manga, blockedGroups(), blockedUploaders())
-    }
-
-    private suspend fun getChapterList(manga: SManga): List<SChapter> {
-        return mangaHandler.getChapterList(manga, blockedGroups(), blockedUploaders())
-    }
-
-    @Deprecated("Use the suspend API instead", replaceWith = ReplaceWith("getPageList"))
-    override fun fetchPageList(chapter: SChapter): Observable<List<Page>> {
-        return runAsObservable { pageHandler.fetchPageList(chapter, usePort443Only(), dataSaver(), delegate) }
+        return mangaHandler.fetchChapterListObservable(
+            manga,
+            blockedGroups(),
+            blockedUploaders(),
+            // KMK -->
+            includeUnavailable(),
+            // KMK <--
+        )
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        return pageHandler.fetchPageList(chapter, usePort443Only(), dataSaver(), delegate)
+        return pageHandler.fetchPageList(chapter, usePort443Only(), dataSaver())
     }
 
+    @OptIn(InternalCoroutinesApi::class)
     override suspend fun getImage(page: Page, existingSize: Long): Response {
-        val call = pageHandler.getImageCall(page, existingSize)
-        return call?.awaitSuccess() ?: super.getImage(page, existingSize)
-    }
-
-    @Deprecated("Use the suspend API instead", replaceWith = ReplaceWith("getImageUrl"))
-    override fun fetchImageUrl(page: Page): Observable<String> {
-        return pageHandler.fetchImageUrl(page) {
-            @Suppress("DEPRECATION")
-            super.fetchImageUrl(it)
-        }
+        val call = pageHandler.getImageCall(page, existingSize) ?: return super.getImage(page, existingSize)
+        // Like HttpSource.getImage, cancelling the caller cancels the call, so a read stalled on the connection fails
+        // instead of waiting for the read timeout
+        currentCoroutineContext()[Job]?.invokeOnCompletion(onCancelling = true) { if (it != null) call.cancel() }
+        return call.awaitSuccess()
     }
 
     override suspend fun getImageUrl(page: Page): String {
@@ -294,7 +266,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
             coverQuality(),
             altTitlesInDesc(),
             finalChapterInDesc(),
-            preferExtensionLangTitle(),
+            preferredTitle(),
         )
     }
 
@@ -362,7 +334,7 @@ class MangaDex(delegate: HttpSource, val context: Context) :
             tryUsingFirstVolumeCover(),
             altTitlesInDesc(),
             finalChapterInDesc(),
-            preferExtensionLangTitle(),
+            preferredTitle(),
         )
     }
 
@@ -411,5 +383,31 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         fun getPreferExtensionLangTitlePrefKey(dexLang: String): String {
             return "${preferExtensionLangTitlePref}_$dexLang"
         }
+
+        // KMK -->
+        private const val preferredTitlePref = "preferredTitle"
+        fun getPreferredTitlePrefKey(dexLang: String): String {
+            return "${preferredTitlePref}_$dexLang"
+        }
+
+        private const val includeUnavailablePref = "includeUnavailable"
+        fun getIncludeUnavailablePrefKey(dexLang: String): String {
+            return "${includeUnavailablePref}_$dexLang"
+        }
+
+        /**
+         * The extension replaced its switch between the title in its language and the main title with a list that
+         * also has the romanized title. It keeps the switch in step with the list, but the switch can't say romanized,
+         * and an older extension only has the switch.
+         */
+        fun getPreferredTitle(sourcePreferences: SharedPreferences, dexLang: String): MdPreferredTitle {
+            return MdPreferredTitle.fromValue(sourcePreferences.getString(getPreferredTitlePrefKey(dexLang), null))
+                ?: if (sourcePreferences.getBoolean(getPreferExtensionLangTitlePrefKey(dexLang), true)) {
+                    MdPreferredTitle.EXTENSION
+                } else {
+                    MdPreferredTitle.MAIN
+                }
+        }
+        // KMK <--
     }
 }

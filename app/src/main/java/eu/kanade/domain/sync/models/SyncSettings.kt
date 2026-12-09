@@ -15,6 +15,9 @@ data class SyncSettings(
     val customInfo: Boolean = true,
     val readEntries: Boolean = true,
     val savedSearchesFeeds: Boolean = true,
+    // KUN -->
+    val sourceCategories: Boolean = true,
+    // KUN <--
     // SY <--
     // KUN -->
     // Pinned sources are usually device-specific, so they are not synced by default: the key is

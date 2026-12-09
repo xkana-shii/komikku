@@ -78,7 +78,7 @@ class FeedRestorerTest {
             currentFeed(source = 1L, global = true),
         )
         coEvery { savedSearchRepository.getAll() } returns emptyList()
-        coEvery { savedSearchRepository.insert(any()) } returns 10L
+        coEvery { savedSearchRepository.insert(any(), any(), any(), any()) } returns 10L
         val inserted = slot<FeedSavedSearch>()
         coEvery { feedSavedSearchRepository.insert(capture(inserted)) } returns 1L
 

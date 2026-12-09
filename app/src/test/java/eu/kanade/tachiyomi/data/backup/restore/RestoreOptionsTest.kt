@@ -61,8 +61,10 @@ class RestoreOptionsTest {
 
         assertTrue(restored.replacePinnedSources)
         assertFalse(restored.skipPinnedSources)
+        // The array may only grow at the end: every earlier index keeps its meaning, and the two
+        // options added since are appended (skipPinnedSources = false, sourceCategories = true).
         assertArrayEquals(
-            previousRevisionArray + booleanArrayOf(false),
+            previousRevisionArray + booleanArrayOf(false, true),
             restored.asBooleanArray(),
         )
     }

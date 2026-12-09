@@ -42,6 +42,9 @@ data class TrackInfoDialogRoute(
 data class GlobalSearchRoute(
     val searchQuery: String = "",
     val extensionFilter: String? = null,
+    // SY -->
+    val categoryId: Long? = null,
+    // SY <--
 ) : NavKey
 
 @Serializable
@@ -84,13 +87,13 @@ data class MigrateSourceSearchRoute(
 ) : NavKey
 
 @Serializable
-data class MigrationConfigRoute(val mangaIds: Collection<Long>) : NavKey {
+data class MigrationConfigRoute(val mangaIds: List<Long>) : NavKey {
     constructor(mangaId: Long) : this(listOf(mangaId))
 }
 
 @Serializable
 data class MigrationListRoute(
-    val mangaIds: Collection<Long>,
+    val mangaIds: List<Long>,
     val extraSearchQuery: String?,
     // KUN -->
     /** Komikku's migration-smart-search preference for a single entry. */

@@ -4,12 +4,26 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.sync.ItemId
+import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
+import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
+import eu.kanade.tachiyomi.data.sync.SettingsRecord
 import eu.kanade.tachiyomi.data.sync.SyncManager
+import eu.kanade.tachiyomi.data.sync.SyncedItem
+import eu.kanade.tachiyomi.data.sync.decodeSyncedItems
+import eu.kanade.tachiyomi.data.sync.decodeSyncedSettings
+import eu.kanade.tachiyomi.data.sync.encodeEntries
+import eu.kanade.tachiyomi.data.sync.encodeSettingEntries
 import eu.kanade.tachiyomi.data.sync.models.SyncTriggerOptions
+import eu.kanade.tachiyomi.data.sync.parsePendingMangaDeletion
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.history.service.HistoryTombstoneDeliverability
 import java.util.UUID
+import kotlin.time.Clock
 
 @Inject
 @SingleIn(AppScope::class)
@@ -18,6 +32,24 @@ class SyncPreferences(
 ) {
     val clientHost = preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org")
     val clientAPIKey = preferenceStore.getString("connection_sync_client_api_key", "")
+
+    // KUN -->
+    /**
+     * Extra headers for a proxy in front of the sync server, such as a Cloudflare Access service
+     * token. App-state keys, so the credentials never land in a backup or a sync.
+     *
+     * Ported from TachiyomiSY (jobobby04/TachiyomiSY#1711).
+     */
+    val clientExtraHeadersEnabled = preferenceStore.getBoolean(
+        Preference.appStateKey("sync_client_extra_headers_enabled"),
+        false,
+    )
+    val clientExtraHeaders = preferenceStore.getString(
+        Preference.appStateKey("sync_client_extra_headers"),
+        "",
+    )
+    // KUN <--
+
     val lastSyncTimestamp = preferenceStore.getLong(Preference.appStateKey("last_sync_timestamp"), 0L)
 
     val lastSyncEtag = preferenceStore.getString(Preference.appStateKey("sync_etag"), "")
@@ -39,18 +71,39 @@ class SyncPreferences(
         Preference.appStateKey("sync_server_supports_v2"),
         false,
     )
+    // KUN -->
+    /** Whether the probed host lists the client-defined sync items ("items" capability). */
+    val serverSupportsItems = preferenceStore.getBoolean(
+        Preference.appStateKey("sync_server_supports_items"),
+        false,
+    )
+    /** When the capability probe last ran; a probe older than a day is refreshed. */
+    val v2ProbedAtMillis = preferenceStore.getLong(Preference.appStateKey("sync_v2_probed_at"), 0L)
+    // KUN <--
     val v2ProbedHost = preferenceStore.getString(Preference.appStateKey("sync_v2_probed_host"), "")
     val pendingDeletedCategoryUids = preferenceStore.getStringSet(
         Preference.appStateKey("sync_pending_deleted_category_uids"),
         emptySet(),
     )
     // KUN -->
+    /** Deleted source categories queued for a SyncYomi tombstone; entries are `uid` or `uid|atSeconds`. */
+    val pendingDeletedSourceCategoryUids = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_pending_deleted_source_category_uids"),
+        emptySet(),
+    )
+    // KUN <--
+    // KUN -->
     /** Chapter keys a source dropped, kept until the server acknowledges the tombstone. */
     val pendingDeletedChapterKeys = preferenceStore.getStringSet(
         Preference.appStateKey("sync_pending_deleted_chapter_keys"),
         emptySet(),
     )
-    /** Manga keys a local hard delete removed, kept until the server acknowledges the tombstone. */
+    /**
+     * Manga keys a local hard delete removed, kept until the server acknowledges the tombstone.
+     *
+     * Each entry is a [PendingMangaDeletion] encoding, not a bare key: an entry queued by an older
+     * build is still a bare key and still decodes (untimed), so upgrading loses no queued deletion.
+     */
     val pendingDeletedMangaKeys = preferenceStore.getStringSet(
         Preference.appStateKey("sync_pending_deleted_manga_keys"),
         emptySet(),
@@ -144,6 +197,15 @@ class SyncPreferences(
     }
 
     /**
+     * Whether the current SyncYomi host both merges for us and lists the client-defined sync items,
+     * so an item written here is stored and echoed back instead of dropped.
+     */
+    fun syncsItems(): Boolean = mergesOnServer() && serverSupportsItems.get()
+
+    /** Whether the configured server merges an upload for us (SyncYomi protocol v2 on the probed host). */
+    fun mergesOnServer(): Boolean = isSyncYomiV2()
+
+    /**
      * The three-state answer behind the removal gate and the stranded-marker sweep: whether a
      * history removal can be queued for a server tombstone at all.
      *
@@ -185,6 +247,43 @@ class SyncPreferences(
     }
 
     // KUN -->
+    /** Pending source-category deletions, decoded; an entry that cannot be read is left out. */
+    internal fun pendingSourceCategoryDeletions(): List<PendingSourceCategoryDeletion> =
+        pendingDeletedSourceCategoryUids.get().mapNotNull(PendingSourceCategoryDeletion::decode)
+
+    /** The uids of the pending source-category deletions, whatever time each carries. */
+    fun pendingSourceCategoryUids(): Set<String> =
+        pendingSourceCategoryDeletions().mapTo(mutableSetOf()) { it.uid.toString() }
+
+    /**
+     * Remembers a deleted source category so the next SyncYomi v2 request can send it as a tombstone.
+     *
+     * [atSeconds] travels with the uid so a peer can tell the deletion from a copy it modified
+     * afterwards; one this device does not know is stamped now, which keeps the entry ordered but
+     * never lets it silently claim a time before the deletion.
+     */
+    fun rememberDeletedSourceCategory(uid: Long, atSeconds: Long? = null) {
+        if (uid == 0L || !isSyncYomiV2() || !getSyncSettings().sourceCategories) return
+        val deletion = PendingSourceCategoryDeletion(uid, atSeconds?.takeIf { it > 0 } ?: Clock.System.now().epochSeconds)
+        synchronized(tombstoneLock) {
+            val kept = pendingSourceCategoryDeletions().filterNot { it.uid == uid }
+            pendingDeletedSourceCategoryUids.set(
+                (kept + deletion).mapTo(mutableSetOf(), PendingSourceCategoryDeletion::encode),
+            )
+        }
+    }
+
+    fun forgetDeletedSourceCategories(uids: Collection<String>) {
+        val forgotten = uids.toSet()
+        synchronized(tombstoneLock) {
+            val pending = pendingDeletedSourceCategoryUids.get()
+            val remaining = pending
+                .filterNot { PendingSourceCategoryDeletion.decode(it)?.uid?.toString() in forgotten }
+                .toSet()
+            if (remaining.size != pending.size) pendingDeletedSourceCategoryUids.set(remaining)
+        }
+    }
+
     /**
      * Forgets category tombstones for categories that are seen live again, so a live category is
      * never deleted on the server.
@@ -229,28 +328,106 @@ class SyncPreferences(
     }
 
     // KUN -->
+    /** The queued manga deletions, decoded; an entry that cannot be read is left out and re-sent never. */
+    internal fun pendingMangaDeletions(): List<PendingMangaDeletion> =
+        pendingDeletedMangaKeys.get().mapNotNull(::parsePendingMangaDeletion)
+
     /**
-     * Remembers a locally hard-deleted manga so the next SyncYomi v2 request can tombstone it.
+     * Remembers locally hard-deleted manga so the next SyncYomi v2 request can tombstone them.
+     *
+     * [PendingMangaDeletion.atSeconds] travels with the key so a peer can tell a tombstone from a
+     * row it touched again afterwards (see `applyDeletions`); a deletion this device has no time
+     * for is still queued, untimed, since dropping it would let the peer keep the manga.
      *
      * A device with library sync disabled does not manage the server's library rows, so it must not
      * record manga tombstones either; they would delete rows it never uploaded.
      */
-    fun rememberDeletedManga(keys: Collection<String>) {
-        if (keys.isEmpty() || !isSyncYomiV2() || !getSyncSettings().libraryEntries) return
+    internal fun rememberDeletedManga(deletions: Collection<PendingMangaDeletion>) {
+        if (deletions.isEmpty() || !isSyncYomiV2() || !getSyncSettings().libraryEntries) return
+        val rememberedKeys = deletions.mapTo(mutableSetOf()) { it.key }
         synchronized(tombstoneLock) {
-            pendingDeletedMangaKeys.set(pendingDeletedMangaKeys.get() + keys)
+            // A key deleted twice keeps one entry, the newest time this device knows.
+            val kept = pendingMangaDeletions().filterNot { it.key in rememberedKeys }
+            pendingDeletedMangaKeys.set((kept + deletions).mapTo(mutableSetOf()) { it.encode() })
         }
     }
 
+    // KUN -->
+    /** The records of the client-defined sync items this device last synced, as stored entries. */
+    private val syncedItemEntries = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_synced_items"),
+        emptySet(),
+    )
+
+    internal fun syncedItems(): Map<ItemId, SyncedItem> = decodeSyncedItems(syncedItemEntries.get())
+
+    internal fun setSyncedItems(items: Map<ItemId, SyncedItem>) = syncedItemEntries.set(items.encodeEntries())
+
+    /** The fingerprints of the settings this device last synced, with the section switches they were made under. */
+    private val syncedSettingEntries = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_settings_record"),
+        emptySet(),
+    )
+    private val syncedSettingKinds = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_settings_record_kinds"),
+        emptySet(),
+    )
+
+    /** Null until a sync has settled, which is different from a record that holds no setting yet. */
+    internal fun syncedSettings(): SettingsRecord? {
+        if (!syncedSettingEntries.isSet()) return null
+        return SettingsRecord(syncedSettingKinds.get(), decodeSyncedSettings(syncedSettingEntries.get()))
+    }
+
+    internal fun setSyncedSettings(record: SettingsRecord) {
+        syncedSettingKinds.set(record.covers)
+        syncedSettingEntries.set(record.fingerprints.encodeSettingEntries())
+    }
+
+    /**
+     * Forgets every synced item and setting record and asks for a full sync: the records describe a
+     * server this device no longer trusts, and only a full answer re-establishes what it holds.
+     */
+    fun resetSyncedItems() {
+        syncedItemEntries.delete()
+        syncedSettingEntries.delete()
+        syncedSettingKinds.delete()
+        fullSyncRequested.set(true)
+    }
+    // KUN <--
+
+    /**
+     * Empties every queued tombstone. Called when the configured sync server changes: a deletion
+     * queued for the old server names a row there, and sending it to the new one would delete a
+     * manga, chapter or category the user still has.
+     */
+    fun forgetAllDeletions() {
+        synchronized(tombstoneLock) {
+            pendingDeletedCategoryUids.set(emptySet())
+            pendingDeletedSourceCategoryUids.set(emptySet())
+            pendingDeletedChapterKeys.set(emptySet())
+            pendingDeletedMangaKeys.set(emptySet())
+        }
+    }
+
+    /** The server the queued tombstones belong to. */
+    fun syncServer(): SyncServer = SyncServer(syncService.get(), clientHost.get(), clientAPIKey.get())
+
+    /** The configured server, emitted again whenever any part of it changes. */
+    fun syncServers(): Flow<SyncServer> =
+        combine(syncService.changes(), clientHost.changes(), clientAPIKey.changes(), ::SyncServer)
+            .distinctUntilChanged()
+
     /**
      * Forgets the manga tombstones the server acknowledged, leaving any key recorded since the
-     * request was built pending.
+     * request was built pending. Values that cannot be decoded are kept as they are rather than
+     * thrown away with the acknowledged ones.
      */
     fun forgetDeletedManga(keys: Collection<String>) {
         synchronized(tombstoneLock) {
             val pending = pendingDeletedMangaKeys.get()
-            val remaining = pending - keys.toSet()
-            if (remaining.size != pending.size) pendingDeletedMangaKeys.set(remaining)
+            val remaining = pending.filterNot { parsePendingMangaDeletion(it)?.key in keys }
+            if (remaining.size != pending.size) pendingDeletedMangaKeys.set(remaining.toSet())
         }
     }
     // KUN <--
@@ -272,6 +449,9 @@ class SyncPreferences(
             customInfo = preferenceStore.getBoolean("sync_customInfo", true).get(),
             readEntries = preferenceStore.getBoolean("sync_readEntries", true).get(),
             savedSearchesFeeds = preferenceStore.getBoolean("sync_savedSearchesFeeds", true).get(),
+            // KUN -->
+            sourceCategories = preferenceStore.getBoolean("sync_sourceCategories", true).get(),
+            // KUN <--
             // SY <--
             // KUN -->
             syncPinnedSources = this.syncPinnedSources.get(),
@@ -294,6 +474,9 @@ class SyncPreferences(
         preferenceStore.getBoolean("sync_customInfo", true).set(syncSettings.customInfo)
         preferenceStore.getBoolean("sync_readEntries", true).set(syncSettings.readEntries)
         preferenceStore.getBoolean("sync_savedSearchesFeeds", true).set(syncSettings.savedSearchesFeeds)
+        // KUN -->
+        preferenceStore.getBoolean("sync_sourceCategories", true).set(syncSettings.sourceCategories)
+        // KUN <--
         // SY <--
         // KUN -->
         syncPinnedSources.set(syncSettings.syncPinnedSources)
@@ -326,4 +509,16 @@ class SyncPreferences(
         true,
     )
     // KMK <--
+}
+
+/**
+ * KUN -->
+ * The configured sync server: which service, which host and which API key. A change to any of the
+ * three is a different server, so the tombstones queued for the old one no longer apply.
+ *
+ * Ported from TachiyomiSY (jobobby04/TachiyomiSY#1718).
+ */
+data class SyncServer(val service: Int, val host: String, val apiKey: String) {
+    // The key would end up in a log line otherwise.
+    override fun toString() = "SyncServer(service=$service, host=$host)"
 }

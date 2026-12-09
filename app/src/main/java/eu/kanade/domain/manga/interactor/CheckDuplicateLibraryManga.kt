@@ -108,7 +108,7 @@ class CheckDuplicateLibraryManga(
             inFlight.getOrPut(key) {
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
-                        updateMangaFromRemote(manga, fetchDetails = details, fetchChapters = chapters)
+                        updateMangaFromRemote(manga, updateDetails = details, updateChapters = chapters)
                     } finally {
                         synchronized(inFlight) { inFlight.remove(key) }
                     }

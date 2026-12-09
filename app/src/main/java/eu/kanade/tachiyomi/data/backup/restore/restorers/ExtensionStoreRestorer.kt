@@ -33,6 +33,7 @@ class ExtensionStoreRestorer(
             ),
             isLegacy = backupStore.isLegacy ?: true,
             extensionListUrl = backupStore.extensionListUrl,
+            iconUrl = backupStore.iconUrl,
         )
         val existingStore = extensionStoreRepository.getAll().firstOrNull { it.indexUrl == indexUrl }
         extensionStoreRepository.upsert(
@@ -54,6 +55,7 @@ class ExtensionStoreRestorer(
         return incoming.copy(
             signingKey = incoming.signingKey.ifBlank { existing.signingKey },
             extensionListUrl = incoming.extensionListUrl ?: existing.extensionListUrl,
+            iconUrl = incoming.iconUrl ?: existing.iconUrl,
             isLegacy = existing.isLegacy && incoming.isLegacy,
         )
     }

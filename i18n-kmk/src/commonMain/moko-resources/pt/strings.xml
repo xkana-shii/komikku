@@ -194,4 +194,8 @@
     <string name="pref_discord_show_discord_button_summary">Exibe um botão para entrar no servidor do Discord</string>
     <string name="pref_webdav_username">Nome de Utilizador</string>
     <string name="pref_webdav_password">Palavra passe</string>
+    <!-- SyncYomi proxy headers -->
+    <string name="pref_sync_use_extra_headers">Usar cabeçalhos adicionais</string>
+    <string name="pref_sync_extra_headers">Cabeçalhos adicionais</string>
+    <string name="pref_sync_extra_headers_summ">Introduza os cabeçalhos do proxy como \"Nome: valor\", separados por vírgulas. Os valores não podem conter vírgulas</string>
 </resources>

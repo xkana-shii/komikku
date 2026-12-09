@@ -133,6 +133,9 @@ class SelectiveBackupTest {
         preferenceBackupCreator = mockk(relaxed = true),
         extensionStoresBackupCreator = mockk(relaxed = true),
         sourcesBackupCreator = mockk(relaxed = true),
+        // KUN -->
+        sourceCategoriesBackupCreator = mockk(relaxed = true),
+        // KUN <--
         backupFileValidator = mockk(relaxed = true),
         feedBackupCreator = mockk(relaxed = true),
         savedSearchBackupCreator = mockk(relaxed = true),

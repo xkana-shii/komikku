@@ -8,55 +8,68 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
-import eu.kanade.domain.source.interactor.GetSourceCategories
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+import tachiyomi.domain.source.repository.SourceCategoryRepository
 import tachiyomi.domain.source.service.SourceManager
 
 @AssistedInject
 class GlobalSearchViewModel(
     @Assisted initialQuery: String,
     @Assisted initialExtensionFilter: String?,
+    // SY -->
+    @Assisted initialCategoryId: Long?,
+    // SY <--
     sourcePreferences: SourcePreferences,
     sourceManager: SourceManager,
     extensionManager: ExtensionManager,
     networkToLocalManga: NetworkToLocalManga,
     getManga: GetManga,
     preferences: SourcePreferences,
-    // KNS -->
-    getSourceCategories: GetSourceCategories,
-    // KNS <--
+    // SY -->
+    sourceCategoryRepository: SourceCategoryRepository,
+    // SY <--
 ) : SearchViewModel(
-    initialState = State(searchQuery = initialQuery),
+    // SY -->
+    initialState = State(searchQuery = initialQuery, categoryFilter = initialCategoryId),
+    // SY <--
     sourcePreferences = sourcePreferences,
     sourceManager = sourceManager,
     extensionManager = extensionManager,
     networkToLocalManga = networkToLocalManga,
     getManga = getManga,
     preferences = preferences,
+    // SY -->
+    sourceCategoryRepository = sourceCategoryRepository,
+    // SY <--
 ) {
 
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
-        fun create(initialQuery: String, initialExtensionFilter: String?): GlobalSearchViewModel
+        // SY -->
+        fun create(initialQuery: String, initialExtensionFilter: String?, initialCategoryId: Long?): GlobalSearchViewModel
+        // SY <--
     }
 
     init {
         extensionFilter = initialExtensionFilter
-        if (initialQuery.isNotBlank() || !initialExtensionFilter.isNullOrBlank()) {
+        // SY -->
+        if (initialQuery.isNotBlank() || !initialExtensionFilter.isNullOrBlank() || initialCategoryId != null) {
+            // SY <--
             if (extensionFilter != null) {
                 // we're going to use custom extension filter instead
                 setSourceFilter(SourceFilter.All)
+            } /* SY --> */ else if (initialCategoryId != null) {
+                // a category filter narrows the sources
+                setSourceFilter(SourceFilter.All)
             }
+            // SY <--
             search()
         }
 
@@ -67,35 +80,8 @@ class GlobalSearchViewModel(
         // KMK <--
     }
 
-    // KNS -->
-    /** The Sources-tab categories offered as a search scope. */
-    val sourceCategories: StateFlow<List<String>> = getSourceCategories.subscribe()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    // KNS <--
-
     override suspend fun getEnabledSources(): List<Source> {
-        // KNS -->
-        val memberIds = sourcesInCategory(state.value.sourceCategory, sourcesInCategories)
-        // KNS <--
         return super.getEnabledSources()
             .filter { state.value.sourceFilter != SourceFilter.PinnedOnly || "${it.id}" in pinnedSources }
-            // KNS --> a blank category keeps the Pinned / All filter as it is
-            .filter { memberIds == null || it.id in memberIds }
-        // KNS <--
     }
-
-    // KNS -->
-    companion object {
-        /**
-         * The source ids filed under [category] in the Sources tab (`sourceId|category` entries);
-         * null for no category, so every source passes.
-         */
-        fun sourcesInCategory(category: String, sourcesInCategories: Set<String>): Set<Long>? {
-            if (category.isBlank()) return null
-            return sourcesInCategories.mapNotNullTo(mutableSetOf()) { entry ->
-                entry.substringBefore('|').takeIf { entry.substringAfter('|') == category }?.toLongOrNull()
-            }
-        }
-    }
-    // KNS <--
 }

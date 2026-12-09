@@ -86,7 +86,9 @@ import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialogHomeScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import eu.kanade.tachiyomi.util.system.launchOrToast
 import eu.kanade.tachiyomi.util.system.openInBrowser
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import exh.pagepreview.PagePreviewScreen
@@ -714,7 +716,7 @@ fun MangaDetailContent(
                     },
                     onEditClick = {
                         when (it) {
-                            EditCoverAction.EDIT -> getContent.launch("image/*")
+                            EditCoverAction.EDIT -> getContent.launchOrToast(context, "image/*")
                             EditCoverAction.DELETE -> vm.deleteCustomCover(context)
                             EditCoverAction.ADD_TO_LIBRARY -> vm.addToLibraryWarning(context)
                         }
@@ -766,7 +768,7 @@ fun MangaDetailContent(
                 mergedManga = successState.mergedData?.manga?.values?.toList()?.ifEmpty { null },
                 onDismissRequest = viewModel::dismissDialog,
                 onPositiveClick = viewModel::updateMangaInfo,
-                onCoverClick = { getContent.launch("image/*") },
+                onCoverClick = { getContent.launchOrToast(context, "image/*") },
                 onResetCoverClick = { coverVm.deleteCustomCover(context) },
             )
         }
@@ -858,13 +860,8 @@ private fun openMangaInWebView(navigator: Navigator, manga_: Manga?, source_: So
 
 @Suppress("LocalVariableName")
 private fun shareManga(context: Context, manga_: Manga?, source_: Source?) {
-    try {
-        getMangaUrl(manga_, source_)?.let { url ->
-            val intent = url.toUri().toShareIntent(context, type = "text/plain")
-            context.startActivity(intent)
-        }
-    } catch (e: Exception) {
-        context.toast(e.message)
+    getMangaUrl(manga_, source_)?.let { url ->
+        context.startActivityOrToast(url.toUri().toShareIntent(context, type = "text/plain"))
     }
 }
 

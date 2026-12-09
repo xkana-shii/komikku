@@ -3,17 +3,20 @@ CREATE TABLE saved_search(
     source INTEGER NOT NULL,
     name TEXT NOT NULL,
     query TEXT,
-    filters_json TEXT
+    filters_json TEXT,
+    search_order INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE UNIQUE INDEX saved_search_source_name_idx ON saved_search(source, name);
+
 selectBySource:
-SELECT * FROM saved_search WHERE source = :sourceId;
+SELECT * FROM saved_search WHERE source = :sourceId ORDER BY search_order;
 
 deleteBySource:
 DELETE FROM saved_search WHERE source = :sourceId;
 
 selectAll:
-SELECT * FROM saved_search;
+SELECT * FROM saved_search ORDER BY search_order;
 
 selectById:
 SELECT * FROM saved_search WHERE _id = :id;
@@ -26,11 +29,39 @@ SELECT source, name
 FROM saved_search;
 
 insert {
-    INSERT INTO saved_search (source, name, query, filters_json)
-    VALUES (:source, :name, :query, :filtersJson);
+    INSERT INTO saved_search (source, name, query, filters_json, search_order)
+    VALUES (:source, :name, :query, :filtersJson,
+        (SELECT COALESCE(MAX(search_order), 0) + 1 FROM saved_search WHERE source = :source));
 
     SELECT last_insert_rowid();
 }
+
+upsert:
+INSERT INTO saved_search(source, name, query, filters_json, search_order)
+VALUES (:source, :name, :query, :filtersJson,
+    (SELECT COALESCE(MAX(search_order), 0) + 1 FROM saved_search WHERE source = :source))
+ON CONFLICT(source, name) DO UPDATE SET
+    query = excluded.query,
+    filters_json = excluded.filters_json
+RETURNING _id;
+
+findId:
+SELECT _id
+FROM saved_search
+WHERE source = :source
+AND name = :name
+LIMIT 1;
+
+selectIdsBySource:
+SELECT _id
+FROM saved_search
+WHERE source = :sourceId
+ORDER BY search_order;
+
+updateOrder:
+UPDATE saved_search
+SET search_order = :order
+WHERE _id = :id;
 
 deleteById:
 DELETE FROM saved_search WHERE _id = :id;
@@ -38,7 +69,8 @@ DELETE FROM saved_search WHERE _id = :id;
 -- KUN -->
 update:
 UPDATE saved_search
-SET query = :query,
+SET name = :name,
+    query = :query,
     filters_json = :filtersJson
 WHERE _id = :id;
 -- KUN <--

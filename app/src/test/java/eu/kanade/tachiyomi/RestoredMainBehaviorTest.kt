@@ -6,7 +6,6 @@ import eu.kanade.presentation.browse.components.languageMark
 import eu.kanade.presentation.library.components.SubcategoryRowVisibility
 import eu.kanade.presentation.manga.components.ScanlatorStats
 import eu.kanade.presentation.manga.components.scanlatorStatsOf
-import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchViewModel
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuDoubleTapGestureGate
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuZoomGestures
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonScaleGesture
@@ -18,7 +17,6 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ScanlatorCoverage
-import tachiyomi.domain.source.interactor.UpdateSavedSearch
 import tachiyomi.presentation.core.icons.FlagEmoji
 
 // KNS -->
@@ -137,27 +135,6 @@ class RestoredMainBehaviorTest {
             WebtoonScaleGesture(accepted = false, quickScale = false)
         WebtoonScaleGesture.resolve(false, doubleTapZoomEnabled = false, pinchZoomEnabled = true, pointerCount = 2) shouldBe
             WebtoonScaleGesture(accepted = true, quickScale = false)
-    }
-
-    // Feeds (saved searches) -----------------------------------------------------------------------
-
-    @Test
-    fun `saving under an existing name replaces that saved search, otherwise a new one is added`() {
-        val searches = listOf(1L to "Romance", 2L to "Action")
-        UpdateSavedSearch.existingFor("Romance", searches) { it.second }?.first shouldBe 1L
-        UpdateSavedSearch.existingFor("  romance ", searches) { it.second }?.first shouldBe 1L
-        UpdateSavedSearch.existingFor("Drama", searches) { it.second } shouldBe null
-    }
-
-    // Global Search categories ---------------------------------------------------------------------
-
-    @Test
-    fun `a Global Search category limits the search to its sources, none keeps every source`() {
-        val entries = setOf("1|Manga", "2|Manga", "3|Novel", "x|Manga")
-        GlobalSearchViewModel.sourcesInCategory("", entries) shouldBe null
-        GlobalSearchViewModel.sourcesInCategory("Manga", entries) shouldBe setOf(1L, 2L)
-        GlobalSearchViewModel.sourcesInCategory("Novel", entries) shouldBe setOf(3L)
-        GlobalSearchViewModel.sourcesInCategory("Webtoon", entries) shouldBe emptySet()
     }
 
     private fun chapter(number: Double, scanlator: String?) =

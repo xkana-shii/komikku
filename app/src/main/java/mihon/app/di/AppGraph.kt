@@ -34,6 +34,7 @@ import eu.kanade.tachiyomi.data.download.DownloadWorker
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.data.library.MetadataUpdateWorker
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
+import eu.kanade.tachiyomi.data.sync.PendingTombstones
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.track.TrackerManager
@@ -81,10 +82,13 @@ import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMergeSettings
 import tachiyomi.domain.manga.interactor.GetMergedEntriesById
+import tachiyomi.domain.manga.interactor.GetMergedMangaById
 import tachiyomi.domain.manga.interactor.InsertFlatMetadata
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.interactor.ResetViewerFlags
+import tachiyomi.domain.manga.repository.FavoritesEntryRepository
 import tachiyomi.domain.source.repository.SavedSearchRepository
+import tachiyomi.domain.source.repository.SourceCategoryRepository
 import tachiyomi.domain.source.repository.SourceMigrationRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StoragePreferences
@@ -101,7 +105,9 @@ interface AppGraph : ViewModelGraph {
     fun inject(readerActivity: ReaderActivity)
     fun inject(baseOAuthLoginActivity: BaseOAuthLoginActivity)
     fun inject(libraryUpdateWorker: LibraryUpdateWorker)
+    // KNS -->
     fun inject(metadataUpdateWorker: MetadataUpdateWorker)
+    // KNS <--
     fun inject(backupRestoreWorker: BackupRestoreWorker)
     fun inject(backupCreateWorker: BackupCreateWorker)
     fun inject(delayedTrackingUpdateWorker: DelayedTrackingUpdateWorker)
@@ -186,6 +192,8 @@ interface AppGraph : ViewModelGraph {
     val getManga: GetManga
     val insertFlatMetadata: InsertFlatMetadata
     val getMergedEntriesById: GetMergedEntriesById
+    // A Komga track on a merged entry reads the merge's member mangas to find the entry it points at.
+    val getMergedMangaById: GetMergedMangaById
     val getMergeSettings: GetMergeSettings
     val networkToLocalManga: NetworkToLocalManga
     val updateMangaFromRemote: UpdateMangaFromRemote
@@ -198,11 +206,26 @@ interface AppGraph : ViewModelGraph {
     val savedSearchRepository: SavedSearchRepository
     val sourceMigrationRepository: SourceMigrationRepository
     // KUN -->
+    // Settings → Browse shows how many source categories exist; the row has no ViewModel, so the
+    // repository is reached through the graph like `historyRepository` below.
+    val sourceCategoryRepository: SourceCategoryRepository
+    // KUN <--
+    // KUN -->
+    // The `eh_alternatives` healing debug action has no ViewModel of its own.
+    val favoritesEntryRepository: FavoritesEntryRepository
+    // KUN <--
+    // KUN -->
     // Settings → Data can drop the history tombstones a service switch stranded; it has no
     // ViewModel of its own, so the repository is reached through the graph like the others above.
     val historyRepository: HistoryRepository
     // KUN <--
 
+    // KUN -->
+    // The queues of pending tombstones belong to the server they were recorded for:
+    // `App.onCreate` installs the drop-on-server-change collector, so the graph-scoped instance is
+    // the one every sync path must share.
+    val pendingTombstones: PendingTombstones
+    // KUN <--
     val json: Json
     val protoBuf: ProtoBuf
     val xml: XML

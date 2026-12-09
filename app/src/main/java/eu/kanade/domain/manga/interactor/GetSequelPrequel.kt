@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.network.NetworkHelper
 import exh.md.service.MangaDexService
 import exh.md.utils.MdConstants
+import exh.md.utils.MdPreferredTitle
 import exh.md.utils.MdUtil
 import exh.source.mangaDexSourceIds
 import kotlinx.coroutines.CancellationException
@@ -125,7 +126,7 @@ class GetSequelPrequel(
         return related.mapNotNull { (id, relation) ->
             val dto = titles[id] ?: return@mapNotNull null
             SequelPrequelEntry(
-                title = MdUtil.getTitleFromManga(dto.attributes, "en", true),
+                title = MdUtil.getTitleFromManga(dto.attributes, "en", MdPreferredTitle.EXTENSION),
                 url = "https://mangadex.org/title/$id",
                 relation = relation,
                 sourceUrl = MdUtil.buildMangaUrl(id),

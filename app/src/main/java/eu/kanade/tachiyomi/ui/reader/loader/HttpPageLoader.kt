@@ -17,14 +17,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import logcat.LogPriority
 import mihon.data.cache.ChapterCache
-import tachiyomi.core.common.util.system.logcat
 import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -37,6 +38,7 @@ internal class HttpPageLoader(
     private val chapterCache: ChapterCache,
     private val appScope: CoroutineScope,
     private val canLoadAhead: () -> Boolean,
+    private val isBeingRead: () -> Boolean,
     // SY -->
     private val readerPreferences: ReaderPreferences,
     sourcePreferences: SourcePreferences,
@@ -64,6 +66,10 @@ internal class HttpPageLoader(
     private var chunkProcessJob: Job? = null
     private val downloadJobs = ConcurrentHashMap<Int, Job>()
 
+    /** The page being read, which downloads are planned around. */
+    @Volatile
+    private var selectedIndex = -1
+
     override var isLocal: Boolean = false
 
     /**
@@ -76,17 +82,12 @@ internal class HttpPageLoader(
         // SY -->
         return pages.mapIndexed { index, page ->
             // Don't trust sources and use our own indexing
-            ReaderPage(index, page.url, page.imageUrl).also {
-                // Loading starts below, before ChapterLoader gets to set this, and chapter is a lateinit
-                it.chapter = chapter
-            }
+            ReaderPage(index, page.url, page.imageUrl)
         }
             .also {
-                // KUN -->
-                // Start loading the first pages in the background. The aggressive-loading option widens the
-                // window inside loadByRollingChunked.
-                it.loadByRollingChunked(0, 1, 1)
-                // KUN <--
+                // Nothing loads ahead until the chapter is read, so a preloaded one only loads what the viewer asks
+                // for, near where it's being read
+                selectedIndex = minOf(chapter.requestedPage, it.lastIndex)
             }
         // SY <--
     }
@@ -95,7 +96,43 @@ internal class HttpPageLoader(
      * Loads a page through the rolling chunk schedule. Handles re-enqueueing pages if they were evicted
      * from the cache.
      */
-    override suspend fun loadPage(page: ReaderPage) = withContext(Dispatchers.IO) {
+    override suspend fun loadPage(page: ReaderPage) {
+        withContext(Dispatchers.IO) {
+            requeueIfNeeded(page)
+            // Others wait for the selected page rather than for the chain, which reaches pages before it last, and
+            // without load ahead only those near it
+            downloadJobs[selectedIndex]?.join()
+            launchLoadOnce(page)
+        }
+    }
+
+    override fun onPageSelected(page: ReaderPage) {
+        selectedIndex = page.index
+        scope.launch {
+            requeueIfNeeded(page)
+            synchronized(chunkProcessLock) {
+                // A newer selection plans instead, else this one would cancel its downloads
+                if (page.index != selectedIndex) return@launch
+                // Planning the chunks walks the whole chapter, so don't make the page being read wait on it
+                launchLoadOnce(page)
+                // Alone in the first chunk, so it has the connection to itself and shows sooner
+                // KUN -->
+                // A flat chunk size: the reader thread semaphore already bounds how many downloads run at once.
+                chapter.pages.orEmpty().loadByRollingChunked(page.index, 1, 5) { chunks ->
+                    // KUN <--
+                    val continueLoading = chunks.take(3).flatten().map { it.index }.toSet()
+                    // Not removed: a cancelled download keeps its page's status until it ends, so a new one queues
+                    // behind it
+                    downloadJobs.filterKeys { it !in continueLoading }.values.forEach { it.cancel() }
+                }
+            }
+        }
+    }
+
+    /**
+     * Puts [page] back in the queue if it failed or its image was evicted from the cache.
+     */
+    private suspend fun requeueIfNeeded(page: ReaderPage) {
         val imageUrl = page.imageUrl
 
         // Check if the image has been deleted
@@ -106,27 +143,6 @@ internal class HttpPageLoader(
         // Automatically retry failed pages when subscribed to this page
         if (page.status is Page.State.Error) {
             page.status = Page.State.Queue
-        }
-
-        // Start the page being read before anything else. Planning the chunks walks the whole chapter and takes
-        // chunkProcessLock, and the chain only reaches this page once it has, so don't make it wait on either.
-        // KNS -->
-        // A prefetch of this page may still be waiting for a download slot behind slower pages (slots are handed
-        // out first come first served). The page being viewed must not queue behind them: drop that waiting job
-        // and load the page right away, outside the slot limit.
-        downloadJobs[page.index]?.takeIf { it.isActive && page.status == Page.State.Queue }?.let {
-            downloadJobs.remove(page.index, it)
-            it.cancel()
-        }
-        launchLoadOnce(page, priority = true)
-        // KNS <--
-
-        val pages = page.chapter.pages.orEmpty()
-        if (page.index !in pages.indices) return@withContext
-        pages.loadByRollingChunked(page.index, 3, 5) { chunks ->
-            val continueLoading = chunks.take(2).flatten().map { it.index }.toSet()
-            downloadJobs.keys.filter { it !in continueLoading }
-                .forEach { downloadJobs.remove(it)?.cancel() }
         }
     }
 
@@ -197,29 +213,32 @@ internal class HttpPageLoader(
      * Starts loading [page] unless it's already loaded or a load is already in flight for it. Claiming the slot and
      * starting the job has to be atomic, otherwise two chunk chains can both launch the same page.
      */
-    private fun launchLoadOnce(
-        page: ReaderPage,
-        /* KUN --> */
-        force: Boolean = false /* KUN <-- */,
-        // KNS -->
-        priority: Boolean = false,
-        // KNS <--
-    ): Job? {
+    private fun launchLoadOnce(page: ReaderPage, /* KUN --> */ force: Boolean = false /* KUN <-- */): Job? {
         val pageIndex = page.index
         // A page another chain is already loading still counts towards this chunk, otherwise the chain moves on
-        // and starts the next chunk while it's in flight
-        downloadJobs[pageIndex]?.takeIf { it.isActive }?.let { return it }
-        if (page.status !is Page.State.Queue && page.status !is Page.State.Error) return null
+        // and starts the next chunk while it's in flight. Not isActive, which is also false before a claimed job
+        // starts.
+        val previous = downloadJobs[pageIndex]
+        if (previous != null && !previous.isCancelled && !previous.isCompleted) return previous
+        if (previous == null && page.status !is Page.State.Queue && page.status !is Page.State.Error) return null
 
         // KUN -->
-        val job = scope.launch(start = CoroutineStart.LAZY) { internalLoadPage(page, force, priority) }
+        // A cancelled download only puts its page back in the queue once it ends
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            previous?.join()
+            if (page.status is Page.State.Queue || page.status is Page.State.Error) internalLoadPage(page, force)
+        }
         // KUN <--
-        val running = downloadJobs.putIfAbsent(pageIndex, job)
-        if (running != null) {
+        val claimed = if (previous == null) {
+            downloadJobs.putIfAbsent(pageIndex, job) == null
+        } else {
+            downloadJobs.replace(pageIndex, previous, job)
+        }
+        if (!claimed) {
             job.cancel()
-            // Hand back the in flight job so the chunk still waits for this page and the chunk size keeps bounding
-            // how many downloads run at once
-            return running
+            // Another chain claimed it first, so hand back its job and the chunk size keeps bounding how many
+            // downloads run at once
+            return launchLoadOnce(page, force)
         }
         job.invokeOnCompletion { downloadJobs.remove(pageIndex, job) }
         job.start()
@@ -248,8 +267,9 @@ internal class HttpPageLoader(
         // KUN <--
         val chunks = buildList {
             items.getOrNull(index)?.let(::add)
-            items.getOrNull(index - 1)?.let(::add)
+            // Next before previous, as reading goes forward
             items.getOrNull(index + 1)?.let(::add)
+            items.getOrNull(index - 1)?.let(::add)
             // `items.lastIndex`, not the list being built, whose lastIndex is at most 2 here
             if (index < items.lastIndex - 1) {
                 items.subList(index + 2, items.size).let(::addAll)
@@ -262,11 +282,13 @@ internal class HttpPageLoader(
             .rollingChunked(chunkStartSize, chunkEndSize)
             .also(onNewChunks)
 
-        // Every visible page holder calls loadPage, so this runs concurrently
+        // getPages and selections plan from different threads
         synchronized(chunkProcessLock) {
             chunkProcessJob?.cancel()
             chunkProcessJob = scope.launch {
                 for (chunk in chunks) {
+                    // Left for another chapter, which gets the bandwidth
+                    if (!isBeingRead()) break
                     // KUN -->
                     val jobs = chunk.mapNotNull { page -> launchLoadOnce(page, force) }
                     // KUN <--
@@ -304,26 +326,11 @@ internal class HttpPageLoader(
      *
      * @param page the page whose source image has to be downloaded.
      */
-    private suspend fun internalLoadPage(page: ReaderPage, force: Boolean = false, priority: Boolean = false) {
+    private suspend fun internalLoadPage(page: ReaderPage, force: Boolean = false) {
         // EXH -->
         // KUN -->
         // Bound concurrent downloads to the user's reader thread count.
-        // KNS -->
-        if (priority) {
-            // The page being viewed is never held back by prefetches that already hold every slot
-            internalLoadPageImpl(page, force)
-            return
-        }
-        val queuedAt = System.nanoTime()
-        downloadSemaphore.withPermit {
-            val waitedMs = (System.nanoTime() - queuedAt) / 1_000_000
-            // Only noteworthy waits are logged, to keep normal reading quiet
-            if (waitedMs > SLOW_QUEUE_LOG_MS) {
-                logcat(LogPriority.DEBUG) { "Reader: page ${page.index} waited ${waitedMs}ms for a download slot" }
-            }
-            internalLoadPageImpl(page, force)
-        }
-        // KNS <--
+        downloadSemaphore.withPermit { internalLoadPageImpl(page, force) }
         // KUN <--
         // EXH <--
     }
@@ -337,8 +344,11 @@ internal class HttpPageLoader(
             val imageUrl = page.imageUrl!!
 
             val file = chapterCache.getImageFile(imageUrl).takeUnless { force } ?: run {
-                val live = page.downloadStream
-                page.status = Page.State.DownloadImage
+                // Together, so a viewer can't attach a stream after this took the page's
+                val live = synchronized(page) {
+                    page.status = Page.State.DownloadImage
+                    page.downloadStream
+                }
                 try {
                     // SY -->
                     val imageResponse = source.getImage(page, dataSaver = dataSaver)
@@ -365,10 +375,12 @@ internal class HttpPageLoader(
             page.status = Page.State.Ready
         } catch (e: Throwable) {
             page.downloadStream = null
-            if (e is CancellationException) {
+            // Also when not a CancellationException, as cancelling the call fails its read with an IOException
+            if (e is CancellationException || !currentCoroutineContext().isActive) {
                 // Chunk chains get cancelled on every page turn, so a cancelled page isn't an error. Put it back in
                 // the queue, otherwise it's stuck in a state no later pass will pick up.
                 page.status = Page.State.Queue
+                currentCoroutineContext().ensureActive()
                 throw e
             }
             page.status = Page.State.Error(e)
@@ -381,8 +393,13 @@ internal class HttpPageLoader(
             // KUN -->
             // Load the page immediately instead of waiting for the rolling chunk schedule
             val pageIndex = page.index
-            downloadJobs.remove(pageIndex)?.cancel()
-            scope.launch { internalLoadPage(page, force = true) }.trackAsDownloadJob(pageIndex)
+            val previous = downloadJobs[pageIndex]?.also { it.cancel() }
+            scope.launch {
+                // Or its end would overwrite this load's status
+                previous?.join()
+                internalLoadPage(page, force = true)
+            }
+                .trackAsDownloadJob(pageIndex)
             // KUN <--
         }
     }
@@ -400,7 +417,3 @@ internal fun retryNeedsQueue(status: Page.State): Boolean = status == Page.State
 // KUN <--
 
 private const val LIMITED_PAGES_AHEAD = 4
-
-// KNS -->
-private const val SLOW_QUEUE_LOG_MS = 1_000L
-// KNS <--

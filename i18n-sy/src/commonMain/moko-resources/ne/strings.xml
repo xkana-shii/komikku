@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="action_search_manually">आफैले खोज्नुहोस्</string>
-    <string name="action_copy_now">अहिले प्रतिलिपि गर्नुहोस्</string>
-    <string name="action_start_reading">पढ्न सुरु गर्नुहोस्</string>
     <string name="entry_type_manga">माङ्गा</string>
     <string name="entry_type_manhwa">मान्ह्वा</string>
     <string name="entry_type_manhua">मान्हुवा</string>
@@ -12,8 +9,6 @@
     <string name="requires_login">लगइन आवश्यक छ</string>
     <string name="use_original_images">मूल चित्रहरू प्रयोग गर्नुहोस्</string>
     <string name="use_original_images_on">हाल मूल चित्रहरू प्रयोग गर्दै</string>
-    <string name="action_skip_entry">स्थानान्तरण नगर्नुहोस्</string>
-    <string name="action_migrate_now">अहिले नै स्थानान्तरण गर्नुहोस्</string>
     <string name="action_edit_info">जानकारी सम्पादन गर्नुहोस्</string>
     <string name="pref_category_all_sources">सबै स्रोतहरू</string>
     <string name="show_japanese_titles_option_1">हाल खोज परिणामहरूमा जापानी शीर्षकहरू देखाउँदै। यसलाई परिवर्तन गरेपछि अध्याय क्यास खाली गर्नुहोस् (उन्नत सेक्सनमा)</string>
@@ -42,7 +37,6 @@
     <string name="tag_filtering_threshhold_error">-9999 र 0 को बीचमा हुनुपर्छ!</string>
     <string name="artist">कलाकार</string>
     <string name="author">लेखक</string>
-    <string name="clear_db_exclude_read">अध्याय पढिएका इन्ट्रीहरू राख्नुहोस्</string>
     <string name="gallery_update_checker">ग्यालरी अपडेट जाँचकर्ता</string>
     <string name="eh_image_quality_780">780x</string>
     <string name="eh_image_quality_auto">अटो</string>
@@ -104,4 +98,11 @@
     <string name="gallery_updater_stats_time">\nपछिल्लो समय जाँच गरिएका ग्यालरीहरू:\n- घण्टा: %1$d\n- 6 घण्टा: %2$d\n- 12 घण्टा: %3$d\n- दिन: %4$d\n- 2 दिन: %5$d\n- हप्ता: %6$d\n- महिना: %7$d\n- वर्ष: %8$d</string>
     <string name="settings_profile_note_message">एपले अब E-Hentai र ExHentai मा एप प्रदर्शन सुधार गर्न नयाँ सेटिंग्स प्रोफाइल थप्नेछ। कृपया दुबै साइटमा तीन भन्दा कम प्रोफाइलहरू भएको सुनिश्चित गर्नुहोस्।\n\nयदि तपाईंलाई सेटिङ प्रोफाइलहरू के हुन् भन्ने थाहा छैन भने, त्यसले सायद केही फरक पार्दैन, केवल \'ठीक छ\' मा थिच्नुहोस्।</string>
     <string name="eh_settings_configuration_failed_message">कन्फिगरेसन प्रक्रियाको क्रममा त्रुटि भयो: %1$s</string>
+    <string name="action_stop">रोक्नुहोस्</string>
+    <string name="action_search_manually">आफैले खोज्नुहोस्</string>
+    <string name="action_copy_now">अहिले प्रतिलिपि गर्नुहोस्</string>
+    <string name="action_start_reading">पढ्न सुरु गर्नुहोस्</string>
+    <string name="action_skip_entry">स्थानान्तरण नगर्नुहोस्</string>
+    <string name="action_migrate_now">अहिले नै स्थानान्तरण गर्नुहोस्</string>
+    <string name="clear_db_exclude_read">अध्याय पढिएका इन्ट्रीहरू राख्नुहोस्</string>
 </resources>

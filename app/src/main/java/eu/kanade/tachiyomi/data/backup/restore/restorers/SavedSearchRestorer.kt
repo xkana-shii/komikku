@@ -26,6 +26,17 @@ class SavedSearchRestorer(
                 EXHMigrations.migrateBackupSavedSearch(it)
                 // KMK <--
             }
+            // KUN -->
+            // A restore payload can carry several saved searches that share a (source, name)
+            // pair — pre-upgrade backups provably do, which is why migration 69 dedupes. The
+            // unique index on saved_search(source, name) rejects the second row, and a throw
+            // here aborts the whole restore (restoreSavedSearches runs first inside
+            // BackupRestorer's coroutineScope) and therefore every sync run. Collapse the
+            // incoming list first: the last row wins, matching upstream's upsert/overwrite
+            // semantics, before merging with the current DB.
+            .associateBy { it.source to it.name }
+            .values
+            // KUN <--
             .forEach { backupSavedSearch ->
                 val key = backupSavedSearch.source to backupSavedSearch.name
                 val existing = currentSavedSearchesMap[key]
@@ -35,10 +46,10 @@ class SavedSearchRestorer(
                 if (existing != null) {
                     if (existing.query != query || existing.filtersJson != filtersJson) {
                         savedSearchRepository.update(
-                            existing.copy(
-                                query = query,
-                                filtersJson = filtersJson,
-                            ),
+                            id = existing.id,
+                            name = existing.name,
+                            query = query,
+                            filtersJson = filtersJson,
                         )
                     }
                 } else {

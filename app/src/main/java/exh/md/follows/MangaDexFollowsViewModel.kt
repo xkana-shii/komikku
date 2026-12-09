@@ -37,10 +37,15 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.interactor.CountFeedSavedSearchBySourceId
 import tachiyomi.domain.source.interactor.DeleteSavedSearchById
 import tachiyomi.domain.source.interactor.GetRemoteManga
+import tachiyomi.domain.source.interactor.GetSavedSearchById
+import tachiyomi.domain.source.interactor.InsertFeedSavedSearch
 import tachiyomi.domain.source.interactor.InsertSavedSearch
+import tachiyomi.domain.source.interactor.ReorderSavedSearch
 import tachiyomi.domain.source.interactor.UpdateSavedSearch
+import tachiyomi.domain.source.interactor.UpsertSavedSearch
 import tachiyomi.domain.source.repository.SourcePagingSource
 import tachiyomi.domain.source.service.SourceManager
 
@@ -68,9 +73,12 @@ class MangaDexFollowsViewModel(
     getFlatMetadataById: GetFlatMetadataById,
     deleteSavedSearchById: DeleteSavedSearchById,
     insertSavedSearch: InsertSavedSearch,
-    // KNS -->
+    getSavedSearchById: GetSavedSearchById,
     updateSavedSearch: UpdateSavedSearch,
-    // KNS <--
+    upsertSavedSearch: UpsertSavedSearch,
+    countFeedSavedSearchBySourceId: CountFeedSavedSearchBySourceId,
+    insertFeedSavedSearch: InsertFeedSavedSearch,
+    reorderSavedSearch: ReorderSavedSearch,
     getExhSavedSearch: GetExhSavedSearch,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : BrowseSourceViewModel(
@@ -100,9 +108,12 @@ class MangaDexFollowsViewModel(
     getFlatMetadataById = getFlatMetadataById,
     deleteSavedSearchById = deleteSavedSearchById,
     insertSavedSearch = insertSavedSearch,
-    // KNS -->
+    getSavedSearchById = getSavedSearchById,
     updateSavedSearch = updateSavedSearch,
-    // KNS <--
+    upsertSavedSearch = upsertSavedSearch,
+    countFeedSavedSearchBySourceId = countFeedSavedSearchBySourceId,
+    insertFeedSavedSearch = insertFeedSavedSearch,
+    reorderSavedSearch = reorderSavedSearch,
     getExhSavedSearch = getExhSavedSearch,
 ) {
 

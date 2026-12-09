@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -49,7 +51,8 @@ fun CategoryCreateDialog(
     alreadyExistsError: StringResource = MR.strings.error_category_exists,
     // SY <--
 ) {
-    var name by remember { mutableStateOf("") }
+    val nameState = rememberTextFieldState()
+    val name = nameState.text.toString()
 
     val focusRequester = remember { FocusRequester() }
     val nameAlreadyExists = remember(name) { categories.contains(name) }
@@ -86,8 +89,7 @@ fun CategoryCreateDialog(
                 OutlinedTextField(
                     modifier = Modifier
                         .focusRequester(focusRequester),
-                    value = name,
-                    onValueChange = { name = it },
+                    state = nameState,
                     label = {
                         Text(text = stringResource(MR.strings.name))
                     },
@@ -102,7 +104,7 @@ fun CategoryCreateDialog(
                         Text(text = stringResource(msgRes))
                     },
                     isError = name.isNotEmpty() && nameAlreadyExists,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
                 // SY -->
             }
@@ -124,8 +126,9 @@ fun CategoryRenameDialog(
     categories: List<String>,
     category: String,
 ) {
-    var name by remember { mutableStateOf(category) }
-    var valueHasChanged by remember { mutableStateOf(false) }
+    val nameState = rememberTextFieldState(category)
+    val name = nameState.text.toString()
+    val valueHasChanged = name != category
 
     val focusRequester = remember { FocusRequester() }
     val nameAlreadyExists = remember(name) { categories.contains(name) }
@@ -154,11 +157,7 @@ fun CategoryRenameDialog(
         text = {
             OutlinedTextField(
                 modifier = Modifier.focusRequester(focusRequester),
-                value = name,
-                onValueChange = {
-                    valueHasChanged = name != it
-                    name = it
-                },
+                state = nameState,
                 label = { Text(text = stringResource(MR.strings.name)) },
                 supportingText = {
                     val msgRes = if (valueHasChanged && nameAlreadyExists) {
@@ -169,7 +168,7 @@ fun CategoryRenameDialog(
                     Text(text = stringResource(msgRes))
                 },
                 isError = valueHasChanged && nameAlreadyExists,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
             )
         },
     )

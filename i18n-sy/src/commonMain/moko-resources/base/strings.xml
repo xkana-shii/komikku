@@ -324,9 +324,12 @@
     <string name="eh_autoscroll">Autoscroll</string>
     <string name="eh_retry_all">Retry all</string>
     <string name="eh_boost_page">Boost page</string>
-    <string name="eh_autoscroll_help">Autoscroll help</string>
-    <string name="eh_autoscroll_help_message">Automatically scroll to the next page in the specified interval. Interval is specified in seconds.</string>
-    <string name="eh_autoscroll_freq_invalid">Invalid frequency</string>
+    <string name="eh_autoscroll_gestures">Autoscroll gestures</string>
+    <string name="eh_autoscroll_gestures_help_message">Autoscroll on:\n- Tap to pause or resume\n- Swipe up or down to adjust speed\n- Drag with two fingers to scroll manually\n- Swipe sideways to stop\n\nAutoscroll off:\n- Swipe sideways to start, if auto scroll controls are on\n\nClose the reader menu to use gestures.</string>
+    <string name="eh_autoscroll_gesture_toasts">Gesture toasts</string>
+    <string name="eh_autoscroll_gesture_toasts_help_message">When this option is enabled, the reader shows toast messages after autoscroll gestures perform actions such as start, pause, resume, stop, speed changes, or moving through the chapter.
+
+When this option is disabled, the gestures still work the same way, but those informational toast messages are not shown.</string>
     <string name="eh_retry_all_help">Retry all help</string>
     <string name="eh_retry_all_help_message">Re-add all failed pages to the download queue.</string>
     <string name="eh_boost_page_help">Boost page help</string>
@@ -421,6 +424,7 @@
 
     <!-- Saved Searches -->
     <string name="saved_searches">Saved Searches</string>
+    <string name="saved_searches_manage">Manage saved searches</string>
     <string name="save_search">Save current search query?</string>
     <string name="save_search_hint">My search name</string>
     <string name="save_search_failed_to_load">Failed to load saved searches!</string>
@@ -429,10 +433,20 @@
     <string name="save_search_delete_message">Are you sure you wish to delete your saved search query: \'%1$s\'?</string>
     <string name="save_search_invalid">Saved search invalid, filters have changed</string>
     <string name="save_search_invalid_name">Invalid saved search name</string>
+    <string name="save_search_rename">Rename</string>
+    <string name="save_search_update">Update filters</string>
+    <string name="save_search_update_message">This will update the saved search\'s query and filters.</string>
+    <string name="save_search_add_to_feed">Add to feed</string>
+    <string name="save_search_reorder">Reorder</string>
+    <string name="save_search_reorder_done">Done</string>
 
     <!-- Source Categories -->
+    <string name="source_categories">Source categories</string>
     <string name="no_source_categories">No source categories available</string>
     <string name="invalid_category_name">Invalid category name</string>
+    <string name="pref_source_category_counts">Show source counts in categories</string>
+    <string name="pref_source_category_counts_summary">Show the number of sources in each category header</string>
+    <string name="add_category_hint">New category name</string>
 
     <!-- Feed Tab -->
     <string name="feed">Feed</string>
@@ -454,7 +468,7 @@
     <!-- Extension section -->
     <string name="ext_redundant">Redundant</string>
     <!-- KMK -> -->
-    <string name="redundant_extension_message">This extension is redundant and will not be used inside this version of Komikku.</string>
+    <string name="redundant_extension_message">This extension is redundant and will not be used inside this version of Komikun.</string>
     <!-- KMK <- -->
 
     <!-- Migration -->
@@ -527,6 +541,8 @@
     <string name="favorites_sync_syncing_category_names">Updating category names</string>
     <string name="favorites_sync_cleaning_up">Cleaning up</string>
     <string name="favorites_sync_complete">Sync complete!</string>
+    <string name="favorites_sync_cancelled">Sync cancelled</string>
+    <string name="favorites_sync_cancelled_message">The favorites sync was stopped. Progress is saved — start a new sync to continue where it left off.</string>
     <string name="favorites_sync_ignoring_exception">Ignoring exception!</string>
     <string name="favorites_sync_sync_error">Sync error!</string>
     <string name="favorites_sync_unknown_error">Unknown error: %1$s</string>
@@ -746,4 +762,7 @@
 
     <!-- Humanize time -->
     <string name="humanize_fallback">moments ago</string>
+    <string name="eh_autoscroll_help">Autoscroll help</string>
+    <string name="eh_autoscroll_help_message">Automatically scroll to the next page in the specified interval. Interval is specified in seconds.</string>
+    <string name="eh_autoscroll_freq_invalid">Invalid frequency</string>
 </resources>

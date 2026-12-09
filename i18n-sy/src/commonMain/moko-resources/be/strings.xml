@@ -254,9 +254,6 @@
     <string name="eh_autoscroll">Аўтапракрутка</string>
     <string name="eh_retry_all">Паўтарыць усё</string>
     <string name="eh_boost_page">Паскарэнне старонкі</string>
-    <string name="eh_autoscroll_help">Аўтапракрутка (Даведка)</string>
-    <string name="eh_autoscroll_help_message">Аўтаматычна гартаць да наступнай старонкі праз зададзены інтэрвал (у секундах).</string>
-    <string name="eh_autoscroll_freq_invalid">Недапушчальная частата</string>
     <string name="eh_retry_all_help">Паўтарыць усё (Даведка)</string>
     <string name="eh_retry_all_help_message">Паўторна дадаць усе няўдалыя старонкі ў чаргу спампоўкі.</string>
     <string name="eh_boost_page_help">Паскарэнне старонкі (Даведка)</string>
@@ -543,4 +540,7 @@
     <string name="include_all_read_entries">Улічваць усе прачытаныя творы</string>
     <string name="ignore_non_library_entries">Ігнараваць творы па-за бібліятэкай</string>
     <string name="humanize_fallback">толькі што</string>
+    <string name="eh_autoscroll_help">Аўтапракрутка (Даведка)</string>
+    <string name="eh_autoscroll_help_message">Аўтаматычна гартаць да наступнай старонкі праз зададзены інтэрвал (у секундах).</string>
+    <string name="eh_autoscroll_freq_invalid">Недапушчальная частата</string>
 </resources>

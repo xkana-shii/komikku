@@ -23,10 +23,24 @@ data class Backup(
     @ProtoNumber(610) var backupFeeds: List<BackupFeed> = emptyList(),
     // KMK <--
     // KUN -->
+    // SY's source categories ride the backup as one versioned unit (name, order, source set).
+    // The number is upstream TachiyomiSY's, not a komi-kun allocation: a SyncYomi server implements
+    // SY's schema, so the legacy (non-items) answer must travel at `602` or it is invisible to the
+    // server. Upstream numbers win over the fork block (AGENTS.md "Backup protobuf field numbers").
+    @EncodeDefault
+    @ProtoNumber(602) var backupSourceCategories: List<BackupSourceCategory> = emptyList(),
     // Explicit tombstones a SyncYomi v2 delta carries. `11000` is SyncYomi's own root-envelope
     // band, outside komi-kun's `10000-10999` fork block; see AGENTS.md "Backup protobuf field
     // numbers". A server that predates the field sends none, and the full-snapshot heuristic
     // remains the fallback for it.
     @ProtoNumber(11000) var deletions: List<BackupDeletedItem> = emptyList(),
+    /**
+     * The client-defined sync items a server that lists the `items` capability stores. Ported from
+     * TachiyomiSY (jobobby04/TachiyomiSY#1723) at upstream SY's number `11001` (`deletions` is
+     * `11000`): the same reason as `backupSourceCategories` above — a SyncYomi server decodes the
+     * items from that tag, so a fork number would hide every item from it. `11001` sits inside
+     * SyncYomi's own `11000-11099` root-envelope band, outside komi-kun's `10000-10999` block.
+     */
+    @ProtoNumber(11001) var syncItems: List<BackupSyncItem> = emptyList(),
     // KUN <--
 )

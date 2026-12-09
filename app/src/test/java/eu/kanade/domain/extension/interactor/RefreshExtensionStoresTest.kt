@@ -51,6 +51,9 @@ class RefreshExtensionStoresTest {
         contact = ExtensionStore.Contact(website = indexUrl, discord = null),
         isLegacy = false,
         extensionListUrl = null,
+        // KUN -->
+        iconUrl = null,
+        // KUN <--
     )
 
     private companion object {

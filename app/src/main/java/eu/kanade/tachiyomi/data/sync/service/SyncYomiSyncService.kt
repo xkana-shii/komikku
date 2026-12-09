@@ -3,10 +3,19 @@ package eu.kanade.tachiyomi.data.sync.service
 import android.content.Context
 import android.os.Build
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.sync.ITEM_KIND_SOURCE_CATEGORY
+import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
+import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.data.sync.chapterTombstoneKey
 import eu.kanade.tachiyomi.data.sync.dropTombstonedHistory
+import eu.kanade.tachiyomi.data.sync.fingerprintsFor
+import eu.kanade.tachiyomi.data.sync.fullSyncDue
+import eu.kanade.tachiyomi.data.sync.settingsCoverage
+import eu.kanade.tachiyomi.data.sync.sourceCategoryItemKey
+import eu.kanade.tachiyomi.data.sync.withoutDeletedSourceCategories
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
@@ -33,10 +42,61 @@ import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.history.repository.PendingHistoryDeletion
 import tachiyomi.i18n.MR
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
+
+// KUN -->
+/**
+ * A failed SyncYomi request or answer. [statusCode] is the HTTP status when the server answered one;
+ * `SyncManager` uses it to tell a permanent rejection (a force push that can never fit) from a
+ * transient failure. File-level so the request-header builder below can raise the same error.
+ */
+internal class SyncYomiException(message: String?, val statusCode: Int? = null) : Exception(message)
+
+/** The app name a sync request identifies itself with. */
+internal const val SYNC_APP_NAME = "Komikun"
+
+/** The version a sync request reports: the nightly's own version name already carries its build count. */
+internal fun syncAppVersion(versionName: String): String = versionName
+
+/**
+ * The headers every SyncYomi request carries: the device identity, the app's name and version, and
+ * the user's extra proxy headers while that switch is on.
+ */
+internal fun syncRequestHeaders(
+    apiKey: String,
+    deviceId: String,
+    deviceName: String,
+    appVersion: String,
+    extraHeadersEnabled: Boolean = false,
+    extraHeaders: String = "",
+): Headers.Builder {
+    val headers = try {
+        Headers.Builder()
+            .add("X-API-Token", apiKey)
+            .add("X-Device-ID", deviceId)
+            .add("X-Device-Name", deviceName)
+            .add("X-App-Name", SYNC_APP_NAME)
+            .add("X-App-Version", appVersion)
+    } catch (e: IllegalArgumentException) {
+        throw SyncYomiException(INVALID_SYNC_HEADER_MESSAGE)
+    }
+    if (!extraHeadersEnabled) return headers
+    val pairs = try {
+        extraHeaderPairs(extraHeaders)
+    } catch (e: IllegalArgumentException) {
+        throw SyncYomiException(e.message)
+    }
+    pairs.forEach { (name, value) ->
+        try {
+            headers.add(name, value)
+        } catch (e: IllegalArgumentException) {
+            throw SyncYomiException(INVALID_EXTRA_HEADER_MESSAGE)
+        }
+    }
+    return headers
+}
+// KUN <--
 
 class SyncYomiSyncService(
     context: Context,
@@ -72,19 +132,9 @@ class SyncYomiSyncService(
         // library), so they use `syncClient` below.
         val QUICK_TIMEOUT = 30.seconds
         // KUN <--
-        val FULL_SYNC_INTERVAL = 24.hours
         // SY <--
     }
     // KMK <--
-
-    private class SyncYomiException(
-        message: String?,
-        // KUN -->
-        // The HTTP status of a failed request, when there was one. SyncManager uses it to tell a
-        // permanent rejection (a force push that can never fit) from a transient failure.
-        val statusCode: Int? = null,
-        // KUN <--
-    ) : Exception(message)
 
     @Serializable
     private data class SyncEvent(
@@ -156,13 +206,22 @@ class SyncYomiSyncService(
      * Protocol v2: the server merges. We upload what changed since the last successful sync (or the whole
      * library when [full]) and restore whatever the server says we are missing. No local merge.
      */
-    private suspend fun doSyncV2(syncData: SyncData, full: Boolean): SyncResult {
+    private suspend fun doSyncV2(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult {
         val backup = syncData.backup ?: return SyncResult(null, changed = false, protocolV2 = true)
         val host = syncPreferences.clientHost.get()
         val apiKey = syncPreferences.clientAPIKey.get()
 
         // SY -->
-        submitDeletedItems(host, apiKey)
+        // KUN -->
+        // The source category deletions submitted here are the ones whose items must not be uploaded
+        // again in the same run, or the server would recreate the rows the tombstones remove.
+        val submittedSourceCategories = if (itemsMode) {
+            syncPreferences.pendingSourceCategoryDeletions().mapTo(mutableSetOf()) { it.uid }
+        } else {
+            emptySet()
+        }
+        // KUN <--
+        submitDeletedItems(host, apiKey, sourceCategoriesAsItems = itemsMode)
         // SY <--
 
         // KUN -->
@@ -184,6 +243,18 @@ class SyncYomiSyncService(
             emptySet()
         }
         // KUN <--
+        // KUN -->
+        // Source category tombstones ride the same merge request as the library-category ones: the
+        // legacy shape is the header, and a server that does not list the `items` capability only
+        // knows that one.
+        val pendingDeletedSourceCategories = if (
+            syncPreferences.getSyncSettings().sourceCategories && !itemsMode
+        ) {
+            syncPreferences.pendingSourceCategoryUids()
+        } else {
+            emptySet()
+        }
+        // KUN <--
         val headersBuilder = baseHeaders(apiKey)
             .add("X-Sync-Cursor", syncPreferences.syncCursor.get().toString())
             .add("X-Sync-Full", full.toString())
@@ -191,8 +262,19 @@ class SyncYomiSyncService(
         if (pendingDeleted.isNotEmpty()) {
             headersBuilder.add("X-Sync-Deleted-Categories", pendingDeleted.joinToString(","))
         }
+        // KUN -->
+        if (pendingDeletedSourceCategories.isNotEmpty()) {
+            headersBuilder.add("X-Sync-Deleted-Source-Categories", pendingDeletedSourceCategories.joinToString(","))
+        }
+        // KUN <--
 
-        val body = BackupRequestBody(backup, protoBuf, gzip = true)
+        // KUN -->
+        // The source category items this run also tombstones must not travel in the upload.
+        val uploadBackup = backup.copy(
+            syncItems = withoutDeletedSourceCategories(backup.syncItems, submittedSourceCategories),
+        )
+        // KUN <--
+        val body = BackupRequestBody(uploadBackup, protoBuf, gzip = true)
         val request = POST(
             url = "$host/api/sync/v2/merge",
             headers = headersBuilder.build(),
@@ -202,21 +284,22 @@ class SyncYomiSyncService(
         // KUN -->
         // The merge lets the server's whole ten-minute budget run: any call where the server may
         // import or render the library gets this budget (merge, snapshot, deletions).
-        val response = syncClient.newCall(request).await()
+        //
+        // Sent once and never retried. The merge is the one request the server applies on receipt, and
+        // a merge it applied but did not answer cannot be told apart from one it never applied, so a
+        // replay would merge the same cursor a second time; the next run retries it instead.
+        val response = syncHttp.sendOnce(request)
         // KUN <--
 
         if (!response.isSuccessful) {
-            val responseBody = response.body.string()
-            logcat(LogPriority.ERROR) { "SyncError (${response.code}): $responseBody" }
+            logcat(LogPriority.ERROR) { "SyncError (${response.code}): ${response.text()}" }
             reportSyncEvent(SyncEventStatus.SYNC_FAILED, "Server answered ${response.code}")
             // KUN -->
-            throw SyncYomiException("Failed to sync: ${response.code} $responseBody", statusCode = response.code)
+            throw SyncYomiException("Failed to sync: ${response.code} ${response.text()}", statusCode = response.code)
             // KUN <--
         }
 
-        // KNS --> Stream the response through the existing protobuf reader and close its body.
-        val remote = response.use { decodeSyncBackup(it.body.source(), protoBuf) }
-        // KNS <--
+        val remote = protoBuf.decodeFromByteArray(Backup.serializer(), response.body)
         val cursor = response.headers["X-Sync-Cursor"]?.toLongOrNull()
             ?: throw SyncYomiException("Missing X-Sync-Cursor")
         val changed = response.headers["X-Sync-Changed"]?.toBoolean() ?: true
@@ -234,62 +317,72 @@ class SyncYomiSyncService(
             protocolV2 = true,
             cursor = cursor,
             pendingDeletedCategories = pendingDeleted,
+            // KUN -->
+            pendingDeletedSourceCategories = pendingDeletedSourceCategories,
+            // KUN <--
             fullSyncRequested = fullRequested,
         )
         // KUN <--
     }
 
     /**
-     * A full library is needed on the first sync, when the server asks for it, and once a day as a safety net.
+     * A full library is needed on the first sync, when the server asks for it, and once a week as a
+     * safety net.
      */
     override suspend fun needsFullSync(): Boolean {
         if (!supportsV2()) return true
-        if (syncPreferences.syncCursor.get() == 0L || syncPreferences.fullSyncRequested.get()) return true
-        val lastFull = syncPreferences.lastFullSync.get()
-        return lastFull == 0L || Clock.System.now() - Instant.fromEpochMilliseconds(lastFull) > FULL_SYNC_INTERVAL
+        // KUN -->
+        // A weekly net instead of a daily one (ported from TachiyomiSY #1708): a full upload costs a
+        // whole library per request, so repeating it every day costs more than the net is worth.
+        // KUN <--
+        return fullSyncDue(
+            cursor = syncPreferences.syncCursor.get(),
+            fullRequested = syncPreferences.fullSyncRequested.get(),
+            lastFullSyncMillis = syncPreferences.lastFullSync.get(),
+            // A device that has never settled a sync has no settings record, so it must first adopt
+            // the server's settings (a delta does not carry them).
+            settingsRecorded = syncPreferences.syncedSettings()
+                .fingerprintsFor(syncPreferences.getSyncSettings().settingsCoverage()) != null,
+            now = Clock.System.now(),
+        )
     }
 
     /**
-     * Probes the server once per host for protocol v2 support (`GET /api/sync/v2/capabilities`).
-     * 200 means v2, 404 means an old server; anything else is a transient failure and is not cached.
+     * Probes the server for protocol v2 support (`GET /api/sync/v2/capabilities`). 200 means v2, 404
+     * means an old server; anything else is a transient failure and is not cached.
      *
      * KUN -->
-     * [forceProbe] bypasses the cached host result for explicit repair actions, so a server that
-     * was upgraded in place is detected without waiting for a cache invalidation.
+     * The probe lives in [CapabilityProbe], which caches the answer per host, refreshes it daily and
+     * remembers whether the server lists sync items. [forceProbe] re-probes the current host for
+     * explicit repair actions, so a server that was upgraded in place is detected without waiting for
+     * the daily refresh.
      * KUN <--
      */
     suspend fun supportsV2(
         // KUN -->
         forceProbe: Boolean = false,
         // KUN <--
-    ): Boolean {
-        val host = syncPreferences.clientHost.get()
-        // KUN -->
-        if (!forceProbe && syncPreferences.v2ProbedHost.get() == host) {
-            return syncPreferences.serverSupportsV2.get()
-        }
-        // KUN <--
+    ): Boolean = capabilityProbe.supportsV2(force = forceProbe)
 
+    // KUN -->
+    private val capabilityProbe by lazy { CapabilityProbe(syncPreferences, ::probeCapabilities) }
+
+    private suspend fun probeCapabilities(): ServerCapabilities {
+        val host = syncPreferences.clientHost.get()
         val request = GET(
             url = "$host/api/sync/v2/capabilities",
             headers = baseHeaders(syncPreferences.clientAPIKey.get()).build(),
         )
-        // KUN -->
-        // A probe is cheap; a short budget detects a hung server promptly instead of stalling the
-        // whole sync start-up for ten minutes.
-        val response = quickClient.newCall(request).await()
-        // KUN <--
-        response.close()
-        val supported = when (response.code) {
-            HttpStatus.SC_OK -> true
-            HttpStatus.SC_NOT_FOUND -> false
-            else -> throw SyncYomiException("Failed to probe server capabilities: ${response.code}")
+        // A probe is cheap and idempotent, so it is retried; a short budget detects a hung server
+        // promptly instead of stalling the whole sync start-up for ten minutes.
+        val response = syncHttp.send(request, callTimeout = QUICK_TIMEOUT, bodyLimit = BODY_LIMIT_BYTES)
+        return when (response.code) {
+            HttpStatus.SC_OK -> ServerCapabilities(v2 = true, items = CAPABILITY_ITEMS in capabilityFeatures(response.text()))
+            HttpStatus.SC_NOT_FOUND -> ServerCapabilities(v2 = false, items = false)
+            else -> throw SyncYomiException("Failed to probe server capabilities: ${response.code}", response.code)
         }
-        syncPreferences.v2ProbedHost.set(host)
-        syncPreferences.serverSupportsV2.set(supported)
-        logcat(LogPriority.INFO) { "SyncYomi server supports protocol v2: $supported" }
-        return supported
     }
+    // KUN <--
 
     // KUN -->
     /**
@@ -308,60 +401,55 @@ class SyncYomiSyncService(
             url = "$host/api/sync/v2/snapshot",
             headers = baseHeaders(syncPreferences.clientAPIKey.get()).build(),
         )
-        val response = syncClient.newCall(request).await()
-        response.use { resp ->
-            if (resp.code == HttpStatus.SC_NOT_FOUND) return null
-            if (!resp.isSuccessful) {
-                throw SyncYomiException("Failed to fetch sync snapshot: ${resp.code}")
-            }
-            // KNS --> Avoid a full-size byte array for force-push snapshots as well.
-            val source = resp.body.source()
-            // 404 and an empty protobuf mean the same thing to the caller: no stored data.
-            if (source.exhausted()) return null
-            return decodeSyncBackup(source, protoBuf)
-            // KNS <--
+        // A read of the server's state changes nothing there, so it may be retried.
+        val response = syncHttp.send(request)
+        if (response.code == HttpStatus.SC_NOT_FOUND) return null
+        if (!response.isSuccessful) {
+            throw SyncYomiException("Failed to fetch sync snapshot: ${response.code}")
         }
+        // 404 and an empty protobuf mean the same thing to the caller: no stored data.
+        if (response.body.isEmpty()) return null
+        return protoBuf.decodeFromByteArray(Backup.serializer(), response.body)
     }
     // KUN <--
 
-    private fun baseHeaders(apiKey: String): Headers.Builder = Headers.Builder()
-        .add("X-API-Token", apiKey)
-        .add("X-Device-ID", syncPreferences.uniqueDeviceID())
-        .add("X-Device-Name", Build.MODEL)
+    private fun baseHeaders(apiKey: String): Headers.Builder = syncRequestHeaders(
+        apiKey = apiKey,
+        deviceId = syncPreferences.uniqueDeviceID(),
+        deviceName = Build.MODEL,
+        // KUN -->
+        // The app names itself and its version on every request, so the server can tell which client
+        // sent it and which builds a problem was seen on.
+        appVersion = syncAppVersion(BuildConfig.VERSION_NAME),
+        extraHeadersEnabled = syncPreferences.clientExtraHeadersEnabled.get(),
+        extraHeaders = syncPreferences.clientExtraHeaders.get(),
+        // KUN <--
+    )
     // SY <--
 
     // SY -->
     // KUN -->
-    // Lazily initialised so the dispatcher and connection pool are shared by the requests of one
-    // sync run instead of a fresh client (and pool) being built per call. `SyncManager` builds a
-    // new service per run, so nothing is shared across runs.
-    private val syncClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(CONNECT_TIMEOUT)
-            .readTimeout(SYNC_TIMEOUT)
-            .writeTimeout(SYNC_TIMEOUT)
-            .build()
-    }
+    // One client for the whole run, so the dispatcher and connection pool are shared by the requests
+    // of one sync run instead of a fresh client (and pool) being built per call. `SyncManager` builds
+    // a new service per run, so nothing is shared across runs. The retrying layer is in [SyncHttp];
+    // the merge is sent through `sendOnce`, every idempotent request through `send`.
+    private val syncHttp by lazy { RetryingHttp(buildSyncClient(CONNECT_TIMEOUT, SYNC_TIMEOUT)) }
 
-    private val quickClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(CONNECT_TIMEOUT)
-            .readTimeout(QUICK_TIMEOUT)
-            .writeTimeout(QUICK_TIMEOUT)
-            .build()
-    }
+    // The server this run belongs to: the pending tombstones were recorded for it, and a change while
+    // a request is in flight must not have them cleared for a server that never received them.
+    private val server = syncPreferences.syncServer()
     // KUN <--
     // SY <--
 
     // SY -->
-    override suspend fun doSync(syncData: SyncData, full: Boolean): SyncResult {
+    override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult {
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
 
         var v2 = false
         try {
             v2 = supportsV2()
             return if (v2) {
-                doSyncV2(syncData, full)
+                doSyncV2(syncData, full, itemsMode)
             } else {
                 doSyncV1(syncData)
             }
@@ -381,6 +469,8 @@ class SyncYomiSyncService(
                 changed = false,
                 protocolV2 = v2,
                 failureStatus = (e as? SyncYomiException)?.statusCode,
+                // The cause travels so the worker can tell a connectivity failure from a final one.
+                failure = e,
             )
             // KUN <--
         } catch (e: OutOfMemoryError) {
@@ -389,7 +479,7 @@ class SyncYomiSyncService(
             reportSyncEvent(SyncEventStatus.SYNC_ERROR, "OutOfMemoryError")
             // KUN -->
             // A forced full upload that runs out of memory will do it again; a later delta may fit.
-            return SyncResult(null, changed = false, protocolV2 = v2, permanentFailure = true)
+            return SyncResult(null, changed = false, protocolV2 = v2, permanentFailure = true, failure = e)
             // KUN <--
         }
     }
@@ -556,23 +646,42 @@ class SyncYomiSyncService(
      */
     // KUN <--
     // SY -->
-    private suspend fun submitDeletedItems(host: String, apiKey: String) {
+    private suspend fun submitDeletedItems(host: String, apiKey: String, sourceCategoriesAsItems: Boolean) {
         // KUN -->
+        // A sync whose server changed before it got here has nothing to delete on the new one, and the
+        // queue was already dropped by the change itself.
+        if (!isStillOnServer()) {
+            logcat(LogPriority.DEBUG) { "SyncYomi v2 deletions not sent: the sync server changed" }
+            return
+        }
         val syncSettings = syncPreferences.getSyncSettings()
         // A device that does not sync a section does not manage the server's rows for it either, so
         // that section's tombstones stay pending instead of deleting what it never uploaded.
         val historiesEnabled = syncSettings.history
+        // Each carries the row's own modification time where this device knows it, so a peer can
+        // tell the removal from a copy it modified afterwards; one queued by an older build has no
+        // time and is sent as it is.
         val mangas = if (syncSettings.libraryEntries) {
-            syncPreferences.pendingDeletedMangaKeys.get()
+            syncPreferences.pendingMangaDeletions()
         } else {
-            emptySet()
+            emptyList()
         }
         // KUN <--
         val chapters = syncPreferences.pendingDeletedChapterKeys.get()
+        // KUN -->
+        // Source category deletions only have the `items` shape; a server that does not list the
+        // capability is sent them through the merge header instead, so they are left pending here.
+        val sourceCategories = if (sourceCategoriesAsItems && syncSettings.sourceCategories) {
+            syncPreferences.pendingSourceCategoryDeletions()
+        } else {
+            emptyList()
+        }
+        val nowSeconds = Clock.System.now().epochSeconds
+        // KUN <--
 
         // KUN -->
-        // The chapter and manga keys ride on the first request, since they have no cursor: they are
-        // a set that is either acknowledged or not. The history queue is paged by row id.
+        // The chapter, manga and source category keys ride on the first request, since they have no
+        // cursor: they are a set that is either acknowledged or not. The history queue is paged by id.
         var firstBatch = true
         var afterId = 0L
         while (true) {
@@ -582,22 +691,49 @@ class SyncYomiSyncService(
                 emptyList()
             }
             val batchChapters = if (firstBatch) chapters else emptySet()
-            val batchMangas = if (firstBatch) mangas else emptySet()
-            if (historyRows.isEmpty() && batchChapters.isEmpty() && batchMangas.isEmpty()) return
+            val batchMangas = if (firstBatch) mangas else emptyList()
+            val batchSourceCategories = if (firstBatch) sourceCategories else emptyList()
+            if (historyRows.isEmpty() && batchChapters.isEmpty() && batchMangas.isEmpty() &&
+                batchSourceCategories.isEmpty()
+            ) {
+                return
+            }
 
             val tombstones = historyTombstones(historyRows)
             val historyKeys = tombstones.map { it.key }
-            val responseBody = postDeletions(host, apiKey, batchChapters, batchMangas, tombstones)
+            val responseBody = postDeletions(
+                host,
+                apiKey,
+                batchChapters,
+                batchMangas,
+                tombstones,
+                batchSourceCategories,
+                nowSeconds,
+            )
                 // A transport failure or a non-2xx status: nothing was confirmed, so every key of
                 // this and every later batch stays pending for the next run.
                 ?: return
+            // The server changed while the request was in flight: the queue no longer belongs to it,
+            // so nothing is cleared here.
+            if (!isStillOnServer()) return
             // Only the keys actually sent: one recorded while the request was in flight stays
             // pending for the next run. A pre-#335 server answers 200 and ignores `items`, so the
             // kinds that have no legacy shape are only cleared when the response says it applied
             // them.
-            val acknowledged = acknowledgedDeletions(responseBody, batchChapters, batchMangas, historyKeys)
+            val acknowledged = acknowledgedDeletions(
+                responseBody,
+                batchChapters,
+                batchMangas.map { it.key },
+                historyKeys,
+                batchSourceCategories.map { it.uid.toString() },
+            )
             syncPreferences.forgetDeletedChapters(acknowledged.chapters)
             if (acknowledged.mangas.isNotEmpty()) syncPreferences.forgetDeletedManga(acknowledged.mangas)
+            // KUN -->
+            if (acknowledged.sourceCategories.isNotEmpty()) {
+                syncPreferences.forgetDeletedSourceCategories(acknowledged.sourceCategories)
+            }
+            // KUN <--
             if (batchMangas.isNotEmpty() && acknowledged.mangas.isEmpty()) {
                 logcat(LogPriority.DEBUG) {
                     "SyncYomi v2 deletions: manga tombstones stay pending, " +
@@ -635,6 +771,9 @@ class SyncYomiSyncService(
         }
     }
 
+    /** Whether this run still targets the server it started with. */
+    private fun isStillOnServer(): Boolean = syncPreferences.syncServer() == server
+
     /**
      * Sends one deletions request. Returns the 2xx response body, or null when the answer is not a
      * confirmation (transport failure or a non-2xx status).
@@ -643,8 +782,10 @@ class SyncYomiSyncService(
         host: String,
         apiKey: String,
         chapters: Collection<String>,
-        mangas: Collection<String>,
+        mangas: Collection<PendingMangaDeletion>,
         histories: List<HistoryTombstone>,
+        sourceCategories: Collection<PendingSourceCategoryDeletion> = emptyList(),
+        nowSeconds: Long = 0,
     ): String? {
         val request = POST(
             url = "$host/api/sync/v2/deletions",
@@ -653,7 +794,7 @@ class SyncYomiSyncService(
                 .encodeToString(
                     DeletionRequest.serializer(),
                     DeletionRequest(
-                        items = deletionItems(chapters, mangas, histories),
+                        items = deletionItems(chapters, mangas, histories, sourceCategories, nowSeconds),
                         // An older server only reads the legacy shape; it merges and dedupes both.
                         deletedChapters = chapters.toList(),
                     ),
@@ -661,11 +802,13 @@ class SyncYomiSyncService(
                 .toRequestBody("application/json; charset=utf-8".toMediaType()),
         )
 
-        val response = try {
+        val answer = try {
             // Not a cheap call: the server applies these tombstones, runs any pending legacy import
             // and, if any of them applies, re-renders the whole library inside this request, so it
-            // shares the merge's ten-minute budget.
-            syncClient.newCall(request).await()
+            // shares the merge's ten-minute budget. It is safe to retry: every entry carries its own
+            // key, and the server dedupes a key it already tombstoned. The pending keys are cleared
+            // only on the confirmation below, so a lost answer costs nothing but a resend.
+            syncHttp.send(request)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -675,26 +818,67 @@ class SyncYomiSyncService(
         // The body is read, not just the status: a server that ignores `items` still answers 200.
         // An unreadable body is not a confirmation either, so a failure here keeps every key pending
         // for the next run instead of aborting the sync.
-        return response.use { resp ->
-            if (!resp.isSuccessful) {
-                logcat(LogPriority.WARN) { "SyncYomi v2 deletions not applied: ${resp.code}" }
-                return null
-            }
-            try {
-                resp.body.string()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN) { "SyncYomi v2 deletions response unreadable: ${e.message}" }
-                null
-            }
+        if (!answer.isSuccessful) {
+            logcat(LogPriority.WARN) { "SyncYomi v2 deletions not applied: ${answer.code}" }
+            return null
         }
+        return answer.text()
     }
     // KUN <--
     // SY <--
 }
 
 // KUN -->
+internal const val INVALID_SYNC_HEADER_MESSAGE =
+    "The sync API key or the device name has a character that cannot be sent. Enter the API key again."
+internal const val INVALID_EXTRA_HEADER_MESSAGE =
+    "An extra sync header is not a valid \"Name: value\" pair. Check the extra headers in the sync settings."
+
+internal fun clientHeaderMessage(name: String): String =
+    "The extra sync header \"$name\" is one the app sends itself. " +
+        "Remove it from the extra headers in the sync settings."
+
+/** Headers the client sets itself; an extra header with one of these names would be sent twice. */
+private val CLIENT_HEADER_NAMES = setOf(
+    "X-API-Token",
+    "X-Device-ID",
+    "X-Device-Name",
+    "X-App-Name",
+    "X-App-Version",
+    "Content-Encoding",
+)
+private const val CLIENT_HEADER_PREFIX = "X-Sync-"
+
+/**
+ * The name/value pairs of the comma-separated extra-headers setting.
+ *
+ * Each entry is `Name: value` and a value may not contain a comma, since the setting is one line.
+ * Throws [IllegalArgumentException] with the message to show for a pair that cannot be sent, or one
+ * that names a header the client sets itself. Ported from TachiyomiSY (jobobby04/TachiyomiSY#1711).
+ */
+internal fun extraHeaderPairs(raw: String): List<Pair<String, String>> {
+    val pairs = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    return pairs.map { pair ->
+        val separator = pair.indexOf(':')
+        if (separator <= 0) throw IllegalArgumentException(INVALID_EXTRA_HEADER_MESSAGE)
+        val name = pair.substring(0, separator).trim()
+        val value = pair.substring(separator + 1).trim()
+        val isClientHeader = CLIENT_HEADER_NAMES.any { it.equals(name, ignoreCase = true) } ||
+            name.startsWith(CLIENT_HEADER_PREFIX, ignoreCase = true)
+        if (name.isEmpty() || isClientHeader) {
+            throw IllegalArgumentException(if (isClientHeader) clientHeaderMessage(name) else INVALID_EXTRA_HEADER_MESSAGE)
+        }
+        // Let OkHttp's own header validation decide what can be sent, so the parser refuses exactly
+        // what the request builder would refuse, with the message the settings screen can show.
+        try {
+            Headers.Builder().add(name, value)
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException(INVALID_EXTRA_HEADER_MESSAGE)
+        }
+        name to value
+    }
+}
+
 /**
  * History tombstones per deletions request. The endpoint takes a list and "clear all history" can
  * queue a whole library, so the queue is sent in bounded pages: 500 keys is a few tens of kB of
@@ -767,12 +951,24 @@ internal data class DeletionRequest(
 // by a chapter too, and a manga tombstone takes them with it.
 internal fun deletionItems(
     chapters: Collection<String>,
-    mangas: Collection<String>,
+    mangas: Collection<PendingMangaDeletion>,
     histories: List<HistoryTombstone> = emptyList(),
+    // KUN -->
+    sourceCategories: Collection<PendingSourceCategoryDeletion> = emptyList(),
+    nowSeconds: Long = 0,
+    // KUN <--
 ): List<DeletionItem> =
     chapters.map { DeletionItem("chapter", it) } +
         histories.map { DeletionItem("history", it.key, at = it.removedAtSeconds) } +
-        mangas.map { DeletionItem("manga", it) }
+        // A queued deletion this device has no time for is sent without `at`, as before.
+        mangas.map { DeletionItem("manga", it.key, at = it.atSeconds) } +
+        // KUN -->
+        // A source category deletion has no legacy shape; its `at` is the deletion time, stamped now
+        // when the queued entry did not carry one.
+        sourceCategories.map {
+            DeletionItem(ITEM_KIND_SOURCE_CATEGORY, sourceCategoryItemKey(it.uid), it.atSeconds ?: nowSeconds)
+        }
+// KUN <--
 
 /**
  * The body of a 2xx `POST /api/sync/v2/deletions`. It carries **counts, not keys**: `applied` counts
@@ -818,6 +1014,9 @@ internal data class AcknowledgedDeletions(
     val chapters: Collection<String>,
     val mangas: Collection<String>,
     val histories: Collection<String>,
+    // KUN -->
+    val sourceCategories: Collection<String> = emptySet(),
+    // KUN <--
 )
 
 /**
@@ -833,13 +1032,16 @@ internal fun acknowledgedDeletions(
     chapters: Collection<String>,
     mangas: Collection<String>,
     histories: Collection<String>,
+    // KUN -->
+    sourceCategories: Collection<String> = emptySet(),
+    // KUN <--
 ): AcknowledgedDeletions {
     // the request carries exactly one item per key (the legacy chapter list repeats its own keys)
-    val itemCount = chapters.size + mangas.size + histories.size
+    val itemCount = chapters.size + mangas.size + histories.size + sourceCategories.size
     return if (deletionResponseCoversEveryItem(responseBody, itemCount)) {
-        AcknowledgedDeletions(chapters, mangas, histories)
+        AcknowledgedDeletions(chapters, mangas, histories, sourceCategories)
     } else {
-        AcknowledgedDeletions(chapters, emptySet(), emptySet())
+        AcknowledgedDeletions(chapters, emptySet(), emptySet(), emptySet())
     }
 }
 // KUN <--

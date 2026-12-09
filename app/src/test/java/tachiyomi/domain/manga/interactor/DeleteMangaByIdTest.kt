@@ -39,7 +39,7 @@ class DeleteMangaByIdTest {
     }
 
     @Test
-    fun `a live row is deleted and its key recorded`(): Unit = runBlocking {
+    fun `a live row is deleted and its key and time recorded`(): Unit = runBlocking {
         val fixture = Fixture()
         try {
             fixture.insertManga(id = 7L, sourceId = 3L, url = "/m")
@@ -48,19 +48,24 @@ class DeleteMangaByIdTest {
             interactor.await(7L)
 
             fixture.mangaIds().shouldBeEmpty()
-            fixture.recorded shouldBe listOf(3L to "/m")
+            // the row's own `last_modified_at` rides along, so a peer can compare it
+            fixture.recorded shouldBe listOf(Recorded(3L, "/m", 10L))
         } finally {
             fixture.close()
         }
     }
+
+    data class Recorded(val sourceId: Long, val url: String, val lastModifiedAt: Long)
 
     private class Fixture {
         private val driver: SqlDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         private val database: Database = DatabaseBindings.providesDatabase(driver)
 
         val mangaRepository = MangaRepositoryImpl(database)
-        val recorded = mutableListOf<Pair<Long, String>>()
-        val recorder = MangaTombstoneRecorder { sourceId, url -> recorded += sourceId to url }
+        val recorded = mutableListOf<Recorded>()
+        val recorder = MangaTombstoneRecorder { sourceId, url, lastModifiedAt ->
+            recorded += Recorded(sourceId, url, lastModifiedAt)
+        }
 
         init {
             runBlocking {

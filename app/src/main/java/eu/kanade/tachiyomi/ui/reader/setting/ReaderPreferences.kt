@@ -501,6 +501,8 @@ class ReaderPreferences(
 
         const val MILLI_CONVERSION = 100
 
+        val AUTO_SCROLL_INTERVALS = 1..30
+
         val TapZones = listOf(
             MR.strings.label_default,
             MR.strings.l_nav,

@@ -124,6 +124,7 @@
     <string name="pref_track_on_add_library">Open track menu on adding to library</string>
     <string name="mangadex_session_expired_notification_title">MangaDex session expired</string>
     <string name="mangadex_session_expired_notification_text">Log in to MangaDex again to keep syncing your follows and tracking.</string>
+    <string name="mangadex_chapter_unavailable">Unavailable</string>
     <!-- Sync section -->
     <string name="pref_show_restoring_progress_banner">Show restoring progress banner</string>
     <string name="pref_show_syncing_progress_banner">Show syncing progress banner</string>
@@ -247,8 +248,7 @@
     <string name="discord_status_scrolling">Scrolling through</string>
     <string name="discord_status_messing">Messing around with</string>
     <string name="discord_download_button">Read on %s</string>
-    <!-- KNS -->
-    <string name="discord_app_description">Komikku - a manga reader app</string>
+    <string name="discord_app_description">Komikun - a manga reader app</string>
     <!-- Discord RPC Customization -->
     <string name="pref_category_discord_customization">Discord Customization</string>
     <string name="pref_discord_custom_message">Custom Message</string>
@@ -469,7 +469,6 @@
     <string name="pref_history_filter_inclusion_wins_summary">A manga that is in both an included and an excluded category is shown instead of hidden. Off: excluded categories take precedence.</string>
     <string name="pref_history_filter_reset">Reset filter</string>
     <string name="duplicate_checking">Checking your library…</string>
-    <!-- KNS -->
     <string name="duplicate_check_failed">Could not check your library for duplicates. Try again.</string>
     <string name="duplicate_summary_compare">Your library has entries that look like this one. Tap an entry to migrate to it, or add this one anyway. Long press an entry to open it.</string>
     <string name="duplicate_in_library">In your library</string>
@@ -481,4 +480,8 @@
     <string name="cloudflare_verification_subtitle">%1$s wants to check you're human.</string>
     <string name="action_expand">Expand</string>
     <string name="action_collapse">Collapse</string>
+    <!-- SyncYomi proxy headers -->
+    <string name="pref_sync_use_extra_headers">Use extra headers</string>
+    <string name="pref_sync_extra_headers">Extra headers</string>
+    <string name="pref_sync_extra_headers_summ">Enter proxy headers as \"Name: value\", separated by commas. Values can\'t contain commas</string>
 </resources>

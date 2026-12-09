@@ -40,6 +40,9 @@ import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
 import eu.kanade.presentation.browse.components.RemoveMangaDialog
 import eu.kanade.presentation.browse.components.SavedSearchCreateDialog
 import eu.kanade.presentation.browse.components.SavedSearchDeleteDialog
+import eu.kanade.presentation.browse.components.SavedSearchRenameDialog
+import eu.kanade.presentation.browse.components.SavedSearchUpdateDialog
+import eu.kanade.presentation.browse.components.SourceFeedAddDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.manga.CheckingDuplicatesDialog
@@ -425,7 +428,15 @@ fun BrowseSourceScreen(
                         context.toast(it)
                     }
                 },
-                onSavedSearchPress = viewModel::onSavedSearchPress,
+                onSavedSearchRename = viewModel::onSavedSearchRename,
+                onSavedSearchUpdate = viewModel::onSavedSearchUpdate,
+                onSavedSearchAddToFeed = { search ->
+                    viewModel.onSavedSearchAddToFeed(search) {
+                        context.toast(it)
+                    }
+                },
+                onSavedSearchDelete = viewModel::onSavedSearchDelete,
+                onSavedSearchReorder = viewModel::onSavedSearchReorder,
                 // KMK -->
                 onSavedSearchPressDesc = stringResource(KMR.strings.saved_searches_delete),
                 // KMK <--
@@ -504,13 +515,36 @@ fun BrowseSourceScreen(
         is BrowseSourceViewModel.Dialog.CreateSavedSearch -> SavedSearchCreateDialog(
             onDismissRequest = onDismissRequest,
             currentSavedSearches = dialog.currentSavedSearches,
-            saveSearch = viewModel::saveSearch,
+            saveSearch = { name ->
+                viewModel.saveSearch(name) { context.toast(it) }
+            },
         )
         is BrowseSourceViewModel.Dialog.DeleteSavedSearch -> SavedSearchDeleteDialog(
             onDismissRequest = onDismissRequest,
             name = dialog.name,
             deleteSavedSearch = {
                 viewModel.deleteSearch(dialog.idToDelete)
+            },
+        )
+        is BrowseSourceViewModel.Dialog.RenameSavedSearch -> SavedSearchRenameDialog(
+            onDismissRequest = onDismissRequest,
+            name = dialog.name,
+            renameSavedSearch = { name ->
+                viewModel.renameSearch(dialog.id, name) { context.toast(it) }
+            },
+        )
+        is BrowseSourceViewModel.Dialog.UpdateSavedSearch -> SavedSearchUpdateDialog(
+            onDismissRequest = onDismissRequest,
+            updateSavedSearch = {
+                viewModel.updateSearch(dialog.name) { context.toast(it) }
+            },
+        )
+        is BrowseSourceViewModel.Dialog.AddFeed -> SourceFeedAddDialog(
+            onDismissRequest = onDismissRequest,
+            name = dialog.name,
+            addFeed = {
+                viewModel.createFeed(dialog.feedId)
+                onDismissRequest()
             },
         )
         else -> {}

@@ -33,12 +33,12 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import mihon.icons.materialsymbols.MaterialSymbols
-import mihon.icons.materialsymbols.rounded.ArrowDropDown
 import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.Keep
+import tachiyomi.domain.source.model.SourceCategory
 import tachiyomi.i18n.MR
-import tachiyomi.i18n.kmk.KMR
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -61,11 +61,11 @@ fun GlobalSearchToolbar(
     isRunning: Boolean,
     hasPinnedSources: Boolean,
     // KMK <--
-    // KNS -->
-    sourceCategory: String = "",
-    sourceCategories: List<String> = emptyList(),
-    onChangeSourceCategory: (String) -> Unit = {},
-    // KNS <--
+    // SY -->
+    categoryFilter: Long? = null,
+    onCategoryFilterChange: (Long?) -> Unit = {},
+    categories: List<SourceCategory> = emptyList(),
+    // SY <--
 ) {
     Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         Box {
@@ -140,50 +140,6 @@ fun GlobalSearchToolbar(
                     },
                 )
 
-                // KNS --> a Sources-tab category narrows Pinned / All further (as on the previous personal fork)
-                if (sourceCategories.isNotEmpty()) {
-                    var expanded by remember { mutableStateOf(false) }
-                    Box {
-                        FilterChip(
-                            selected = sourceCategory.isNotBlank(),
-                            onClick = { expanded = true },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = MaterialSymbols.Rounded.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(FilterChipDefaults.IconSize),
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = sourceCategory.ifBlank {
-                                        stringResource(KMR.strings.pref_global_search_source_category)
-                                    },
-                                )
-                            },
-                        )
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(KMR.strings.pref_global_search_source_category_all)) },
-                                onClick = {
-                                    expanded = false
-                                    onChangeSourceCategory("")
-                                },
-                            )
-                            sourceCategories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = { Text(category) },
-                                    onClick = {
-                                        expanded = false
-                                        onChangeSourceCategory(category)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                // KNS <--
-
                 VerticalDivider(modifier = Modifier.height(FilterChipDefaults.Height))
             }
 
@@ -202,6 +158,53 @@ fun GlobalSearchToolbar(
                     Text(text = stringResource(MR.strings.has_results))
                 },
             )
+
+            // SY -->
+            if (categories.isNotEmpty()) {
+                VerticalDivider(modifier = Modifier.height(FilterChipDefaults.Height))
+
+                val activeCategory = categories.find { it.id == categoryFilter }
+                var showCategoryMenu by remember { mutableStateOf(false) }
+                Box {
+                    FilterChip(
+                        selected = categoryFilter != null,
+                        onClick = { showCategoryMenu = true },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = MaterialSymbols.Rounded.FilterList,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(FilterChipDefaults.IconSize),
+                            )
+                        },
+                        label = {
+                            Text(text = activeCategory?.name ?: stringResource(SYMR.strings.source_categories))
+                        },
+                    )
+                    DropdownMenu(
+                        expanded = showCategoryMenu,
+                        onDismissRequest = { showCategoryMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(MR.strings.all)) },
+                            onClick = {
+                                onCategoryFilterChange(null)
+                                showCategoryMenu = false
+                            },
+                        )
+                        categories.forEach { category ->
+                            DropdownMenuItem(
+                                text = { Text(category.name) },
+                                onClick = {
+                                    onCategoryFilterChange(category.id)
+                                    showCategoryMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            // SY <--
         }
 
         HorizontalDivider()

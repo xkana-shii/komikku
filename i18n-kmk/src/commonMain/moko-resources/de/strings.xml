@@ -229,4 +229,8 @@
     <string name="pref_history_filter_inclusion_wins">Eingeschlossene Kategorien haben Vorrang</string>
     <string name="pref_history_filter_inclusion_wins_summary">Ein Manga, der sowohl in einer eingeschlossenen als auch in einer ausgeschlossenen Kategorie ist, wird angezeigt statt ausgeblendet. Aus: ausgeschlossene Kategorien haben Vorrang.</string>
     <string name="pref_history_filter_reset">Filter zurücksetzen</string>
+    <!-- SyncYomi proxy headers -->
+    <string name="pref_sync_use_extra_headers">Zusätzliche Header senden</string>
+    <string name="pref_sync_extra_headers">Zusätzliche Header</string>
+    <string name="pref_sync_extra_headers_summ">Proxy-Header als \"Name: Wert\" eingeben, durch Kommas getrennt. Werte dürfen keine Kommas enthalten</string>
 </resources>

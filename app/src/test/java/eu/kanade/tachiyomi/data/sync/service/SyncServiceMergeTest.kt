@@ -25,7 +25,7 @@ class SyncServiceMergeTest {
 
     private val service = object : SyncService(mockk(), Json, syncPreferences) {
         // KUN --> this fork's sync protocol needs the full/delta flag and returns a SyncResult
-        override suspend fun doSync(syncData: SyncData, full: Boolean): SyncResult = error("not used by this test")
+        override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult = error("not used by this test")
         // KUN <--
 
         fun merge(local: Backup, remote: Backup) = mergeSyncData(SyncData(backup = local), SyncData(backup = remote))

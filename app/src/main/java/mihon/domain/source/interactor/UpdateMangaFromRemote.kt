@@ -54,8 +54,8 @@ class UpdateMangaFromRemote(
      */
     suspend operator fun invoke(
         manga: Manga,
-        fetchDetails: Boolean = false,
-        fetchChapters: Boolean = false,
+        updateDetails: Boolean = false,
+        updateChapters: Boolean = false,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
         // SY -->
@@ -66,8 +66,8 @@ class UpdateMangaFromRemote(
         return invoke(
             source = source,
             manga = manga,
-            fetchDetails = fetchDetails,
-            fetchChapters = fetchChapters,
+            updateDetails = updateDetails,
+            updateChapters = updateChapters,
             manualFetch = manualFetch,
             // KMK -->
             fetchWindow = fetchWindow,
@@ -95,8 +95,8 @@ class UpdateMangaFromRemote(
     suspend operator fun invoke(
         source: Source,
         manga: Manga,
-        fetchDetails: Boolean = false,
-        fetchChapters: Boolean = false,
+        updateDetails: Boolean = false,
+        updateChapters: Boolean = false,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
         // SY -->
@@ -108,28 +108,37 @@ class UpdateMangaFromRemote(
                 .sortedBy { it.sourceOrder }
             // SY -->
             val update = if (source is EHentai) {
+                // KUN --> upstream 27cee4dfc3 renamed the flags and always fetches details
                 source.getMangaUpdate(
                     manga = manga.toSManga(),
                     chapters = chapters.map(Chapter::toSChapter),
-                    fetchDetails = fetchDetails,
-                    fetchChapters = fetchChapters,
+                    fetchDetails = true,
+                    fetchChapters = updateChapters,
                     throttleFunc = throttleFunc,
                 )
+                // KUN <--
             } else {
                 // SY <--
                 source.getMangaUpdate(
                     manga = manga.toSManga(),
                     chapters = chapters.map(Chapter::toSChapter),
-                    fetchDetails = fetchDetails,
-                    fetchChapters = fetchChapters,
+                    fetchDetails = true,
+                    fetchChapters = updateChapters,
                 )
             }
-            awaitUpdateFromSource(manga, update.manga, manualFetch)
+            val remoteManga = if (updateDetails) {
+                update.manga
+            } else {
+                manga.toSManga().apply { memo = update.manga.memo }
+            }
+            awaitUpdateFromSource(manga, remoteManga, manualFetch)
             // SY -->
             val newChapters = if (source is MergedSource) {
                 source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
                 // KMK -->
-            } else if (!fetchChapters && update.chapters.isEmpty()) {
+                // KUN --> upstream 27cee4dfc3 renamed `fetchChapters` to `updateChapters`
+            } else if (!updateChapters && update.chapters.isEmpty()) {
+                // KUN <--
                 // Chapters weren't fetched, so these are the manga's DB chapters, not the source's: none means
                 // the manga hasn't fetched any yet, not that the source has none. Syncing them would only throw
                 // NoChaptersException after the details above were saved.

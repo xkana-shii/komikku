@@ -131,6 +131,9 @@ class ExtensionStoreTest {
         contact = ExtensionStore.Contact(website = "", discord = null),
         isLegacy = false,
         extensionListUrl = null,
+        // KUN -->
+        iconUrl = null,
+        // KUN <--
     )
 
     companion object {

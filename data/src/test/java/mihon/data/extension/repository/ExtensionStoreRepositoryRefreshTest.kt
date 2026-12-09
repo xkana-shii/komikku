@@ -125,6 +125,7 @@ class ExtensionStoreRepositoryRefreshTest {
         contact = ExtensionStore.Contact(website = indexUrl, discord = null),
         isLegacy = false,
         extensionListUrl = null,
+        iconUrl = null,
     )
 
     private suspend fun SqlDriver.insertStore(indexUrl: String, name: String) {

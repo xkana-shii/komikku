@@ -30,6 +30,7 @@ import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
+import tachiyomi.domain.manga.model.RemovedManga
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Clock
 
@@ -186,11 +187,11 @@ class MangaRepositoryImpl(
     override suspend fun deleteNonLibraryMangaReturningKeys(
         sourceIds: List<Long>,
         keepReadManga: Boolean,
-    ): List<Pair<Long, String>> {
+    ): List<RemovedManga> {
         return database.mangaQueries
             .deleteNonLibraryMangaReturningKeys(sourceIds, keepReadManga.toLong())
             .awaitAsList()
-            .map { it.source_id to it.remote_url }
+            .map { RemovedManga(it.source_id, it.remote_url, it.last_modified_at) }
     }
     // KUN <--
 

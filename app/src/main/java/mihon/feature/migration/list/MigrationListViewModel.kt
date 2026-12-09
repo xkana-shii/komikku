@@ -201,7 +201,7 @@ class MigrationListViewModel(
 
             if (result != null && result.first.thumbnailUrl == null) {
                 try {
-                    updateMangaFromRemote(result.first, fetchDetails = true, manualFetch = true).getOrThrow().manga
+                    updateMangaFromRemote(result.first, updateDetails = true, manualFetch = true).getOrThrow().manga
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -242,7 +242,7 @@ class MigrationListViewModel(
             try {
                 updateMangaFromRemote(
                     manga = localManga,
-                    fetchChapters = true,
+                    updateChapters = true,
                     // SY -->
                     throttleFunc = throttleManager::throttle,
                     // SY <--
@@ -290,7 +290,7 @@ class MigrationListViewModel(
                     updateMangaFromRemote(
                         source = source,
                         manga = manga,
-                        fetchChapters = true,
+                        updateChapters = true,
                         // SY -->
                         throttleFunc = throttleManager::throttle,
                         // SY <--

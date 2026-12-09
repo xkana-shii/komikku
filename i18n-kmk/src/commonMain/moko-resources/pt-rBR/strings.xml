@@ -231,4 +231,8 @@
     <string name="pref_history_filter_reset">Redefinir filtro</string>
     <!-- KNS -->
     <string name="duplicate_check_failed">Não foi possível verificar duplicatas na biblioteca. Tente novamente.</string>
+    <!-- SyncYomi proxy headers -->
+    <string name="pref_sync_use_extra_headers">Usar cabeçalhos adicionais</string>
+    <string name="pref_sync_extra_headers">Cabeçalhos adicionais</string>
+    <string name="pref_sync_extra_headers_summ">Informe os cabeçalhos do proxy como \"Nome: valor\", separados por vírgulas. Os valores não podem conter vírgulas</string>
 </resources>

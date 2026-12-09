@@ -276,11 +276,12 @@
     <string name="reader_bottom_buttons_summary">Personaliza los botones que aparecen en la parte inferior del lector</string>
     <string name="pref_smooth_scroll">Desplazamiento automático suave</string>
     <string name="eh_retry_all">Reintentar todo</string>
-    <string name="eh_autoscroll_help">Ayuda de desplazamiento automático</string>
-    <string name="eh_autoscroll_help_message">Desplazarse automáticamente a la siguiente página en el intervalo especificado. El intervalo se especifica en segundos.</string>
-    <string name="eh_autoscroll_freq_invalid">Frecuencia inválida</string>
     <string name="eh_retry_all_help">Ayuda de reintentar todo</string>
     <string name="eh_autoscroll">Desplazamiento automático</string>
+    <string name="eh_autoscroll_gestures">Gestos de desplazamiento automático</string>
+    <string name="eh_autoscroll_gestures_help_message">Desplazamiento automático activado:\n- Toca para pausar o reanudar\n- Desliza hacia arriba o hacia abajo para ajustar la velocidad\n- Arrastra con dos dedos para desplazarte manualmente\n- Desliza hacia los lados para detenerte\n\nDesplazamiento automático desactivado:\n- Desliza hacia los lados para empezar\n\nCierra el menú del lector para usar los gestos.</string>
+    <string name="eh_autoscroll_gesture_toasts">Mensajes de gestos</string>
+    <string name="eh_autoscroll_gesture_toasts_help_message">Cuando esta opción está activada, el lector muestra mensajes breves tras los gestos de desplazamiento automático, como iniciar, pausar, reanudar, detener, cambiar la velocidad o avanzar por el capítulo.\n\nCuando esta opción está desactivada, los gestos funcionan igual, pero no se muestran esos mensajes.</string>
     <string name="eh_boost_page">Potenciar página</string>
     <string name="eh_retry_all_help_message">Vuelve a añadir todas las páginas erróneas a la cola de descarga.</string>
     <string name="eh_boost_page_help">Ayuda de potenciado de página</string>
@@ -607,4 +608,7 @@
     <string name="filename">Nombre de archivo</string>
     <string name="pref_include_chapter_url_hash_desc">Añade las primeras seis letras del hash MD5 de la dirección URL del capítulo al nombre de archivo o carpeta local.</string>
     <string name="pref_include_chapter_url_hash">Incluir el hash de la URL del capítulo</string>
+    <string name="eh_autoscroll_help">Ayuda de desplazamiento automático</string>
+    <string name="eh_autoscroll_help_message">Desplazarse automáticamente a la siguiente página en el intervalo especificado. El intervalo se especifica en segundos.</string>
+    <string name="eh_autoscroll_freq_invalid">Frecuencia inválida</string>
 </resources>

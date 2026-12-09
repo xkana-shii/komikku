@@ -131,6 +131,9 @@ internal class SyncSettingsSelectorModel(
                 customInfo = syncSettings.customInfo,
                 readEntries = syncSettings.readEntries,
                 savedSearchesFeeds = syncSettings.savedSearchesFeeds,
+                // KUN -->
+                sourceCategories = syncSettings.sourceCategories,
+                // KUN <--
                 // SY <--
             )
         }

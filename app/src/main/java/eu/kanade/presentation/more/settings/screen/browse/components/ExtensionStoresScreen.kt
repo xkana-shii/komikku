@@ -118,11 +118,13 @@ fun ExtensionStoresScreen(
 @Composable
 private fun ExtensionStoresScreenPreview() {
     val state = ExtensionStoreScreenState.Success(
+        // KUN -->
         stores = listOf(
-            ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null),
-            ExtensionStore("https://repo", "Repo", "", REPO_SIGNATURE, ExtensionStore.Contact("", ""), false, null),
-            ExtensionStore("https://other", "Other", "", "key2", ExtensionStore.Contact("", ""), true, null),
+            ExtensionStore("https://komikku", "Komikku", "", KOMIKKU_SIGNATURE, ExtensionStore.Contact("", ""), false, null, null),
+            ExtensionStore("https://repo", "Repo", "", REPO_SIGNATURE, ExtensionStore.Contact("", ""), false, null, null),
+            ExtensionStore("https://other", "Other", "", "key2", ExtensionStore.Contact("", ""), true, null, null),
         ),
+        // KUN <--
         disabledRepos = setOf("https://repo"),
     )
     TachiyomiPreviewTheme {

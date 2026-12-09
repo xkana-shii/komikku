@@ -22,6 +22,7 @@ class SyncRepositoryImpl(
             database.mangaQueries.resetIsSyncing()
             database.chapterQueries.resetIsSyncing()
             database.categoryQueries.resetIsSyncing()
+            database.source_categoryQueries.resetIsSyncing()
         }
     }
 

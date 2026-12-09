@@ -20,6 +20,7 @@ class ExtensionStoreRestorerTest {
         signingKey: String = "local-key",
         extensionListUrl: String? = "https://example.com/index.json",
         isLegacy: Boolean = false,
+        iconUrl: String? = null,
     ) = ExtensionStore(
         indexUrl = "https://example.com/repo.json",
         name = "Example",
@@ -28,6 +29,7 @@ class ExtensionStoreRestorerTest {
         contact = ExtensionStore.Contact(website = "https://example.com", discord = null),
         isLegacy = isLegacy,
         extensionListUrl = extensionListUrl,
+        iconUrl = iconUrl,
     )
 
     @Test
@@ -91,6 +93,28 @@ class ExtensionStoreRestorerTest {
         )
 
         assertEquals(false, upserted.captured.isLegacy)
+    }
+
+    @Test
+    fun `payload without a store icon keeps the local icon`() = runTest {
+        coEvery { extensionStoreRepository.getAll() } returns listOf(
+            localStore(iconUrl = "https://example.com/icon.png"),
+        )
+        val upserted = slot<ExtensionStore>()
+        coEvery { extensionStoreRepository.upsert(capture(upserted)) } returns Unit
+
+        restorer(
+            BackupExtensionStore(
+                indexUrl = "https://example.com/repo.json",
+                name = "Example",
+                signingKey = "local-key",
+                isLegacy = false,
+                extensionListUrl = "https://example.com/index.json",
+                iconUrl = null,
+            ),
+        )
+
+        assertEquals("https://example.com/icon.png", upserted.captured.iconUrl)
     }
 
     @Test

@@ -1,0 +1,24 @@
+-- KUN -->
+-- `update_last_modified_at_chapters` (55.sqm) stamps `last_modified_at = now` on any UPDATE that
+-- leaves it unchanged, and the normalisation below matches every chapter that has no scanlator yet.
+-- Left in place it would mark all of them dirty, so the next sync delta would re-upload the whole
+-- set (a one-time storm). Drop the trigger for the UPDATE and recreate it exactly as 55.sqm defined
+-- it, so the persisted schema is unchanged.
+DROP TRIGGER IF EXISTS update_last_modified_at_chapters;
+-- KUN <--
+
+UPDATE chapter
+SET remote_scanlator = ''
+WHERE remote_scanlator IS NULL OR trim(remote_scanlator) = '';
+
+-- KUN -->
+CREATE TRIGGER update_last_modified_at_chapters
+AFTER UPDATE ON chapter
+FOR EACH ROW
+WHEN new.is_syncing = 0 AND old.is_syncing = 0 AND new.last_modified_at IS old.last_modified_at
+BEGIN
+  UPDATE chapter
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+-- KUN <--

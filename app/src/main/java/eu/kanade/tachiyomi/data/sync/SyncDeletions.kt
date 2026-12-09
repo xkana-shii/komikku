@@ -4,6 +4,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupDeletedItem
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
+import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
+import kotlinx.coroutines.flow.first
 import logcat.LogPriority
 import logcat.logcat
 import tachiyomi.domain.category.interactor.PruneCategoryReferences
@@ -13,7 +15,9 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.SourceCategory
 import tachiyomi.domain.source.repository.SavedSearchRepository
+import tachiyomi.domain.source.repository.SourceCategoryRepository
 import tachiyomi.domain.sync.repository.SyncRepository
 
 /**
@@ -25,7 +29,10 @@ import tachiyomi.domain.sync.repository.SyncRepository
  */
 
 private const val LOG_TAG = "SyncDeletions"
-private const val MANGA_KEY_SEPARATOR = '|'
+// KUN -->
+// Shared with the key builders and the pending-manga-deletion codec in SyncDelta.kt.
+internal const val MANGA_KEY_SEPARATOR = '|'
+// KUN <--
 private const val SAVED_SEARCH_KEY_SEPARATOR = '|'
 private const val CHAPTER_KEY_SEPARATOR = '\u001f'
 private const val CATEGORY_UID_PREFIX = "uid:"
@@ -52,6 +59,19 @@ internal val unappliedTombstoneKinds = setOf(
     "source_pref",
     "ext_store",
     "extra",
+)
+
+/**
+ * A manga tombstone: the server's `<sourceId>|<mangaUrl>` key, read back into its parts, plus the
+ * action time in Unix seconds when the server sent one.
+ *
+ * A tombstone without a time cannot outrank a local row: the row may have been re-added after a
+ * removal that happened at an unknown moment, so it is only ever deleted when it is provably older.
+ */
+internal data class MangaTombstone(
+    val sourceId: Long,
+    val url: String,
+    val atSeconds: Long? = null,
 )
 
 /** A chapter or history tombstone: `<sourceId>|<mangaUrl>\u001f<chapterUrl>`. */
@@ -84,11 +104,14 @@ internal data class SavedSearchTombstone(
 
 /** The local deletions [deletionPlan] derived from a delta, one entry per row the server tombstoned. */
 internal class DeletionPlan(
-    val manga: List<Pair<Long, String>>,
+    val manga: List<MangaTombstone>,
     val chapters: List<ChapterTombstone>,
     val history: List<HistoryDeletion>,
     val categories: List<CategoryTombstone>,
     val savedSearches: List<SavedSearchTombstone>,
+    // KUN -->
+    val sourceCategories: List<Long>,
+    // KUN <--
     val skippedKinds: Set<String>,
 )
 
@@ -136,22 +159,33 @@ internal fun savedSearchKeyOf(key: String): SavedSearchTombstone? {
  * [DeletionPlan.skippedKinds].
  */
 internal fun deletionPlan(deletions: List<BackupDeletedItem>): DeletionPlan {
-    val manga = mutableListOf<Pair<Long, String>>()
+    val manga = mutableListOf<MangaTombstone>()
     val chapters = mutableListOf<ChapterTombstone>()
     val history = mutableListOf<HistoryDeletion>()
     val categories = mutableListOf<CategoryTombstone>()
     val savedSearches = mutableListOf<SavedSearchTombstone>()
+    // KUN -->
+    val sourceCategories = mutableListOf<Long>()
+    // KUN <--
     val skipped = mutableSetOf<String>()
 
     deletions.forEach { item ->
         when (item.kind) {
-            TOMBSTONE_MANGA -> mangaKeyOf(item.key)?.let { manga += it } ?: unreadableKey(item)
+            TOMBSTONE_MANGA ->
+                mangaKeyOf(item.key)
+                    ?.let { (sourceId, url) -> manga += MangaTombstone(sourceId, url, item.at.takeIf { at -> at > 0 }) }
+                    ?: unreadableKey(item)
+
             TOMBSTONE_CHAPTER -> chapterKeyOf(item.key)?.let { chapters += it } ?: unreadableKey(item)
             TOMBSTONE_HISTORY ->
                 chapterKeyOf(item.key)?.let { history += HistoryDeletion(it, item.at) } ?: unreadableKey(item)
 
             TOMBSTONE_CATEGORY -> categoryKeyOf(item.key)?.let { categories += it } ?: unreadableKey(item)
             TOMBSTONE_SAVED_SEARCH -> savedSearchKeyOf(item.key)?.let { savedSearches += it } ?: unreadableKey(item)
+            // KUN -->
+            ITEM_KIND_SOURCE_CATEGORY -> parseSourceCategoryItemKey(item.key)?.let { sourceCategories += it }
+                ?: unreadableKey(item)
+            // KUN <--
             else -> {
                 skipped += item.kind
                 if (item.kind !in unappliedTombstoneKinds) {
@@ -161,8 +195,14 @@ internal fun deletionPlan(deletions: List<BackupDeletedItem>): DeletionPlan {
         }
     }
 
-    return DeletionPlan(manga, chapters, history, categories, savedSearches, skipped)
+    return DeletionPlan(manga, chapters, history, categories, savedSearches, sourceCategories, skipped)
 }
+
+/**
+ * Whether this row is at least as new as the action that would remove it. An action without a time
+ * cannot be compared, so it never outranks the row.
+ */
+private fun Long.isNotOlderThan(actionTimeSeconds: Long): Boolean = this >= actionTimeSeconds
 
 private fun unreadableKey(item: BackupDeletedItem) {
     logcat(LOG_TAG, LogPriority.WARN) { "Ignoring ${item.kind} tombstone with an unreadable key: ${item.key}" }
@@ -205,11 +245,17 @@ internal suspend fun applyDeletions(
     categoryRepository: CategoryRepository,
     pruneCategoryReferences: PruneCategoryReferences,
     savedSearchRepository: SavedSearchRepository,
+    // KUN -->
+    sourceCategoryRepository: SourceCategoryRepository,
+    // KUN <--
     deleteManga: suspend (Manga) -> Unit = { syncRepository.deleteManga(it.id) },
     librarySyncEnabled: Boolean = true,
     historySyncEnabled: Boolean = true,
     chaptersEnabled: Boolean = true,
     categoriesEnabled: Boolean = true,
+    // KUN -->
+    sourceCategoriesEnabled: Boolean = true,
+    // KUN <--
     savedSearchesEnabled: Boolean = true,
 ): Set<String> {
     val skipped = plan.skippedKinds.toMutableSet()
@@ -223,8 +269,18 @@ internal suspend fun applyDeletions(
     }
 
     if (librarySyncEnabled) {
-        plan.manga.forEach { (sourceId, mangaUrl) ->
-            val manga = localMangaByKey[sourceId to mangaUrl] ?: return@forEach
+        plan.manga.forEach { tombstone ->
+            val manga = localMangaByKey[tombstone.sourceId to tombstone.url] ?: return@forEach
+            // A tombstone without a time cannot be compared with the row, and a row modified at or
+            // after the removal is not the row the peer deleted: it was touched again here (re-added,
+            // edited) since. Both keep the row.
+            val at = tombstone.atSeconds ?: return@forEach
+            if (manga.lastModifiedAt.isNotOlderThan(at)) {
+                logcat(LOG_TAG, LogPriority.DEBUG) {
+                    "Keeping ${manga.url}: it is not older than the tombstone at $at"
+                }
+                return@forEach
+            }
             logcat(LOG_TAG, LogPriority.DEBUG) { "Deleting ${manga.url}: the delta tombstoned it" }
             deleteManga(manga)
         }
@@ -325,6 +381,24 @@ internal suspend fun applyDeletions(
     } else if (plan.categories.isNotEmpty()) {
         skipped += TOMBSTONE_CATEGORY
     }
+
+    // KUN -->
+    // A source category tombstone names the category by uid, the only identity both devices agree on.
+    if (sourceCategoriesEnabled && plan.sourceCategories.isNotEmpty()) {
+        val wanted = plan.sourceCategories.toSet()
+        val categoryIds = sourceCategoryRepository.getCategoriesAsFlow().first()
+            .filter { it.uid in wanted }
+            .map { it.id }
+        if (categoryIds.isNotEmpty()) {
+            logcat(LOG_TAG, LogPriority.DEBUG) {
+                "Deleting ${categoryIds.size} source categories the delta tombstoned"
+            }
+            sourceCategoryRepository.deleteAll(categoryIds)
+        }
+    } else if (plan.sourceCategories.isNotEmpty()) {
+        skipped += ITEM_KIND_SOURCE_CATEGORY
+    }
+    // KUN <--
 
     // A saved search is one row of this device's own, keyed by name and source: the key names it
     // unambiguously, so a tombstone of one is a deletion the client can apply. Duplicate identities
@@ -459,6 +533,49 @@ internal suspend fun pruneCategoriesMissingFromSnapshot(
     pruneCategoryReferences.prune(ids)
     return deleted
 }
+
+// KUN -->
+/** What a snapshot answer deletes in the source categories, and whether that may be queued as a tombstone. */
+internal data class SourceCategorySnapshotPrune(
+    val deleted: List<SourceCategory>,
+    val queueTombstones: Boolean,
+)
+
+private val nothingPruned = SourceCategorySnapshotPrune(deleted = emptyList(), queueTombstones = false)
+
+/**
+ * Deletes the local source categories a legacy answer no longer names (see
+ * [sourceCategoriesDeletedRemotely]) and reports whether the deletion may be queued as a tombstone.
+ *
+ * A full snapshot lists every live category, so absence there means a peer deleted it — but a
+ * SyncYomi v2 *delta* only carries the categories that changed. Pruning a delta would delete every
+ * local category it does not mention and queue tombstones that push that loss to the server and every
+ * other device, so the prune is gated exactly like the library-category one: only a full answer
+ * (`full || !protocolV2`) with a non-empty list may delete, and an empty list fails closed.
+ *
+ * A tombstone is only meaningful to a v2 server, and only a full v2 answer proves the server deleted
+ * the category: a v1 server has no tombstone channel, and a delta proves nothing, so `queueTombstones`
+ * stays false for those.
+ */
+internal suspend fun pruneSourceCategoriesMissingFromSnapshot(
+    full: Boolean,
+    protocolV2: Boolean,
+    enabled: Boolean,
+    listed: List<BackupSourceCategory>,
+    sourceCategoryRepository: SourceCategoryRepository,
+): SourceCategorySnapshotPrune {
+    if (!enabled || (!full && protocolV2) || listed.isEmpty()) return nothingPruned
+    val deleted = sourceCategoriesDeletedRemotely(
+        local = sourceCategoryRepository.getCategoriesAsFlow().first(),
+        listed = listed,
+    )
+    if (deleted.isEmpty()) return nothingPruned
+    logcat(LOG_TAG, LogPriority.DEBUG) { "Deleting ${deleted.size} source categories absent from the server's list" }
+    sourceCategoryRepository.deleteAll(deleted.map { it.id })
+    // Reaching here with `protocolV2` means the answer was a full v2 snapshot.
+    return SourceCategorySnapshotPrune(deleted = deleted, queueTombstones = protocolV2)
+}
+// KUN <--
 
 /**
  * Whether a response carries nothing this client has to apply: the server echoed our own backup, or
