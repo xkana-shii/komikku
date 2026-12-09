@@ -39,7 +39,17 @@ dependencyResolutionManagement {
 
     @Suppress("UnstableApiUsage")
     repositories {
-        mavenCentral()
+        // KUN -->
+        // androidx lives on Google Maven only, so a Maven Central lookup for it is a guaranteed miss. Every miss
+        // is a request against Maven Central's per-IP rate limit (one per androidx module on a cold CI cache), and
+        // an HTTP 429 answer makes Gradle disable the repository for the rest of the build and fail resolution
+        // even though `google()` has the artifact. Excluding the group sends androidx straight to `google()`.
+        mavenCentral {
+            content {
+                excludeGroupByRegex("androidx\\..*")
+            }
+        }
+        // KUN <--
         google()
         maven(url = "https://www.jitpack.io")
     }
