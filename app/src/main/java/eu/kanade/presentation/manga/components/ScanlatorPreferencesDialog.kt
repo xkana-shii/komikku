@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -198,8 +199,9 @@ private fun ScanlatorPreferencesContent(
                                     .alpha(if (excluded) DISABLED_ALPHA else 1f),
                             ) {
                                 Text(
-                                    text = scanlator,
+                                    text = scanlatorLabel(scanlator),
                                     style = MaterialTheme.typography.bodyMedium,
+                                    fontStyle = if (scanlator.isEmpty()) FontStyle.Italic else null,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -319,7 +321,7 @@ private fun ScanlatorRangeRules(draft: ScanlatorPreferencesDraft, onDraftChange:
                     KMR.strings.scanlator_range_rule,
                     formatChapterNumber(rule.from),
                     formatChapterNumber(rule.to),
-                    rule.scanlator,
+                    scanlatorLabel(rule.scanlator),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
@@ -359,12 +361,12 @@ private fun ScanlatorRangeRules(draft: ScanlatorPreferencesDraft, onDraftChange:
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.weight(1f)) {
             TextButton(onClick = { expanded = true }) {
-                Text(scanlator, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(scanlatorLabel(scanlator), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 draft.order.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(option) },
+                        text = { Text(scanlatorLabel(option)) },
                         onClick = {
                             onDraftChange { it.copy(rangeInput = it.rangeInput.copy(scanlator = option)) }
                             expanded = false
@@ -497,4 +499,14 @@ fun scanlatorStatsOf(chapters: List<Chapter>): Map<String, ScanlatorStats> =
 
 // KNS --> an edit of the dialog's current draft, see ScanlatorPreferencesEditor
 private typealias DraftEdit = (ScanlatorPreferencesDraft) -> ScanlatorPreferencesDraft
+// KNS <--
+
+// KNS -->
+/**
+ * A chapter without a scanlator is stored with an empty one (Komi-kun #120, from Mihon), which would otherwise show as a
+ * blank row.
+ */
+@Composable
+private fun scanlatorLabel(scanlator: String): String =
+    scanlator.ifEmpty { stringResource(MR.strings.unknown) }
 // KNS <--
