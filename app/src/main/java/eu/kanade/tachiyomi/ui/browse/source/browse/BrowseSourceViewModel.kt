@@ -836,12 +836,22 @@ open class BrowseSourceViewModel(
                 }
                 return@launchNonCancellable
             }
-            insertSavedSearch.await(
-                source = source.id,
-                name = name.trim(),
-                query = query,
-                filtersJson = filtersJson,
-            )
+            // KNS -->
+            // Saving under a name that is already taken replaces that search in place (as on the previous personal
+            // fork), so its position and the feeds that point at it stay. The match ignores case, the stored
+            // name stays as it was.
+            val existing = savedSearches.value.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+            if (existing != null) {
+                updateSavedSearch.await(existing.id, existing.name, query, filtersJson)
+            } else {
+                insertSavedSearch.await(
+                    source = source.id,
+                    name = name.trim(),
+                    query = query,
+                    filtersJson = filtersJson,
+                )
+            }
+            // KNS <--
         }
     }
 

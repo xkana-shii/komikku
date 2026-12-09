@@ -17,6 +17,7 @@ import androidx.compose.ui.window.DialogProperties
 import eu.kanade.tachiyomi.util.system.toast
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -125,6 +126,34 @@ fun SavedSearchCreateDialog(
         mutableStateOf(TextFieldValue(""))
     }
     val context = LocalContext.current
+    // KNS -->
+    var showOverwriteDialog by rememberSaveable { mutableStateOf(false) }
+    if (showOverwriteDialog) {
+        AlertDialog(
+            onDismissRequest = { showOverwriteDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        saveSearch(textFieldValue.text.trim())
+                        showOverwriteDialog = false
+                        onDismissRequest()
+                    },
+                ) {
+                    Text(text = stringResource(MR.strings.action_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOverwriteDialog = false }) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
+            },
+            title = { Text(text = stringResource(SYMR.strings.save_search)) },
+            text = { Text(text = stringResource(KMR.strings.save_search_overwrite_confirm)) },
+            properties = DialogProperties(usePlatformDefaultWidth = true),
+        )
+        return
+    }
+    // KNS <--
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(text = stringResource(SYMR.strings.save_search)) },
@@ -146,12 +175,17 @@ fun SavedSearchCreateDialog(
             TextButton(
                 onClick = {
                     val searchName = textFieldValue.text.trim()
-                    if (searchName.isNotBlank() && searchName !in currentSavedSearches) {
-                        saveSearch(searchName)
-                        onDismissRequest()
-                    } else {
-                        context.toast(SYMR.strings.save_search_invalid_name)
+                    // KNS -->
+                    when {
+                        searchName.isBlank() -> context.toast(SYMR.strings.save_search_invalid_name)
+                        currentSavedSearches.any { it.equals(searchName, ignoreCase = true) } ->
+                            showOverwriteDialog = true
+                        else -> {
+                            saveSearch(searchName)
+                            onDismissRequest()
+                        }
                     }
+                    // KNS <--
                 },
             ) {
                 Text(text = stringResource(MR.strings.action_ok))
