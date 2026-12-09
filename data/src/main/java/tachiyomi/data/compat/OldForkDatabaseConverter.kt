@@ -106,6 +106,14 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
         if ("merged" in oldTables && targetTables.any { it.name == "merged_entry" }) {
             MERGED_SPLIT.forEach(db::execute)
         }
+        // KNS -->
+        // The old fork kept SY metadata in search_metadata/search_tags/search_titles, which the current
+        // schema folds into `manga.remote_memo` (Komi-kun #123, this fork's 72.sqm). Fold it the same
+        // way before the tables are dropped, or every entry's tags and titles would be lost.
+        if ("search_metadata" in oldTables && targetTables.none { it.name == "search_metadata" }) {
+            db.execute(SY_METADATA_FOLD)
+        }
+        // KNS <--
         val dropped = (oldTables - targetTables.map { it.name }.toSet()).sorted()
         dropped.forEach { db.execute("DROP TABLE IF EXISTS ${it.quoted()}") }
 
@@ -132,6 +140,30 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
     }
 
     private companion object {
+        // KNS -->
+        /** The backfill of 72.sqm, without its trigger handling (the conversion recreates every trigger); keep it identical. */
+        val SY_METADATA_FOLD = """
+            UPDATE manga
+            SET remote_memo = CAST(json_set(
+                CASE WHEN json_valid(CAST(remote_memo AS TEXT)) THEN (CASE WHEN json_type(CAST(remote_memo AS TEXT)) = 'object' THEN CAST(remote_memo AS TEXT) ELSE '{}' END) ELSE '{}' END,
+                '${'$'}."tachiyomi.sy.metadata"',
+                json((
+                    SELECT json_set(
+                        CASE WHEN json_valid(SM.extra) THEN (CASE WHEN json_type(SM.extra) = 'object' THEN SM.extra ELSE '{}' END) ELSE '{}' END,
+                        '${'$'}.version',  SM.extra_version,
+                        '${'$'}.uploader', SM.uploader,
+                        '${'$'}.gId',      SM.indexed_extra,
+                        '${'$'}.tags',   json(COALESCE((SELECT json_group_array(json_object('namespace', T.namespace, 'name', T.name, 'type', T.type)) FROM search_tags T WHERE T.manga_id = SM.manga_id), '[]')),
+                        '${'$'}.titles', json(COALESCE((SELECT json_group_array(json_object('title', Ti.title, 'type', Ti.type)) FROM search_titles Ti WHERE Ti.manga_id = SM.manga_id), '[]'))
+                    )
+                    FROM search_metadata SM
+                    WHERE SM.manga_id = manga.id
+                ))
+            ) AS BLOB)
+            WHERE EXISTS (SELECT 1 FROM search_metadata SM WHERE SM.manga_id = manga.id)
+        """.trimIndent()
+        // KNS <--
+
         /** The statements of 63.sqm that move `merged` into `merge` + `merged_entry`; keep them identical. */
         val MERGED_SPLIT = listOf(
             """

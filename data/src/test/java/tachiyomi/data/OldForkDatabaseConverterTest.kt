@@ -64,9 +64,22 @@ class OldForkDatabaseConverterTest {
             // KNS --> split into merge + merged_entry (Komi-kun #80)
             "merged",
             // KNS <--
+            // KNS --> folded into manga.remote_memo (Komi-kun #123)
+            "search_metadata",
+            "search_tags",
+            "search_titles",
+            // KNS <--
         )
         db.longValue("PRAGMA user_version") shouldBe Database.Schema.version
         converter.isOldForkLineage(db) shouldBe false
+        // KNS --> the old fork's SY metadata survives in the memo
+        db.longValue(
+            "SELECT count(*) FROM manga WHERE id = 1 AND " +
+                "json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".uploader') = 'up1' AND " +
+                "json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".tags[0].name') = 'someone' AND " +
+                "json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".titles[0].title') = 'Alt One'",
+        ) shouldBe 1
+        // KNS <--
 
         // Same objects and column definitions as a fresh install.
         db.schemaSignature() shouldBe fresh.signature(freshConnection)
@@ -251,6 +264,12 @@ class OldForkDatabaseConverterTest {
                 "(2, 0, 1, 0, 1, 0, 3, '/m1', 1, '/m1', 100)," +
                 "(3, 1, 0, 0, 2, 1, 3, '/m1', 2, '/m2', 100)," +
                 "(4, 0, 0, 0, 9, 1, 3, '/m1', 1, '/m1', 100)",
+            // KNS <--
+            // KNS --> SY metadata of manga 1, which the conversion folds into its memo
+            "INSERT INTO search_metadata(manga_id, uploader, extra, indexed_extra, extra_version) VALUES " +
+                "(1, 'up1', '{}', 'idx1', 2)",
+            "INSERT INTO search_tags(_id, manga_id, namespace, name, type) VALUES (1, 1, 'artist', 'someone', 0)",
+            "INSERT INTO search_titles(_id, manga_id, title, type) VALUES (1, 1, 'Alt One', 0)",
             // KNS <--
         ).forEach { db.execute(it) }
     }
