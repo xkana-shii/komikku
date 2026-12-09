@@ -6,7 +6,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.animation.LinearInterpolator
 import androidx.annotation.ColorInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -32,20 +31,14 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
 import eu.kanade.tachiyomi.ui.reader.viewer.collectChanges
-import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import mihon.app.di.appGraph
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.i18n.MR
-import tachiyomi.i18n.sy.SYMR
 import java.util.Collections
-import java.util.Locale
 import java.util.WeakHashMap
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.time.Duration
 
 /**
  * Implementation of a [Viewer] to display pages with a [RecyclerView].
@@ -114,11 +107,14 @@ class WebtoonViewer(
         get() = general.usePageTransitionsWebtoon
     // KUN <--
 
+    private val webtoonItems = WebtoonItems()
+
     /**
      * Adapter of the recycler view.
      */
     private val adapter = WebtoonAdapter(
         this,
+        webtoonItems,
         // KMK -->
         seedColor = seedColor,
         // KMK <--
@@ -128,7 +124,8 @@ class WebtoonViewer(
      * Currently active item. It can be a chapter page or a chapter transition.
      */
     /* [EXH] private */
-    var currentPage: Any? = null
+    val currentPage: Any?
+        get() = tracker.currentPage
 
     private val threshold: Int =
         // KMK -->
@@ -137,6 +134,12 @@ class WebtoonViewer(
             .readerHideThreshold
             .get()
             .threshold
+
+    private val tracker = WebtoonPageTracker(
+        activity,
+        webtoonItems,
+        threshold,
+    )
 
     init {
         recycler.sidePaddingPercent = simpleLongStrip.page.sidePadding
@@ -151,49 +154,30 @@ class WebtoonViewer(
             object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     onScrolled()
-
-                    if ((dy > threshold || dy < -threshold) && activity.viewModel.state.value.menuVisible) {
-                        activity.hideMenu()
-                    }
-
-                    if (dy < 0) {
-                        val firstIndex = layoutManager.findFirstVisibleItemPosition()
-                        val firstItem = adapter.items.getOrNull(firstIndex)
-                        if (firstItem is ChapterTransition.Prev && firstItem.to != null) {
-                            activity.requestPreloadChapter(firstItem.to)
-                        }
-                    }
-
-                    val lastIndex = layoutManager.findLastEndVisibleItemPosition()
-                    val lastItem = adapter.items.getOrNull(lastIndex)
-                    if (lastItem is ChapterTransition.Next && lastItem.to == null) {
-                        activity.showMenu()
-                    }
+                    tracker.onScrolledBy(
+                        dy = dy.toFloat(),
+                        firstVisible = layoutManager.findFirstVisibleItemPosition(),
+                        lastEndVisible = layoutManager.findLastEndVisibleItemPosition(),
+                    )
                 }
             },
         )
-        // SY -->
-        recycler.autoScrollTogglePauseListener = activity::toggleAutoScrollPause
-        recycler.autoScrollActivateListener = activity::startAutoScrollFromGesture
-        recycler.autoScrollStopListener = activity::stopAutoScrollFromGesture
-        recycler.autoScrollSpeedChangeListener = activity::changeAutoScrollSpeed
-        // SY <--
         recycler.tapListener = { event ->
             val viewPosition = IntArray(2)
             recycler.getLocationOnScreen(viewPosition)
             val viewPositionRelativeToWindow = IntArray(2)
             recycler.getLocationInWindow(viewPositionRelativeToWindow)
+            // KNS --> the fork resolves tap zones here rather than in the activity (no onViewerTap)
             val pos = PointF(
                 (event.rawX - viewPosition[0] + viewPositionRelativeToWindow[0]) / recycler.width,
                 (event.rawY - viewPosition[1] + viewPositionRelativeToWindow[1]) / recycler.originalHeight,
             )
-            // KUN --> the tap zones come from the settings view model (upstream 00335b2a70)
             when (activity.settingsViewModel.navigation.value?.getAction(pos) ?: NavigationRegion.MENU) {
-                // KUN <--
                 NavigationRegion.MENU -> activity.toggleMenu()
-                NavigationRegion.NEXT, NavigationRegion.RIGHT -> scrollDown()
+                NavigationRegion.NEXT, NavigationRegion.RIGHT -> moveForward()
                 NavigationRegion.PREV, NavigationRegion.LEFT -> scrollUp()
             }
+            // KNS <--
         }
         recycler.longTapListener = f@{ event ->
             if (activity.viewModel.state.value.menuVisible || general.longTapEnabled) {
@@ -209,6 +193,12 @@ class WebtoonViewer(
             }
             false
         }
+        // SY -->
+        recycler.autoScrollTogglePauseListener = activity::toggleAutoScrollPause
+        recycler.autoScrollActivateListener = activity::startAutoScrollFromGesture
+        recycler.autoScrollStopListener = activity::stopAutoScrollFromGesture
+        recycler.autoScrollSpeedChangeListener = activity::changeAutoScrollSpeed
+        // SY <--
 
         settingsViewModel.general.collectChanges(scope) { old, new ->
             if (old != null && old.theme != new.theme) {
@@ -249,6 +239,7 @@ class WebtoonViewer(
         }
 
         frame.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        frame.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         frame.addView(recycler)
         // KUN -->
         // The per-field blocks above write through to the frame's recycler, which only exists after
@@ -293,26 +284,6 @@ class WebtoonViewer(
     }
     // KUN <--
 
-    private fun checkAllowPreload(page: ReaderPage?): Boolean {
-        // Page is transition page - preload allowed
-        page ?: return true
-
-        // Initial opening - preload allowed
-        currentPage ?: return true
-
-        val nextItem = adapter.items.getOrNull(adapter.items.size - 1)
-        val nextChapter = (nextItem as? ChapterTransition.Next)?.to ?: (nextItem as? ReaderPage)?.chapter
-
-        // Allow preload for
-        // 1. Going between pages of same chapter
-        // 2. Next chapter page
-        return when (page.chapter) {
-            (currentPage as? ReaderPage)?.chapter -> true
-            nextChapter -> true
-            else -> false
-        }
-    }
-
     /** The page images' colours, for pages bound later - see [LocalPageColorFilter]. */
     var pageColorFilter: ColorFilter? = null
         private set
@@ -332,7 +303,21 @@ class WebtoonViewer(
             pageColorFilter = pageFilter
             pageViews.forEach { it.pageColorFilter = pageFilter }
         }
+        // KNS --> the fork routes the mouse wheel through handleGenericMotionEvent, not mouseWheelInput
         AndroidView(factory = { frame }, modifier = modifier)
+        // KNS <--
+    }
+
+    override val isScrollable = true
+
+    /** The fraction of a pixel [scrollBy] couldn't scroll yet, as the recycler only scrolls whole ones. */
+    private var scrollRemainder = 0f
+
+    override fun scrollBy(distance: Float) {
+        scrollRemainder += distance
+        val pixels = scrollRemainder.toInt()
+        scrollRemainder -= pixels
+        recycler.scrollBy(0, pixels)
     }
 
     /**
@@ -343,46 +328,26 @@ class WebtoonViewer(
         scope.cancel()
     }
 
-    /**
-     * Called from the RecyclerView listener when a [page] is marked as active. It notifies the
-     * activity of the change and requests the preload of the next chapter if this is the last page.
-     */
-    private fun onPageSelected(page: ReaderPage, allowPreload: Boolean) {
-        val pages = page.chapter.pages ?: return
-        logcat { "onPageSelected: ${page.number}/${pages.size}" }
-        activity.onPageSelected(page)
-
-        // Preload next chapter once we're within the last 5 pages of the current chapter
-        val inPreloadRange = pages.size - page.number < 5
-        if (inPreloadRange && allowPreload && page.chapter == adapter.currentChapter) {
-            logcat { "Request preload next chapter because we're at page ${page.number} of ${pages.size}" }
-            val nextItem = adapter.items.getOrNull(adapter.items.size - 1)
-            val transitionChapter = (nextItem as? ChapterTransition.Next)?.to ?: (nextItem as?ReaderPage)?.chapter
-            if (transitionChapter != null) {
-                logcat { "Requesting to preload chapter ${transitionChapter.chapter.chapterNumber}" }
-                activity.requestPreloadChapter(transitionChapter)
-            }
-        }
-    }
+    // SY -->
 
     /**
-     * Called from the RecyclerView listener when a [transition] is marked as active. It request the
-     * preload of the destination chapter of the transition.
+     * Turns on the auto scroll gestures that are [active] while auto scrolling, and the one that starts it if
+     * [startable].
      */
-    private fun onTransitionSelected(transition: ChapterTransition) {
-        logcat { "onTransitionSelected: $transition" }
-        val toChapter = transition.to
-        if (toChapter != null) {
-            logcat { "Request preload destination chapter because we're on the transition" }
-            activity.requestPreloadChapter(toChapter)
-        }
+    fun setAutoScrollGestures(active: Boolean, startable: Boolean) {
+        recycler.autoScrollGestureModeEnabled = active
+        recycler.autoScrollActivationGestureEnabled = startable
     }
+
+    val isAutoScrollGestureInProgress: Boolean
+        get() = recycler.isAutoScrollGestureInProgress()
+    // SY <--
 
     /**
      * Tells this viewer to set the given [chapters] as active.
      */
     override fun setChapters(chapters: ViewerChapters) {
-        val forceTransition = general.alwaysShowChapterTransition || currentPage is ChapterTransition
+        val forceTransition = general.alwaysShowChapterTransition || tracker.currentPage is ChapterTransition
         adapter.setChapters(chapters, forceTransition)
 
         if (recycler.isGone) {
@@ -408,23 +373,16 @@ class WebtoonViewer(
         }
     }
 
-    fun onScrolled(pos: Int? = null) {
-        val position = pos ?: layoutManager.findLastEndVisibleItemPosition()
-        val item = adapter.items.getOrNull(position)
-        val allowPreload = checkAllowPreload(item as? ReaderPage)
-        if (item != null && currentPage != item) {
-            currentPage = item
-            when (item) {
-                is ReaderPage -> onPageSelected(item, allowPreload)
-                is ChapterTransition -> onTransitionSelected(item)
-            }
-        }
+    private fun onScrolled(pos: Int? = null) {
+        tracker.onScrolled(pos ?: layoutManager.findLastEndVisibleItemPosition())
     }
 
     /**
      * Scrolls up by [scrollDistance].
      */
+    // KNS --> the fork's Viewer has no moveBackward
     private fun scrollUp() {
+        // KNS <--
         if (usePageTransitions) {
             recycler.smoothScrollBy(0, -scrollDistance)
         } else {
@@ -435,11 +393,10 @@ class WebtoonViewer(
     /**
      * Scrolls down by [scrollDistance].
      */
-    /* [EXH] private */
-    fun scrollDown() {
+    override fun moveForward() {
         // SY -->
         if (!isContinuous && tapByPage) {
-            val currentPage = currentPage
+            val currentPage = tracker.currentPage
             if (currentPage is ReaderPage) {
                 val position = adapter.items.indexOf(currentPage)
                 val nextItem = adapter.items.getOrNull(position + 1)
@@ -456,32 +413,6 @@ class WebtoonViewer(
         scrollDownBy()
     }
 
-    /**
-     * Turns on the auto scroll gestures that are [active] while auto scrolling, and the one that starts it if
-     * [startable].
-     */
-    fun setAutoScrollGestures(active: Boolean, startable: Boolean) {
-        recycler.autoScrollGestureModeEnabled = active
-        recycler.autoScrollActivationGestureEnabled = startable
-    }
-
-    val isAutoScrollGestureInProgress: Boolean
-        get() = recycler.isAutoScrollGestureInProgress()
-
-    override fun moveForward() = scrollDown()
-
-    override val isScrollable = true
-
-    /** The fraction of a pixel [scrollBy] couldn't scroll yet, as the recycler only scrolls whole ones. */
-    private var scrollRemainder = 0f
-
-    override fun scrollBy(distance: Float) {
-        scrollRemainder += distance
-        val pixels = scrollRemainder.toInt()
-        scrollRemainder -= pixels
-        recycler.scrollBy(0, pixels)
-    }
-
     private fun scrollDownBy() {
         // SY <--
         if (usePageTransitions) {
@@ -491,9 +422,10 @@ class WebtoonViewer(
         }
     }
 
+    // KNS -->
     /**
      * Called from the containing activity when a key [event] is received. It should return true
-     * if the event was handled, false otherwise.
+     * if the event was handled, false otherwise. The fork keeps key handling in the viewer.
      */
     override fun handleKeyEvent(event: KeyEvent): Boolean {
         val isUp = event.action == KeyEvent.ACTION_UP
@@ -503,14 +435,14 @@ class WebtoonViewer(
                 if (!general.volumeKeysEnabled || activity.viewModel.state.value.menuVisible) {
                     return false
                 } else if (isUp) {
-                    if (!general.volumeKeysInverted) scrollDown() else scrollUp()
+                    if (!general.volumeKeysInverted) moveForward() else scrollUp()
                 }
             }
             KeyEvent.KEYCODE_VOLUME_UP -> {
                 if (!general.volumeKeysEnabled || activity.viewModel.state.value.menuVisible) {
                     return false
                 } else if (isUp) {
-                    if (!general.volumeKeysInverted) scrollUp() else scrollDown()
+                    if (!general.volumeKeysInverted) scrollUp() else moveForward()
                 }
             }
             KeyEvent.KEYCODE_MENU -> if (isUp) activity.toggleMenu()
@@ -523,19 +455,20 @@ class WebtoonViewer(
             KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_PAGE_DOWN,
-            -> if (isUp) scrollDown()
+            -> if (isUp) moveForward()
             else -> return false
         }
         return true
     }
 
     /**
-     * Called from the containing activity when a generic motion [event] is received. It should
-     * return true if the event was handled, false otherwise.
+     * Called from the containing activity when a generic motion [event] is received. The recycler
+     * scrolls the mouse wheel itself, so nothing is consumed here.
      */
     override fun handleGenericMotionEvent(event: MotionEvent): Boolean {
         return false
     }
+    // KNS <--
 
     /**
      * Notifies adapter of changes around the current page to trigger a relayout in the recycler.

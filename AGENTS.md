@@ -173,7 +173,7 @@ Every new addition or change authored for `xkana-shii/komikku` **must** be marke
   SSIV fallback. The reader is drawn through Compose (Komi-kun #81 / Mihon `ca028cb657`, `8124d324a1`,
   `00335b2a70`): `ReaderActivity` owns the viewer, viewers read reactive settings from
   `ReaderSettingsViewModel` (`*Settings` classes; the old `*Config` listeners are gone), and each viewer
-  draws itself in `Content()`. The WebGPU viewers keep the fork's double tap gate
+  draws itself in `Content()`. The webtoon viewer is Komi-kun's (`WebtoonPageTracker`, `WebtoonItems`, `viewerItems`) with the fork's tap, key and wheel handling layered on in `KNS` blocks. The WebGPU viewers keep the fork's double tap gate
   (`WebGpuDoubleTapZoomGateLayout`) around their surface; the reader's only automation is Mihon's auto scroll
   (activity-level `AutoScroll()` in `ReaderActivity`, speed buttons `AutoScrollControls`, TachiyomiSY's webtoon gestures); the
   fork's former `ui/reader/automation/` is retired and `MoveAutoScrollSettingsMigration` carries its settings over. See
