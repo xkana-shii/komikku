@@ -43,6 +43,8 @@ import exh.favorites.FavoritesSyncHelper
 import exh.log.xLogE
 import exh.md.utils.FollowStatus
 import exh.md.utils.MdUtil
+import exh.metadata.metadata.syMetadataTagsTitles
+import exh.metadata.metadata.syMetadataUploader
 import exh.recs.batch.RecommendationSearchHelper
 import exh.source.EH_SOURCE_ID
 import exh.source.ExhPreferences
@@ -124,8 +126,6 @@ import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.SubcategoryUpdateScope
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
-import tachiyomi.domain.manga.interactor.GetIdsOfFavoriteMangaWithMetadata
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMergedMangaById
@@ -188,10 +188,6 @@ class LibraryViewModel(
     // SY <--
     // KMK -->
     private val smartSearchMerge: SmartSearchMerge,
-    // KUN -->
-    private val getFlatMetadataById: GetFlatMetadataById,
-    // KUN <--
-    private val getIdsOfFavoriteMangaWithMetadata: GetIdsOfFavoriteMangaWithMetadata,
     // KMK <--
     // KNS -->
     private val chapterVisibility: ChapterVisibility,
@@ -1461,31 +1457,9 @@ class LibraryViewModel(
         }
         val context = preferences.context
 
-        // The EH/NHentai metadata supplement needs the flat metadata, which is expensive to load.
-        // Only do so when the query actually contains a metadata namespace term. `fastFilter`'s
-        // lambda is not suspend, so resolve the metadata in a suspend loop up front and look it up
-        // by manga id inside the filter.
+        // The EH/NHentai metadata supplement now reads the entry's memo, which costs nothing to
+        // resolve, but only queries that actually contain a metadata namespace term need it at all.
         val hasMetadataQuery = queryNode.containsMetadataQuery()
-        val metadataById: Map<Long, LibrarySearchMetadata?> = if (hasMetadataQuery) {
-            val metadataIds = getIdsOfFavoriteMangaWithMetadata.await().toHashSet()
-            val resolved = mutableMapOf<Long, LibrarySearchMetadata?>()
-            for (item in unfiltered) {
-                val mangaId = item.libraryManga.manga.id
-                if (resolved.containsKey(mangaId)) continue
-                resolved[mangaId] = if (mangaId in metadataIds &&
-                    isMetadataSource(item.libraryManga.manga.source)
-                ) {
-                    getFlatMetadataById.await(mangaId)?.let { flat ->
-                        LibrarySearchMetadata(uploader = flat.metadata.uploader, tags = flat.tags)
-                    }
-                } else {
-                    null
-                }
-            }
-            resolved
-        } else {
-            emptyMap()
-        }
 
         // KNS -->
         val fields = LibrarySearchFields(
@@ -1503,11 +1477,19 @@ class LibraryViewModel(
         // KNS <--
 
         return unfiltered.fastFilter { item ->
+            val manga = item.libraryManga.manga
             queryNode.matchesWithSupplements(
                 item = item,
-                tracks = tracks[item.libraryManga.manga.id].orEmpty(),
+                tracks = tracks[manga.id].orEmpty(),
                 context = context,
-                metadata = if (hasMetadataQuery) metadataById[item.libraryManga.manga.id] else null,
+                metadata = if (hasMetadataQuery && isMetadataSource(manga.source)) {
+                    LibrarySearchMetadata(
+                        uploader = manga.memo.syMetadataUploader(),
+                        tags = manga.memo.syMetadataTagsTitles().first,
+                    )
+                } else {
+                    null
+                },
                 // KNS -->
                 fields = fields,
                 // KNS <--
@@ -1522,7 +1504,8 @@ class LibraryViewModel(
      *  - a plain-text general term additionally matches a logged-in tracker's name or the localized
      *    string of the entry's tracking status (via [filterTracks]) — e.g. `AniList` or `reading`;
      *  - a TachiyomiSY metadata namespace term ([MetadataQueryNode], e.g. `artist:foo`, `g:circle`)
-     *    is resolved against the entry's EH/NHentai flat metadata instead of an unrelated manga field.
+     *    is resolved against the EH/NHentai metadata stored in the entry's memo instead of an
+     *    unrelated manga field.
      *
      * `field:` and comparison terms stay AST-only.
      *

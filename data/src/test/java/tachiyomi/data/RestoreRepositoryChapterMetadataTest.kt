@@ -40,7 +40,6 @@ class RestoreRepositoryChapterMetadataTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -109,7 +108,6 @@ class RestoreRepositoryChapterMetadataTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -158,7 +156,6 @@ class RestoreRepositoryChapterMetadataTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -227,7 +224,6 @@ class RestoreRepositoryChapterMetadataTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -279,7 +275,6 @@ class RestoreRepositoryChapterMetadataTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()

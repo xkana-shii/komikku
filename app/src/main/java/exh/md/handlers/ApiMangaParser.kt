@@ -15,21 +15,19 @@ import exh.md.utils.MdUtil
 import exh.md.utils.asMdMap
 import exh.metadata.metadata.MangaDexSearchMetadata
 import exh.metadata.metadata.base.RaisedTag
+import exh.metadata.metadata.raiseMetadata
+import exh.metadata.metadata.syMetadata
+import exh.metadata.metadata.toMemoMetadata
+import exh.metadata.metadata.withSyMetadata
 import exh.util.capitalize
 import exh.util.floor
 import exh.util.nullIfEmpty
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
-import tachiyomi.domain.manga.interactor.GetManga
-import tachiyomi.domain.manga.interactor.InsertFlatMetadata
 import tachiyomi.i18n.kmk.KMR
 import java.util.Locale
 
 class ApiMangaParser(
     private val lang: String,
-    private val getManga: GetManga,
-    private val insertFlatMetadata: InsertFlatMetadata,
-    private val getFlatMetadataById: GetFlatMetadataById,
     private val context: Context,
 ) {
     val metaClass = MangaDexSearchMetadata::class
@@ -41,7 +39,6 @@ class ApiMangaParser(
 
     suspend fun parseToManga(
         manga: SManga,
-        sourceId: Long,
         input: MangaDto,
         simpleChapters: List<String>,
         statistics: StatisticsMangaDto?,
@@ -52,13 +49,7 @@ class ApiMangaParser(
         /* KMK --> */
         preferredTitle: MdPreferredTitle, // KMK <--
     ): SManga {
-        val mangaId = getManga.await(manga.url, sourceId)?.id
-        val metadata = if (mangaId != null) {
-            val flatMetadata = getFlatMetadataById.await(mangaId)
-            flatMetadata?.raise(metaClass) ?: newMetaInstance()
-        } else {
-            newMetaInstance()
-        }
+        val metadata = manga.memo.syMetadata()?.raiseMetadata(metaClass) ?: newMetaInstance()
 
         parseIntoMetadata(
             metadata,
@@ -71,10 +62,10 @@ class ApiMangaParser(
             finalChapterInDesc,
             preferredTitle,
         )
-        if (mangaId != null) {
-            metadata.mangaId = mangaId
-            insertFlatMetadata.await(metadata.flatten())
-        }
+        // KUN -->
+        // Merge to keep other namespaces in the memo instead of dropping them.
+        manga.memo = manga.memo.withSyMetadata(metadata.toMemoMetadata())
+        // KUN <--
 
         return metadata.createMangaInfo(manga)
     }

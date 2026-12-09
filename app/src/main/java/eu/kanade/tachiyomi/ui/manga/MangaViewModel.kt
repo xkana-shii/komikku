@@ -90,7 +90,8 @@ import exh.log.xLogD
 import exh.log.xLogE
 import exh.md.utils.FollowStatus
 import exh.metadata.metadata.RaisedSearchMetadata
-import exh.metadata.metadata.base.FlatMetadata
+import exh.metadata.metadata.raiseMetadata
+import exh.metadata.metadata.syMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
 import exh.source.isEhBasedManga
@@ -175,7 +176,6 @@ import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
 import tachiyomi.domain.libraryUpdateErrorMessage.interactor.InsertLibraryUpdateErrorMessages
 import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.manga.interactor.GetMergedEntriesById
@@ -262,7 +262,6 @@ class MangaViewModel(
     private val getMergedEntriesById: GetMergedEntriesById,
     private val smartSearchMerge: SmartSearchMerge,
     private val networkToLocalManga: NetworkToLocalManga,
-    private val getFlatMetadata: GetFlatMetadataById,
     private val getPagePreviews: GetPagePreviews,
     private val upsertTrack: UpsertTrack,
     private val setMangaUserInfo: SetMangaUserInfo,
@@ -484,8 +483,6 @@ class MangaViewModel(
 
     private val mangaAndChapters = combine(
         baseMangaAndChapters,
-        getFlatMetadata.subscribe(mangaId)
-            .distinctUntilChanged(),
         mergedData,
         combine(
             downloadCache.changes.pausedWhileUnsubscribed(),
@@ -494,7 +491,7 @@ class MangaViewModel(
         // KNS -->
         visibilitySettings,
         // KNS <--
-    ) { (manga, chapters), flatMetadata, mergedData, _, (globalSmartMerge, hideBlacklisted, colorFilters) ->
+    ) { (manga, chapters), mergedData, _, (globalSmartMerge, hideBlacklisted, colorFilters) ->
         // The same visibility rule as the reader, History, downloads and library counts; revealed
         // blacklisted chapters are listed but flagged.
         val visibility = chapters.chapterListVisibility(
@@ -513,7 +510,6 @@ class MangaViewModel(
                 visibility.blacklistedChapterIds,
                 // KNS <--
             ),
-            flatMetadata = flatMetadata,
             mergedData = mergedData,
             // KNS -->
             blacklistedCount = visibility.blacklistedChapterIds.size,
@@ -679,7 +675,7 @@ class MangaViewModel(
             dialog = dialog,
             hideMissingChapters = hideMissingChapters,
             // SY -->
-            meta = raiseMetadata(mangaAndChapters.flatMetadata, mangaAndChapters.source),
+            meta = raiseMetadata(mangaAndChapters.manga, mangaAndChapters.source),
             mergedData = mangaAndChapters.mergedData,
             showRecommendationsInOverflow = uiPreferences.recommendsInOverflow.get(),
             showMergeInOverflow = uiPreferences.mergeInOverflow.get(),
@@ -924,13 +920,9 @@ class MangaViewModel(
     // KMK <--
 
     // SY -->
-    private fun raiseMetadata(flatMetadata: FlatMetadata?, source: Source): RaisedSearchMetadata? {
-        return if (flatMetadata != null) {
-            val metaClass = source.getMainSource<MetadataSource<*, *>>()?.metaClass
-            if (metaClass != null) flatMetadata.raise(metaClass) else null
-        } else {
-            null
-        }
+    private fun raiseMetadata(manga: Manga, source: Source): RaisedSearchMetadata? {
+        val metaClass = source.getMainSource<MetadataSource<*, *>>()?.metaClass ?: return null
+        return manga.memo.syMetadata()?.raiseMetadata(metaClass)
     }
 
     fun updateMangaInfo(
@@ -2223,7 +2215,6 @@ class MangaViewModel(
         val source: Source,
         val chapters: List<ChapterList.Item>,
         // SY -->
-        val flatMetadata: FlatMetadata?,
         val mergedData: MergedMangaData?,
         // SY <--
         // KNS -->

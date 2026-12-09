@@ -48,7 +48,6 @@ class NineHentai(
     @Assisted delegate: HttpSource,
     val context: Context,
     // KUN -->
-    // The metadata accessors are supplied by MetadataSource's defaults (resolved from the graph).
     // The gallery adder is resolved by the URL-import helper from the app graph.
     // KUN <--
 ) :
@@ -200,7 +199,7 @@ class NineHentai(
     }
 
     override suspend fun getPagePreviewList(manga: SManga, chapters: List<SChapter>, page: Int): PagePreviewPage {
-        val metadata = fetchOrLoadMetadata(manga.id()) { fetchGallery(manga) }
+        val metadata = fetchOrLoadMetadata(manga) { fetchGallery(manga) }
         return PagePreviewPage(
             page,
             (1..(metadata.pageCount ?: 0)).mapNotNull { index ->

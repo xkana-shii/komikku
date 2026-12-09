@@ -83,12 +83,15 @@ class MangaRestorer(
         // KUN <--
 
         val entries = backupMangas.map { backupManga ->
-            var manga = backupManga.getMangaImpl()
-            // SY -->
-            manga = EXHMigrations.migrateBackupEntry(manga)
-            // SY <--
             RestoredManga(
-                manga = manga,
+                // SY -->
+                manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl()),
+                // KUN -->
+                // A legacy 601 section is carried, not folded, so the repository can keep the local
+                // metadata winning over it for an entry that already exists.
+                legacyFlatMetadata = backupManga.flatMetadata?.toMemoMetadata(),
+                // KUN <--
+                // SY <--
                 chapters = backupManga.chapters.map { it.toChapterImpl() },
                 // KUN -->
                 categoryIds = if (restoreCategories) {
@@ -148,7 +151,6 @@ class MangaRestorer(
                 // KUN -->
                 mergedMangaReferencesIncluded = backupManga.mergedMangaReferencesIncluded,
                 // KUN <--
-                flatMetadata = backupManga.flatMetadata?.getFlatMetadata(mangaId = 0L),
                 // KUN -->
                 customInfoIncluded = backupManga.customInfoIncluded,
                 // KUN <--

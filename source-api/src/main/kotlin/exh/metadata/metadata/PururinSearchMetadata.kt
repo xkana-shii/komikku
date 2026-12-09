@@ -20,6 +20,7 @@ class PururinSearchMetadata : RaisedSearchMetadata() {
     var thumbnailUrl: String? = null
 
     var uploaderDisp: String? = null
+    var uploader: String? = null
 
     var pages: Int? = null
 

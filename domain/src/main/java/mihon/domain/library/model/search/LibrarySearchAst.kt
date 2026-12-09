@@ -96,8 +96,8 @@ data class ComparisonQueryNode(
  * A TachiyomiSY EH/NHentai metadata namespace term (e.g. `artist:foo`, `g:circle`).
  *
  * Mihon's AST has no equivalent field, so the parser emits this node and the app layer resolves it
- * against the stored flat metadata (`search_tags`, plus the uploader column) instead of silently
- * binding it to an unrelated manga field.
+ * against the EH/NHentai metadata stored in the entry's memo (`manga.memo.syMetadata()`, whose tags
+ * and uploader the port keeps there) instead of silently binding it to an unrelated manga field.
  */
 data class MetadataQueryNode(
     val namespace: String,

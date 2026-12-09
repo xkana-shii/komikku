@@ -149,5 +149,7 @@ interface MangaRepository {
     )
 
     suspend fun updateUserInfoAll(updates: List<MangaUserInfoUpdate>)
+
+    suspend fun getExhFavoriteMangaWithMetadata(): List<Manga>
     // SY <--
 }

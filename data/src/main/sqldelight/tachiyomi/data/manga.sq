@@ -542,6 +542,9 @@ UPDATE manga SET
     state_cover_last_modified = coalesce(:coverLastModified, state_cover_last_modified),
     state_chapter_fetch_interval = coalesce(:calculateInterval, state_chapter_fetch_interval),
     -- SY -->
+    -- KUN -->
+    remote_memo = coalesce(:remoteMemo, remote_memo),
+    -- KUN <--
     version = coalesce(:version, version),
     last_modified_at = coalesce(:lastModifiedAt, last_modified_at),
     is_syncing = coalesce(:isSyncing, is_syncing),
@@ -738,16 +741,4 @@ SELECT * FROM manga;
 
 deleteById:
 DELETE FROM manga WHERE id = :id;
-
-getEhMangaWithMetadata:
-SELECT manga.* FROM manga
-INNER JOIN search_metadata
-    ON manga.id = search_metadata.manga_id
-WHERE manga.user_favorite_at IS NOT NULL AND (manga.source_id = :eh OR manga.source_id = :exh);
-
-getIdsOfFavoriteMangaWithMetadata:
-SELECT manga.id FROM manga
-INNER JOIN search_metadata
-    ON manga.id = search_metadata.manga_id
-WHERE manga.user_favorite_at IS NOT NULL;
 -- SY <--

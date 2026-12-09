@@ -407,7 +407,6 @@ class RestoreRepositoryMergedReferencesTest {
         mangaRepository = MangaRepositoryImpl(database),
         chapterRepository = ChapterRepositoryImpl(database),
         trackRepository = TrackRepositoryImpl(database),
-        mangaMetadataRepository = mockk(relaxed = true),
     )
 
     private suspend fun entries(database: Database, mergeId: Long): List<MergedEntry> = database.mergedQueries

@@ -41,7 +41,6 @@ class RestoreRepositoryForkStateTest {
         mangaRepository = mangaRepository,
         chapterRepository = chapterRepository,
         trackRepository = TrackRepositoryImpl(database),
-        mangaMetadataRepository = mockk(relaxed = true),
     )
 
     init {

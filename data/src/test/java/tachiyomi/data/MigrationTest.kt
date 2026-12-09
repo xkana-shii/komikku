@@ -4,9 +4,16 @@ import app.cash.sqldelight.async.coroutines.await
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import exh.metadata.metadata.base.RaisedTag
+import exh.metadata.metadata.base.RaisedTitle
+import exh.metadata.metadata.syMetadata
+import exh.metadata.metadata.syMetadataTagsTitles
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
+import tachiyomi.data.manga.MangaMapper
 import tachiyomi.data.manga.MangaRepositoryImpl
 import java.nio.file.Files
 import java.nio.file.Path
@@ -66,9 +73,12 @@ class MigrationTest {
                 driver.tableExists("merge") shouldBe true
                 driver.tableExists("merged_entry") shouldBe true
                 // KUN <--
-                driver.tableExists("search_metadata") shouldBe true
-                driver.tableExists("search_tags") shouldBe true
-                driver.tableExists("search_titles") shouldBe true
+                // KUN -->
+                // 71.sqm folds SY metadata into `manga.remote_memo` and drops these tables.
+                driver.tableExists("search_metadata") shouldBe false
+                driver.tableExists("search_tags") shouldBe false
+                driver.tableExists("search_titles") shouldBe false
+                // KUN <--
                 driver.tableExists("libraryUpdateError") shouldBe true
                 driver.tableExists("saved_search") shouldBe true
                 driver.tableExists("feed_saved_search") shouldBe true
@@ -155,15 +165,32 @@ class MigrationTest {
                 driver.scalarLong("SELECT count(*) FROM merge WHERE info_manga_id IS NOT NULL") shouldBe 0
                 // KUN <--
 
-                // The unique-keyed extras collapse to one row per surviving entry before the re-point
-                driver.scalarLong("SELECT count(*) FROM search_metadata") shouldBe 1
-                driver.scalarLong("SELECT manga_id FROM search_metadata") shouldBe 1
-                // The best-ranked member that had a row (manga 3) is the one that survives
-                driver.scalarLong("SELECT count(*) FROM search_metadata WHERE uploader = 'up3'") shouldBe 1
-                driver.scalarLong("SELECT count(*) FROM search_tags") shouldBe 1
-                driver.scalarLong("SELECT manga_id FROM search_tags") shouldBe 1
-                driver.scalarLong("SELECT count(*) FROM search_titles") shouldBe 1
-                driver.scalarLong("SELECT manga_id FROM search_titles") shouldBe 1
+                // KUN -->
+                // The unique-keyed extras collapse onto the surviving entry before the re-point, then
+                // 71.sqm folds them into that entry's memo as `tachiyomi.sy.metadata`.
+                // The best-ranked member that had a row (manga 3) is the one that survives.
+                driver.scalarString(
+                    "SELECT json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".uploader') FROM manga WHERE id = 1",
+                ) shouldBe "up3"
+                driver.scalarString(
+                    "SELECT json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".gId') FROM manga WHERE id = 1",
+                ) shouldBe "idx3"
+                driver.scalarLong(
+                    "SELECT json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".version') FROM manga WHERE id = 1",
+                ) shouldBe 1
+                driver.scalarLong(
+                    "SELECT json_array_length(remote_memo, '$.\"tachiyomi.sy.metadata\".tags') FROM manga WHERE id = 1",
+                ) shouldBe 1
+                driver.scalarString(
+                    "SELECT json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".tags[0].name') FROM manga WHERE id = 1",
+                ) shouldBe "tag"
+                driver.scalarLong(
+                    "SELECT json_array_length(remote_memo, '$.\"tachiyomi.sy.metadata\".titles') FROM manga WHERE id = 1",
+                ) shouldBe 1
+                driver.scalarString(
+                    "SELECT json_extract(remote_memo, '$.\"tachiyomi.sy.metadata\".titles[0].title') FROM manga WHERE id = 1",
+                ) shouldBe "Alt"
+                // KUN <--
                 driver.scalarLong("SELECT count(*) FROM libraryUpdateError") shouldBe 1
                 driver.scalarLong("SELECT manga_id FROM libraryUpdateError") shouldBe 1
 
@@ -176,9 +203,6 @@ class MigrationTest {
                 driver.foreignKeyViolations() shouldBe 0
                 driver.scalarLong(
                     "SELECT count(*) FROM libraryUpdateError WHERE manga_id NOT IN (SELECT id FROM manga)",
-                ) shouldBe 0
-                driver.scalarLong(
-                    "SELECT count(*) FROM search_metadata WHERE manga_id NOT IN (SELECT id FROM manga)",
                 ) shouldBe 0
 
                 // The recreated SyncYomi trigger still stamps last_modified_at on update

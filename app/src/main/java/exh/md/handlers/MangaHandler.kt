@@ -24,7 +24,6 @@ class MangaHandler(
 ) {
     suspend fun getMangaDetails(
         manga: SManga,
-        sourceId: Long,
         coverQuality: String,
         tryUsingFirstVolumeCover: Boolean,
         altTitlesInDesc: Boolean,
@@ -50,7 +49,6 @@ class MangaHandler(
             }
             apiMangaParser.parseToManga(
                 manga,
-                sourceId,
                 responseData,
                 simpleChapters.await(),
                 statistics.await(),
@@ -65,7 +63,6 @@ class MangaHandler(
 
     fun fetchMangaDetailsObservable(
         manga: SManga,
-        sourceId: Long,
         coverQuality: String,
         tryUsingFirstVolumeCover: Boolean,
         altTitlesInDesc: Boolean,
@@ -76,7 +73,6 @@ class MangaHandler(
         return runAsObservable {
             getMangaDetails(
                 manga,
-                sourceId,
                 coverQuality,
                 tryUsingFirstVolumeCover,
                 altTitlesInDesc,
@@ -151,7 +147,6 @@ class MangaHandler(
 
     suspend fun getMangaMetadata(
         track: Track,
-        sourceId: Long,
         coverQuality: String,
         tryUsingFirstVolumeCover: Boolean,
         altTitlesInDesc: Boolean,
@@ -171,7 +166,6 @@ class MangaHandler(
                 SManga.create().apply {
                     url = track.tracking_url
                 },
-                sourceId,
                 response,
                 emptyList(),
                 null,

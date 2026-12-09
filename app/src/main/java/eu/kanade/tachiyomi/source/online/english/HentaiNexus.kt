@@ -41,7 +41,7 @@ class HentaiNexus(
     @Assisted delegate: HttpSource,
     val context: Context,
     // KUN -->
-    // The metadata accessors come from MetadataSource's defaults (resolved from the graph).
+    // The gallery adder is resolved by the URL-import helper from the app graph.
     // KUN <--
 ) :
     DelegatedHttpSource(delegate),
@@ -155,7 +155,7 @@ class HentaiNexus(
     }
 
     override suspend fun getPagePreviewList(manga: SManga, chapters: List<SChapter>, page: Int): PagePreviewPage {
-        val metadata = fetchOrLoadMetadata(manga.id()) { fetchGalleryPage(manga) }
+        val metadata = fetchOrLoadMetadata(manga) { fetchGalleryPage(manga) }
         return PagePreviewPage(
             page,
             metadata.pagePreviewUrls.mapIndexed { index, url ->

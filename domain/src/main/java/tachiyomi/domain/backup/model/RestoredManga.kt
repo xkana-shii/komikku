@@ -1,6 +1,6 @@
 package tachiyomi.domain.backup.model
 
-import exh.metadata.metadata.base.FlatMetadata
+import kotlinx.serialization.json.JsonObject
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.model.Track
@@ -18,7 +18,6 @@ data class RestoredManga(
     // KMK/SY -->
     val mergedEntries: List<RestoredMergedEntry> = emptyList(),
     val mergeSettings: RestoredMergeSettings? = null,
-    val flatMetadata: FlatMetadata? = null,
     // KMK/SY <--
     // KNS -->
     /** The fork-owned per-manga state of the payload; null when it carries none of it. */
@@ -37,6 +36,13 @@ data class RestoredManga(
      * partial payload and only allows adding/updating.
      */
     val mergedMangaReferencesIncluded: Boolean? = null,
+    /**
+     * The inner metadata object of a legacy field-601 section, carried so the restore repository can
+     * fold it at the point where it knows the local row — the local memo metadata must win over it.
+     * The domain cannot depend on the app's `BackupFlatMetadata`, so the already-converted inner
+     * `JsonObject` is carried instead.
+     */
+    val legacyFlatMetadata: JsonObject? = null,
     // KUN <--
 )
 

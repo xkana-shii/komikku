@@ -1,7 +1,7 @@
 package mihon.feature.library
 
 import eu.kanade.tachiyomi.ui.library.LibraryItem
-import exh.metadata.sql.models.SearchTag
+import exh.metadata.metadata.base.RaisedTag
 import io.kotest.matchers.shouldBe
 import mihon.domain.library.model.search.QueryNode
 import org.junit.jupiter.api.Test
@@ -95,12 +95,12 @@ class QueryNodeExtensionsTest {
 
     // KUN --> TachiyomiSY EH/NHentai metadata namespace search
 
-    private fun tag(namespace: String?, name: String): SearchTag =
-        SearchTag(id = null, mangaId = 1L, namespace = namespace, name = name, type = 0)
+    private fun tag(namespace: String?, name: String): RaisedTag =
+        RaisedTag(namespace = namespace, name = name, type = 0)
 
     private fun metadata(
         uploader: String? = null,
-        tags: List<SearchTag> = emptyList(),
+        tags: List<RaisedTag> = emptyList(),
     ): LibrarySearchMetadata = LibrarySearchMetadata(uploader = uploader, tags = tags)
 
     private fun matches(query: String, item: LibraryItem, metadata: LibrarySearchMetadata?): Boolean =

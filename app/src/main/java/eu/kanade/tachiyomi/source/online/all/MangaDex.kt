@@ -115,9 +115,6 @@ class MangaDex(delegate: HttpSource, val context: Context) :
     private val apiMangaParser by lazy {
         ApiMangaParser(
             dexLang,
-            context.appGraph.getManga,
-            context.appGraph.insertFlatMetadata,
-            context.appGraph.getFlatMetadataById,
             context,
         )
     }
@@ -196,7 +193,6 @@ class MangaDex(delegate: HttpSource, val context: Context) :
     override fun fetchMangaDetails(manga: SManga): Observable<SManga> {
         return mangaHandler.fetchMangaDetailsObservable(
             manga,
-            id,
             coverQuality(),
             tryUsingFirstVolumeCover(),
             altTitlesInDesc(),
@@ -208,7 +204,6 @@ class MangaDex(delegate: HttpSource, val context: Context) :
     internal suspend fun getMangaDetails(manga: SManga): SManga {
         return mangaHandler.getMangaDetails(
             manga,
-            id,
             coverQuality(),
             tryUsingFirstVolumeCover(),
             altTitlesInDesc(),
@@ -329,7 +324,6 @@ class MangaDex(delegate: HttpSource, val context: Context) :
     suspend fun getMangaMetadata(track: Track): SManga {
         return mangaHandler.getMangaMetadata(
             track,
-            id,
             coverQuality(),
             tryUsingFirstVolumeCover(),
             altTitlesInDesc(),

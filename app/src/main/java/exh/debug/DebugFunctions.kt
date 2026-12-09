@@ -9,6 +9,10 @@ import eu.kanade.tachiyomi.source.AndroidSourceManager
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.eh.EHentaiUpdateWorker
 import exh.metadata.metadata.EHentaiSearchMetadata
+import exh.metadata.metadata.raiseMetadata
+import exh.metadata.metadata.syMetadata
+import exh.metadata.metadata.toMemoMetadata
+import exh.metadata.metadata.withSyMetadata
 import exh.source.EH_SOURCE_ID
 import exh.source.EXH_SOURCE_ID
 import exh.source.NHENTAI_SOURCE_ID
@@ -27,9 +31,8 @@ import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.domain.manga.interactor.GetAllManga
 import tachiyomi.domain.manga.interactor.GetExhFavoriteMangaWithMetadata
 import tachiyomi.domain.manga.interactor.GetFavorites
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
-import tachiyomi.domain.manga.interactor.GetSearchMetadata
-import tachiyomi.domain.manga.interactor.InsertFlatMetadata
+import tachiyomi.domain.manga.model.MangaUpdate
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -42,10 +45,8 @@ object DebugFunctions {
     private val sourceManager: SourceManager by injectLazy()
     private val updateMangaFromRemote: UpdateMangaFromRemote by injectLazy()
     private val getFavorites: GetFavorites by injectLazy()
-    private val getFlatMetadataById: GetFlatMetadataById by injectLazy()
-    private val insertFlatMetadata: InsertFlatMetadata by injectLazy()
+    private val mangaRepository: MangaRepository by injectLazy()
     private val getExhFavoriteMangaWithMetadata: GetExhFavoriteMangaWithMetadata by injectLazy()
-    private val getSearchMetadata: GetSearchMetadata by injectLazy()
     private val getAllManga: GetAllManga by injectLazy()
     private val migrations: Set<Migration> by injectLazy()
 
@@ -67,12 +68,16 @@ object DebugFunctions {
 
     fun resetAgedFlagInExhManga() {
         runBlocking {
-            getExhFavoriteMangaWithMetadata.await().forEach { manga ->
-                val meta = getFlatMetadataById.await(manga.id)?.raise<EHentaiSearchMetadata>() ?: return@forEach
+            val updates = getExhFavoriteMangaWithMetadata.await().mapNotNull { manga ->
+                val meta = manga.memo.syMetadata()?.raiseMetadata(EHentaiSearchMetadata::class) ?: return@mapNotNull null
                 // remove age flag
                 meta.aged = false
-                insertFlatMetadata.await(meta)
+                // KUN -->
+                // Merge to keep other namespaces in the memo instead of replacing it.
+                MangaUpdate(manga.id) { memo = manga.memo.withSyMetadata(meta.toMemoMetadata()) }
+                // KUN <--
             }
+            mangaRepository.updateAll(updates)
         }
     }
     private val throttleManager = ThrottleManager()
@@ -116,7 +121,7 @@ object DebugFunctions {
     fun getEHMangaListWithAgedFlagInfo(): String {
         return runBlocking {
             val result = getExhFavoriteMangaWithMetadata.await().mapNotNull { manga ->
-                val meta = getFlatMetadataById.await(manga.id)?.raise<EHentaiSearchMetadata>()
+                val meta = manga.memo.syMetadata()?.raiseMetadata(EHentaiSearchMetadata::class)
                 // KMK -->
                 meta?.let { "Aged: ${meta.aged}\t-\tTitle: ${manga.title}" }
             }
@@ -129,8 +134,7 @@ object DebugFunctions {
         return runBlocking {
             getExhFavoriteMangaWithMetadata.await()
                 .count { manga ->
-                    val meta = getFlatMetadataById.await(manga.id)
-                        ?.raise<EHentaiSearchMetadata>()
+                    val meta = manga.memo.syMetadata()?.raiseMetadata(EHentaiSearchMetadata::class)
                         ?: return@count false
                     meta.aged
                 }
@@ -147,11 +151,11 @@ object DebugFunctions {
 
     fun countMangaInDatabase() = runBlocking { getAllManga.await() }.size
 
-    fun countMetadataInDatabase() = runBlocking { getSearchMetadata.await().size }
+    fun countMetadataInDatabase() = runBlocking { getAllManga.await().count { it.memo.syMetadata() != null } }
 
     fun countMangaInLibraryWithMissingMetadata() = runBlocking {
         getAllManga.await().count {
-            it.favorite && getSearchMetadata.await(it.id) == null
+            it.favorite && it.memo.syMetadata() == null
         }
     }
 

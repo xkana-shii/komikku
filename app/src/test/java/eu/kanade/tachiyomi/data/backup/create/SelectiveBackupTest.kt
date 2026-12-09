@@ -189,8 +189,6 @@ class SelectiveBackupTest {
             historyRepository = mockk(relaxed = true),
             trackRepository = mockk(relaxed = true),
             mangaMergeRepository = mockk(relaxed = true),
-            sourceManager = mockk<SourceManager>().also { coEvery { it.get(any<Long>()) } returns null },
-            getFlatMetadataById = mockk(relaxed = true),
         )
         val options = options(setOf(2L, 4L))
         val written = mangaCreator(creator.selectManga(options), options).toList().associateBy { it.url }

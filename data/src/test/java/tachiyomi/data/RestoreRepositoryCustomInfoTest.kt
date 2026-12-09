@@ -485,7 +485,6 @@ class RestoreRepositoryCustomInfoTest {
         mangaRepository = mangaRepository,
         chapterRepository = ChapterRepositoryImpl(database),
         trackRepository = TrackRepositoryImpl(database),
-        mangaMetadataRepository = mockk(relaxed = true),
     )
 
     private fun manga(

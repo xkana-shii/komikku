@@ -7,6 +7,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import exh.metadata.metadata.syMetadata
+import exh.source.EH_SOURCE_ID
+import exh.source.EXH_SOURCE_ID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -373,6 +376,7 @@ class MangaRepositoryImpl(
                         // SY -->
                         lastModifiedAt = null,
                         isSyncing = null,
+                        remoteMemo = memo,
                         // SY <--
                         notes = notes,
                         // KNS -->
@@ -443,6 +447,18 @@ class MangaRepositoryImpl(
                 )
             }
         }
+    }
+
+    override suspend fun getExhFavoriteMangaWithMetadata(): List<Manga> {
+        // KUN -->
+        // SY joins `search_metadata` in SQL; the port folds it into the memo, so this filters the
+        // same two favorite queries on `memo.syMetadata()` instead.
+        return (
+            database.mangaQueries.getFavoriteBySourceId(EH_SOURCE_ID, MangaMapper::mapManga).awaitAsList() +
+                database.mangaQueries.getFavoriteBySourceId(EXH_SOURCE_ID, MangaMapper::mapManga).awaitAsList()
+            )
+            .filter { it.memo.syMetadata() != null }
+        // KUN <--
     }
     // SY <--
 }

@@ -459,7 +459,6 @@ class RestoreRepositoryHistoryTest {
         mangaRepository = mangaRepository,
         chapterRepository = chapterRepository,
         trackRepository = TrackRepositoryImpl(database),
-        mangaMetadataRepository = mockk(relaxed = true),
     )
 
     private fun manga(version: Long, lastModifiedAt: Long) = Manga.create().copy(

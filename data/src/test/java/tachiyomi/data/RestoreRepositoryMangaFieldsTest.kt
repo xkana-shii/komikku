@@ -108,7 +108,6 @@ class RestoreRepositoryMangaFieldsTest {
                 mangaRepository = mangaRepository,
                 chapterRepository = ChapterRepositoryImpl(database),
                 trackRepository = TrackRepositoryImpl(database),
-                mangaMetadataRepository = mockk(relaxed = true),
             )
 
             driver.insertManga()

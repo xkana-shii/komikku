@@ -185,7 +185,7 @@ class Lanraragi(delegate: HttpSource, val context: Context) :
         // KMK -->
         if (isTankoubon(manga)) return PagePreviewPage(page, emptyList(), false, 1)
         // KMK <--
-        val metadata = fetchOrLoadMetadata(manga.id()) {
+        val metadata = fetchOrLoadMetadata(manga) {
             client.newCall(customMangaDetailsRequest(manga)).awaitSuccess()
         }
         return PagePreviewPage(

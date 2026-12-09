@@ -1,7 +1,7 @@
 package mihon.feature.library
 
 import eu.kanade.tachiyomi.ui.library.LibraryItem
-import exh.metadata.sql.models.SearchTag
+import exh.metadata.metadata.base.RaisedTag
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -23,12 +23,13 @@ import kotlin.time.Instant
 
 // KUN -->
 /**
- * The EH/NHentai flat metadata of a library entry that [MetadataQueryNode]s are matched against.
- * [uploader] comes from `search_metadata`, [tags] from `search_tags`.
+ * The EH/NHentai metadata of a library entry that [MetadataQueryNode]s are matched against.
+ * Both come from the entry's memo (`manga.memo.syMetadata()`), which is where the port stores the
+ * metadata now; nothing is read from the database here.
  */
 data class LibrarySearchMetadata(
     val uploader: String?,
-    val tags: List<SearchTag>,
+    val tags: List<RaisedTag>,
 )
 
 /**
@@ -63,7 +64,7 @@ private fun MetadataQueryNode.matchesMetadata(metadata: LibrarySearchMetadata?):
     return if (negated) !match else match
 }
 
-private fun SearchTag.matchesMetadataTag(namespace: String, value: String): Boolean =
+private fun RaisedTag.matchesMetadataTag(namespace: String, value: String): Boolean =
     this.namespace.equals(namespace, ignoreCase = true) && name.contains(value, ignoreCase = true)
 // KUN <--
 

@@ -45,7 +45,7 @@ class Hitomi(
     @Assisted delegate: HttpSource,
     val context: Context,
     // KUN -->
-    // The metadata accessors come from MetadataSource's defaults (resolved from the graph).
+    // The gallery adder is resolved by the URL-import helper from the app graph.
     // KUN <--
 ) :
     DelegatedHttpSource(delegate),
@@ -282,7 +282,7 @@ class Hitomi(
     }
 
     override suspend fun getPagePreviewList(manga: SManga, chapters: List<SChapter>, page: Int): PagePreviewPage {
-        val metadata = fetchOrLoadMetadata(manga.id()) {
+        val metadata = fetchOrLoadMetadata(manga) {
             // KUN -->
             // mangaDetailsRequest is the delegate's HTML gallery page; parseIntoMetadata decodes the
             // extension's `galleries/<id>.js` payload.

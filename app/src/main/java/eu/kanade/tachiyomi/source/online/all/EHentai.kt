@@ -50,7 +50,6 @@ import exh.source.ExhPreferences
 import exh.ui.login.EhLoginActivity
 import exh.util.UriFilter
 import exh.util.UriGroup
-import exh.util.asObservableWithAsyncStacktrace
 import exh.util.dropBlank
 import exh.util.ignore
 import exh.util.nullIfBlank
@@ -87,7 +86,6 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import rx.Observable
-import tachiyomi.core.common.util.lang.runAsObservable
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -447,15 +445,6 @@ class EHentai(
         }
     }
 
-    @Deprecated("Use the combined suspend API instead", replaceWith = ReplaceWith("getMangaUpdate"))
-    @Suppress("DEPRECATION")
-    override fun fetchChapterList(manga: SManga) = fetchChapterList(manga) {}
-
-    @Deprecated("Use the combined suspend API instead", replaceWith = ReplaceWith("getMangaUpdate"))
-    fun fetchChapterList(manga: SManga, throttleFunc: suspend () -> Unit) = runAsObservable {
-        getChapterList(manga, throttleFunc)
-    }
-
     @Deprecated("Use the suspend API instead", replaceWith = ReplaceWith("getPageList"))
     override fun fetchPageList(
         chapter: SChapter,
@@ -656,53 +645,6 @@ class EHentai(
                 it.newBuilder().cacheControl(cacheControl).build()
             }
         }
-    }
-
-    /**
-     * Returns an observable with the updated details for a manga. Normally it's not needed to
-     * override this method.
-     *
-     * @param manga the manga to be updated.
-     */
-    @Deprecated("Use the combined suspend API instead", replaceWith = ReplaceWith("getMangaUpdate"))
-    override fun fetchMangaDetails(manga: SManga): Observable<SManga> {
-        return client.newCall(mangaDetailsRequest(manga))
-            .asObservableWithAsyncStacktrace()
-            .flatMap { (stacktrace, response) ->
-                if (response.isSuccessful) {
-                    // Pull to most recent
-                    val doc = response.asJsoup()
-                    val newerGallery = doc.select("#gnd a").lastOrNull()
-                    val pre = if (
-                        newerGallery != null && DebugToggles.PULL_TO_ROOT_WHEN_LOADING_EXH_MANGA_DETAILS.enabled
-                    ) {
-                        manga.url = EHentaiSearchMetadata.normalizeUrl(newerGallery.attr("href"))
-                        client.newCall(mangaDetailsRequest(manga))
-                            .asObservableSuccess().map { it.asJsoup() }
-                    } else {
-                        Observable.just(doc)
-                    }
-
-                    pre.flatMap {
-                        @Suppress("DEPRECATION")
-                        parseToMangaCompletable(manga, it).andThen(
-                            Observable.just(
-                                manga.apply {
-                                    initialized = true
-                                },
-                            ),
-                        )
-                    }
-                } else {
-                    response.close()
-
-                    if (response.code == 404) {
-                        throw GalleryNotFoundException(stacktrace)
-                    } else {
-                        throw Exception("HTTP error ${response.code}", stacktrace)
-                    }
-                }
-            }
     }
 
     suspend fun getMangaDetails(manga: SManga): SManga {

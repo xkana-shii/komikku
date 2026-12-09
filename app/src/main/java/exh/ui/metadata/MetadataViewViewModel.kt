@@ -12,12 +12,13 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import exh.metadata.metadata.RaisedSearchMetadata
+import exh.metadata.metadata.raiseMetadata
+import exh.metadata.metadata.syMetadata
 import exh.source.getMainSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -26,7 +27,6 @@ import tachiyomi.domain.source.service.SourceManager
 class MetadataViewViewModel(
     @Assisted val mangaId: Long,
     @Assisted val sourceId: Long,
-    private val getFlatMetadataById: GetFlatMetadataById,
     private val sourceManager: SourceManager,
     private val getManga: GetManga,
     private val uiPreferences: UiPreferences,
@@ -51,19 +51,18 @@ class MetadataViewViewModel(
 
     init {
         viewModelScope.launchIO {
-            _manga.value = getManga.await(mangaId)
-        }
+            val manga = getManga.await(mangaId)
+            _manga.value = manga
 
-        viewModelScope.launchIO {
             val metadataSource = sourceManager.get(sourceId)?.getMainSource<MetadataSource<*, *>>()
             if (metadataSource == null) {
                 state.value = MetadataViewState.SourceNotFound
                 return@launchIO
             }
 
-            state.value = when (val flatMetadata = getFlatMetadataById.await(mangaId)) {
+            state.value = when (val meta = manga?.memo?.syMetadata()?.raiseMetadata(metadataSource.metaClass)) {
                 null -> MetadataViewState.MetadataNotFound
-                else -> MetadataViewState.Success(flatMetadata.raise(metadataSource.metaClass))
+                else -> MetadataViewState.Success(meta)
             }
         }
     }

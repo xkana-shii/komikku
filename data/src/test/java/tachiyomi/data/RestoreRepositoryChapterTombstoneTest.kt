@@ -40,7 +40,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -88,7 +87,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -136,7 +134,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -185,7 +182,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -228,7 +224,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -273,7 +268,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -332,7 +326,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()
@@ -399,7 +392,6 @@ class RestoreRepositoryChapterTombstoneTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
 
                 driver.insertManga()

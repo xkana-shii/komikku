@@ -78,6 +78,8 @@ import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
 import exh.metadata.metadata.base.TrackerIdMetadata
+import exh.metadata.metadata.raiseMetadata
+import exh.metadata.metadata.syMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
 import kotlinx.coroutines.CancellationException
@@ -112,7 +114,6 @@ import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMergedEntriesById
 import tachiyomi.domain.manga.model.Manga
@@ -320,7 +321,6 @@ class TrackInfoDialogHomeViewModel(
     // SY <--
     // KMK -->
     private val sourceManager: SourceManager,
-    private val getFlatMetadataById: GetFlatMetadataById,
     private val getMangaById: GetManga,
     private val getMergedEntriesById: GetMergedEntriesById,
     // KMK <--
@@ -449,18 +449,18 @@ class TrackInfoDialogHomeViewModel(
             val metadataSource = sourceManager.get(sourceId)
                 ?.getMainSource<MetadataSource<*, *>>() ?: return null
 
-            return getFlatMetadataById.await(mangaId)?.run {
-                // Use 'raise' to dynamically obtain the specific metadata type and then attempt to cast
-                raise(metadataSource.metaClass) as? TrackerIdMetadata
-            }?.let { metadata ->
-                when (trackerId) {
-                    trackerManager.aniList.id -> metadata.anilistId
-                    trackerManager.kitsu.id -> metadata.kitsuId
-                    trackerManager.myAnimeList.id -> metadata.myAnimeListId
-                    trackerManager.mangaUpdates.id -> metadata.mangaUpdatesId
-                    else -> null
+            val manga = getMangaById.await(mangaId) ?: return null
+
+            return (manga.memo.syMetadata()?.raiseMetadata(metadataSource.metaClass) as? TrackerIdMetadata)
+                ?.let { metadata ->
+                    when (trackerId) {
+                        trackerManager.aniList.id -> metadata.anilistId
+                        trackerManager.kitsu.id -> metadata.kitsuId
+                        trackerManager.myAnimeList.id -> metadata.myAnimeListId
+                        trackerManager.mangaUpdates.id -> metadata.mangaUpdatesId
+                        else -> null
+                    }
                 }
-            }
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Failed to get tracker ID from metadata" }
             return null

@@ -132,7 +132,6 @@ class RestoreRepositorySectionsDisabledTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = ChapterRepositoryImpl(database),
                     trackRepository = TrackRepositoryImpl(database),
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
                 driver.insertManga(version = 5L, lastModifiedAt = 10L, userTitle = "Stored")
 
@@ -166,7 +165,6 @@ class RestoreRepositorySectionsDisabledTest {
                     mangaRepository = mangaRepository,
                     chapterRepository = chapterRepository,
                     trackRepository = trackRepository,
-                    mangaMetadataRepository = mockk(relaxed = true),
                 )
                 driver.insertManga(version = 5L, lastModifiedAt = 10L)
                 val chapters = chapterRepository.addAll(listOf(chapter("/c1"), chapter("/c2")))
@@ -248,7 +246,6 @@ class RestoreRepositorySectionsDisabledTest {
         mangaRepository = mangaRepository,
         chapterRepository = chapterRepository,
         trackRepository = trackRepository,
-        mangaMetadataRepository = mockk(relaxed = true),
     )
 
     private fun manga(

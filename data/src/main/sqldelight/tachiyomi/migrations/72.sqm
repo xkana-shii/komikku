@@ -1,0 +1,48 @@
+-- SY-specific file
+--
+-- KUN -->
+-- SY numbers this migration 50; Komi-kun takes slot 71 and this fork 72 (its chain is one longer).
+-- The result is CAST to BLOB so the JsonObject column adapter keeps decoding it (json_set returns TEXT).
+-- Like 52.sqm's backfill, the UPDATE must not look like a user edit: update_last_modified_at_mangas
+-- would stamp last_modified_at on every migrated row and re-upload the whole library, so it is
+-- dropped for the backfill and recreated with manga.sq's current definition afterwards.
+--
+-- Every subquery-valued argument is wrapped in json(): a scalar-subquery result only carries the
+-- JSON subtype as an undocumented side effect, so on SQLite >= 3.54 a bare subquery is stored in the
+-- memo as an escaped JSON *string* instead of an object/array.
+-- KUN <--
+
+DROP TRIGGER IF EXISTS update_last_modified_at_mangas;
+
+UPDATE manga
+SET remote_memo = CAST(json_set(
+    CASE WHEN json_valid(CAST(remote_memo AS TEXT)) THEN (CASE WHEN json_type(CAST(remote_memo AS TEXT)) = 'object' THEN CAST(remote_memo AS TEXT) ELSE '{}' END) ELSE '{}' END,
+    '$."tachiyomi.sy.metadata"',
+    json((
+        SELECT json_set(
+            CASE WHEN json_valid(SM.extra) THEN (CASE WHEN json_type(SM.extra) = 'object' THEN SM.extra ELSE '{}' END) ELSE '{}' END,
+            '$.version',  SM.extra_version,
+            '$.uploader', SM.uploader,
+            '$.gId',      SM.indexed_extra,
+            '$.tags',   json(COALESCE((SELECT json_group_array(json_object('namespace', T.namespace, 'name', T.name, 'type', T.type)) FROM search_tags T WHERE T.manga_id = SM.manga_id), '[]')),
+            '$.titles', json(COALESCE((SELECT json_group_array(json_object('title', Ti.title, 'type', Ti.type)) FROM search_titles Ti WHERE Ti.manga_id = SM.manga_id), '[]'))
+        )
+        FROM search_metadata SM
+        WHERE SM.manga_id = manga.id
+    ))
+) AS BLOB)
+WHERE EXISTS (SELECT 1 FROM search_metadata SM WHERE SM.manga_id = manga.id);
+
+CREATE TRIGGER update_last_modified_at_mangas
+AFTER UPDATE ON manga
+FOR EACH ROW
+WHEN new.is_syncing = 0 AND old.is_syncing = 0 AND new.last_modified_at IS old.last_modified_at
+BEGIN
+  UPDATE manga
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+DROP TABLE search_metadata;
+DROP TABLE search_tags;
+DROP TABLE search_titles;

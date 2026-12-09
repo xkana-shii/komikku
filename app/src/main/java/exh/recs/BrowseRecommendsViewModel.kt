@@ -41,7 +41,6 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
 import tachiyomi.domain.library.service.LibraryPreferences
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.interactor.CountFeedSavedSearchBySourceId
@@ -76,7 +75,6 @@ class BrowseRecommendsViewModel(
     extensionManager: ExtensionManager,
     exhPreferences: ExhPreferences,
     uiPreferences: UiPreferences,
-    getFlatMetadataById: GetFlatMetadataById,
     deleteSavedSearchById: DeleteSavedSearchById,
     insertSavedSearch: InsertSavedSearch,
     getSavedSearchById: GetSavedSearchById,
@@ -114,7 +112,6 @@ class BrowseRecommendsViewModel(
     extensionManager = extensionManager,
     exhPreferences = exhPreferences,
     uiPreferences = uiPreferences,
-    getFlatMetadataById = getFlatMetadataById,
     deleteSavedSearchById = deleteSavedSearchById,
     insertSavedSearch = insertSavedSearch,
     getSavedSearchById = getSavedSearchById,

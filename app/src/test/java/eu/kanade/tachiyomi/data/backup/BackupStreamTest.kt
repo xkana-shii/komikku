@@ -20,10 +20,18 @@ import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchMetadata
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTag
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTitle
+import exh.metadata.metadata.syMetadata
+import exh.metadata.metadata.withSyMetadata
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
+import mihon.core.common.extensions.toByteArray
+import mihon.core.common.extensions.toJsonObject
 import okio.Buffer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -144,6 +152,62 @@ class BackupStreamTest {
         entries.map { it.mergeSettings } shouldBe backup.backupManga.map { it.mergeSettings }
         entries.map { it.customTitle } shouldBe backup.backupManga.map { it.customTitle }
         metadata.backupSavedSearches shouldBe backup.backupSavedSearches
+    }
+
+    @Test
+    fun `a legacy flat metadata section and an empty memo both survive the stream`() {
+        val flat = BackupFlatMetadata(
+            searchMetadata = BackupSearchMetadata(
+                uploader = "u",
+                extra = """{"gToken":"tok"}""",
+                extraVersion = 3,
+                indexedExtra = "g1",
+            ),
+            searchTags = listOf(BackupSearchTag(namespace = "artist", name = "art", type = 0)),
+            searchTitles = listOf(BackupSearchTitle(title = "Title", type = 0)),
+        )
+        val backup = Backup(
+            backupManga = listOf(
+                BackupManga(source = 1L, url = "/manga/1", title = "Legacy", flatMetadata = flat),
+            ),
+        )
+
+        val (entries, _) = read(write(backup))
+        val entry = entries.single()
+
+        // 601 still decodes into the legacy model, and folding it stays the restorer's job: the memo
+        // on the wire is still the empty default it was written with.
+        entry.flatMetadata?.toMemoMetadata() shouldBe flat.toMemoMetadata()
+        entry.memo.decodeToString() shouldBe "{}"
+    }
+
+    @Test
+    fun `a memo carrying SY metadata and the legacy section are not each other's fallback`() {
+        val flat = BackupFlatMetadata(
+            searchMetadata = BackupSearchMetadata(uploader = "u", indexedExtra = "from-flat"),
+        )
+        val memo = JsonObject(mapOf("other" to JsonPrimitive("kept"))).withSyMetadata(
+            buildJsonObject { put("gId", "from-memo") },
+        )
+        val backup = Backup(
+            backupManga = listOf(
+                BackupManga(
+                    source = 1L,
+                    url = "/manga/1",
+                    title = "Both",
+                    flatMetadata = flat,
+                    memo = memo.toByteArray(),
+                ),
+            ),
+        )
+
+        val (entries, _) = read(write(backup))
+        val entry = entries.single()
+
+        entry.flatMetadata?.toMemoMetadata()?.get("gId") shouldBe JsonPrimitive("from-flat")
+        val decodedMemo = entry.memo.toJsonObject()
+        decodedMemo["other"] shouldBe JsonPrimitive("kept")
+        decodedMemo.syMetadata()?.json?.get("gId") shouldBe JsonPrimitive("from-memo")
     }
     // SY <--
 

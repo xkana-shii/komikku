@@ -25,10 +25,7 @@ import tachiyomi.domain.manga.interactor.GetAllManga
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
 import tachiyomi.domain.manga.interactor.GetExhFavoriteMangaWithMetadata
 import tachiyomi.domain.manga.interactor.GetFavorites
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetManga
-import tachiyomi.domain.manga.interactor.GetSearchMetadata
-import tachiyomi.domain.manga.interactor.InsertFlatMetadata
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.source.interactor.DeleteSavedSearchById
 import tachiyomi.domain.source.interactor.GetRemoteManga
@@ -64,14 +61,11 @@ class KMKMetroInteropModule(
 
     private val getCategories: GetCategories,
     private val getManga: GetManga,
-    private val getFlatMetadataById: GetFlatMetadataById,
-    private val insertFlatMetadata: InsertFlatMetadata,
     private val getAllManga: GetAllManga,
     private val networkToLocalManga: NetworkToLocalManga,
     private val updateManga: UpdateManga,
     private val updateMangaFromRemote: UpdateMangaFromRemote,
     private val setMangaCategories: SetMangaCategories,
-    private val getSearchMetadata: GetSearchMetadata,
     private val getExhFavoriteMangaWithMetadata: GetExhFavoriteMangaWithMetadata,
     private val getFavorites: GetFavorites,
     private val addTracks: AddTracks,
@@ -106,14 +100,11 @@ class KMKMetroInteropModule(
 
         addSingleton(getCategories)
         addSingleton(getManga)
-        addSingleton(getFlatMetadataById)
-        addSingleton(insertFlatMetadata)
         addSingleton(getAllManga)
         addSingleton(networkToLocalManga)
         addSingleton(updateManga)
         addSingleton(updateMangaFromRemote)
         addSingleton(setMangaCategories)
-        addSingleton(getSearchMetadata)
         addSingleton(getExhFavoriteMangaWithMetadata)
         addSingleton(getFavorites)
         addSingleton(addTracks)
@@ -126,10 +117,5 @@ class KMKMetroInteropModule(
         addSingleton(getExhSavedSearch)
         addSingleton(toggleIncognito)
         addSingleton<Set<Migration>>(migrations)
-
-        // Exh metadata source bridge (source-api resolves these through Injekt).
-        addSingleton<eu.kanade.tachiyomi.source.online.MetadataSource.GetMangaId>(getManga)
-        addSingleton<eu.kanade.tachiyomi.source.online.MetadataSource.GetFlatMetadataById>(getFlatMetadataById)
-        addSingleton<eu.kanade.tachiyomi.source.online.MetadataSource.InsertFlatMetadata>(insertFlatMetadata)
     }
 }
