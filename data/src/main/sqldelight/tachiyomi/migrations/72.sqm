@@ -1,3 +1,24 @@
+-- KNS -->
+-- Added after 72 shipped: remove rows whose parent no longer exists. The database driver runs
+-- PRAGMA foreign_key_check after every upgrade and rolls the whole upgrade back on any violation, so
+-- orphans left by earlier versions (seen on manga_track) made 72 fail and crash the app on launch.
+-- Children go before the tables they reference, so a removed parent cannot leave a new orphan;
+-- merge.info_manga_id is optional, so it is cleared instead of dropping the merge.
+-- This is safe to add to a released migration: any database that already ran 72 passed that check,
+-- so it had no orphans and these statements would have changed nothing there.
+DELETE FROM chapter WHERE manga_id NOT IN (SELECT id FROM manga);
+DELETE FROM history WHERE manga_id NOT IN (SELECT id FROM manga) OR chapter_id NOT IN (SELECT id FROM chapter);
+DELETE FROM manga_track WHERE manga_id NOT IN (SELECT id FROM manga);
+DELETE FROM manga_category WHERE manga_id NOT IN (SELECT id FROM manga) OR category_id NOT IN (SELECT id FROM category);
+DELETE FROM excluded_scanlator WHERE manga_id NOT IN (SELECT id FROM manga);
+DELETE FROM library_removal WHERE manga_id NOT IN (SELECT id FROM manga);
+DELETE FROM merge WHERE manga_id NOT IN (SELECT id FROM manga);
+UPDATE merge SET info_manga_id = NULL WHERE info_manga_id IS NOT NULL AND info_manga_id NOT IN (SELECT id FROM manga);
+DELETE FROM merged_entry WHERE manga_id NOT IN (SELECT id FROM manga) OR merge_id NOT IN (SELECT manga_id FROM merge);
+DELETE FROM feed_saved_search WHERE saved_search IS NOT NULL AND saved_search NOT IN (SELECT _id FROM saved_search);
+DELETE FROM source_category_assignment WHERE category_id NOT IN (SELECT id FROM source_category);
+-- KNS <--
+
 -- SY-specific file
 --
 -- KUN -->

@@ -11,6 +11,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+
+### Fixed
+
+- The app no longer crashes on launch after updating to 1.28.0 when the database holds rows whose manga, chapter, category or saved search is gone (seen as `manga_track` foreign key violations). The database driver checks foreign keys after every upgrade and rolled migration 72 back on any violation; 72 now removes those orphaned rows first. They were invisible leftovers, such as trackers of deleted manga, so no library entry is lost. The statements were added to the already released 72, which is safe because any database that completed 72 had no orphans; a regression test covers it.
 ### Fixed
 - From Komi-kun #121: retrying a reader page whose image downloaded but failed to decode now actually retries it. The broken page stayed marked as ready, so neither retry path picked it up and the retry did nothing. SQLCipher is bumped to 4.21.0.
 - SyncYomi no longer records a successful worker run when its probe, transfer, cache write, or restore fails. Transient failures receive bounded WorkManager retries, permanent rejections and memory exhaustion fail visibly, and cancellation remains cancellation. The server cursor and local watermark now advance only after snapshot deletions and history resets finish; a failed history reset propagates instead of being silently logged.

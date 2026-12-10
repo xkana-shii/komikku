@@ -550,6 +550,50 @@ class MigrationTest {
     }
     // KUN <--
 
+    // KNS -->
+    /**
+     * The driver runs PRAGMA foreign_key_check after an upgrade and aborts it on any violation, so orphans an
+     * earlier version left behind (manga_track rows of deleted manga, seen in the field) used to crash every
+     * launch. 72.sqm now removes them first; valid rows of an existing manga stay.
+     */
+    @Test
+    fun `migration 72 removes rows whose parent is gone`() {
+        runBlocking {
+            val dbFile = Files.createTempFile("komikku-migration-orphans-test", ".db")
+            Files.copy(Path.of("src/main/sqldelight/49.db"), dbFile, REPLACE_EXISTING)
+            val driver = JdbcSqliteDriver("jdbc:sqlite:$dbFile")
+            try {
+                populateOldSchema(driver)
+                Database.Schema.migrate(driver, 49L, 72L).await()
+                val kept = driver.scalarLong("SELECT count(*) FROM manga_track WHERE manga_id = 1") ?: 0L
+
+                // Foreign keys are off on this connection, as on the installs that ended up with orphans.
+                listOf(
+                    "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, " +
+                        "total_chapters, status, score) VALUES (9001, 999, 1, 1, '', 'Gone', 0, 0, 0, 0)",
+                    "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, " +
+                        "total_chapters, status, score) VALUES (9002, 1, 77, 1, '', 'Kept', 0, 0, 0, 0)",
+                    "INSERT INTO chapter(id,manga_id,remote_url,remote_name,remote_chapter_number,remote_order," +
+                        "remote_memo,user_read,user_bookmark,user_last_page_read,state_date_fetch) " +
+                        "VALUES (9003,999,'https://gone','Gone',1.0,1,'{}',0,0,0,0)",
+                    "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (999, 'Gone')",
+                ).forEach { driver.execute(null, it, 0).await() }
+                driver.scalarLong("SELECT count(*) FROM pragma_foreign_key_check") shouldBe 3L
+
+                Database.Schema.migrate(driver, 72L, 73L).await()
+
+                driver.scalarLong("SELECT count(*) FROM pragma_foreign_key_check") shouldBe 0L
+                driver.scalarLong("SELECT count(*) FROM manga_track WHERE id = 9001") shouldBe 0L
+                driver.scalarLong("SELECT count(*) FROM manga_track WHERE manga_id = 1") shouldBe kept + 1
+                driver.scalarLong("SELECT count(*) FROM chapter WHERE id = 9003") shouldBe 0L
+            } finally {
+                driver.close()
+                Files.deleteIfExists(dbFile)
+            }
+        }
+    }
+    // KNS <--
+
     private fun populateOldSchema(driver: SqlDriver) = runBlocking {
         // The old schema's triggers would otherwise bump version/last_modified_at while seeding
         listOf(
