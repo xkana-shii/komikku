@@ -20,8 +20,10 @@ import kotlin.time.Instant
 
 // KNS -->
 class HistoryVisibleCountsTest {
+    private val mangas = mutableMapOf<Long, Manga>()
     private val mangaRepository = mockk<MangaRepository> {
         coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap()
+        coEvery { getMangaByIds(any()) } coAnswers { firstArg<List<Long>>().mapNotNull { mangas[it] } }
     }
     private val chapterRepository = mockk<ChapterRepository>()
     private val subject = HistoryVisibleCounts(
@@ -33,8 +35,8 @@ class HistoryVisibleCountsTest {
     @Test
     fun `a manga whose only unread chapter is blacklisted is finished`() = runTest {
         val manga = Manga.create().copy(id = 1, blacklistedChapters = listOf(chapterUrlBlacklistKey("/2")))
-        coEvery { mangaRepository.getMangaById(1) } returns manga
-        coEvery { mangaRepository.getMangaById(2) } returns Manga.create().copy(id = 2)
+        mangas[1] = manga
+        mangas[2] = Manga.create().copy(id = 2)
         coEvery { chapterRepository.getChaptersByMangaIds(listOf(1L)) } returns listOf(
             chapter(id = 1, read = true),
             chapter(id = 2, read = false),
@@ -52,7 +54,7 @@ class HistoryVisibleCountsTest {
 
     @Test
     fun `entries without rules cost no chapter query`() = runTest {
-        coEvery { mangaRepository.getMangaById(2) } returns Manga.create().copy(id = 2)
+        mangas[2] = Manga.create().copy(id = 2)
         val history = listOf(entry(mangaId = 2, total = 5, read = 2))
         subject.apply(history) shouldBe history
         coVerify(exactly = 0) { chapterRepository.getChaptersByMangaIds(any()) }
@@ -61,7 +63,7 @@ class HistoryVisibleCountsTest {
     @Test
     fun `a read chapter whose unread duplicate Smart Merge hides leaves no unread dot`() = runTest {
         val manga = Manga.create().copy(id = 1, smartMergeOverride = true, scanlatorPriority = listOf("A", "B"))
-        coEvery { mangaRepository.getMangaById(1) } returns manga
+        mangas[1] = manga
         coEvery { chapterRepository.getChaptersByMangaIds(listOf(1L)) } returns listOf(
             chapter(id = 1, read = true, number = 1.0, scanlator = "A"),
             chapter(id = 2, read = false, number = 1.0, scanlator = "B"),
@@ -75,7 +77,7 @@ class HistoryVisibleCountsTest {
     fun `an excluded scanlator's unread release never becomes the visible one`() = runTest {
         // B would win the merge, but B is excluded, so A's read chapter is the visible release.
         val manga = Manga.create().copy(id = 1, smartMergeOverride = true, scanlatorPriority = listOf("B", "A"))
-        coEvery { mangaRepository.getMangaById(1) } returns manga
+        mangas[1] = manga
         coEvery { mangaRepository.getExcludedScanlatorsByMangaIds(listOf(1L)) } returns mapOf(1L to listOf("B"))
         coEvery { chapterRepository.getChaptersByMangaIds(listOf(1L)) } returns listOf(
             chapter(id = 1, read = true, number = 1.0, scanlator = "A"),
@@ -90,13 +92,34 @@ class HistoryVisibleCountsTest {
     @Test
     fun `a genuinely unread visible chapter keeps the dot`() = runTest {
         val manga = Manga.create().copy(id = 1, blacklistedChapters = listOf(chapterUrlBlacklistKey("/3")))
-        coEvery { mangaRepository.getMangaById(1) } returns manga
+        mangas[1] = manga
         coEvery { chapterRepository.getChaptersByMangaIds(listOf(1L)) } returns listOf(
             chapter(id = 1, read = true),
             chapter(id = 2, read = false),
             chapter(id = 3, read = false),
         )
         subject.apply(listOf(entry(mangaId = 1, total = 3, read = 1))).single().unreadCount shouldBe 1L
+    }
+
+    @Test
+    fun `unchanged manga reuse their counts across emissions`() = runTest {
+        mangas[1] = Manga.create().copy(id = 1, blacklistedChapters = listOf(chapterUrlBlacklistKey("/2")))
+        coEvery { chapterRepository.getChaptersByMangaIds(listOf(1L)) } returns listOf(
+            chapter(id = 1, read = true),
+            chapter(id = 2, read = false),
+        )
+        val history = listOf(entry(mangaId = 1, total = 2, read = 1))
+        subject.apply(history)
+        subject.apply(history)
+        coVerify(exactly = 1) { chapterRepository.getChaptersByMangaIds(any()) }
+
+        // A read changes the query's counts, which recomputes the manga.
+        subject.apply(listOf(entry(mangaId = 1, total = 2, read = 2)))
+        coVerify(exactly = 2) { chapterRepository.getChaptersByMangaIds(any()) }
+
+        subject.invalidate()
+        subject.apply(listOf(entry(mangaId = 1, total = 2, read = 2)))
+        coVerify(exactly = 3) { chapterRepository.getChaptersByMangaIds(any()) }
     }
 
     private fun chapter(id: Long, read: Boolean, number: Double = id.toDouble(), scanlator: String? = null) =

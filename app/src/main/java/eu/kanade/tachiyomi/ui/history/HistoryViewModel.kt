@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,12 +32,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import logcat.LogPriority
 import mihon.core.common.utils.mutate
@@ -74,6 +77,7 @@ class HistoryViewModel(
     private val getHistory: GetHistory,
     // KNS -->
     private val historyVisibleCounts: HistoryVisibleCounts,
+    private val historyContinuation: HistoryContinuation,
     // KNS <--
     private val getManga: GetManga,
     private val getNextChapters: GetNextChapters,
@@ -121,6 +125,9 @@ class HistoryViewModel(
         // KNS <--
     ) { query, itemPreferences, _ -> query to itemPreferences }
         .flatMapLatest { (query, pref) ->
+            // KNS --> the cached counts depend on the global Smart Merge switch, which restarts this flow
+            historyVisibleCounts.invalidate()
+            // KNS <--
             getHistory.subscribe(
                 query ?: "",
                 // KMK -->
@@ -137,9 +144,12 @@ class HistoryViewModel(
                 // KUN <--
             )
                 // KNS -->
-                .map { history ->
+                // One row per manga before counting (the counts are per manga), and every chapter write
+                // re-emits the query while reading: mapLatest drops a recount the next emission makes
+                // obsolete instead of queueing it, which used to hold History back for seconds.
+                .mapLatest { history ->
                     HistoryVisibleCounts.filterUnfinished(
-                        historyVisibleCounts.apply(history),
+                        historyVisibleCounts.apply(history.toLatestPerManga()),
                         pref.filterUnfinishedManga.toBooleanOrNull(),
                     )
                 }
@@ -150,7 +160,7 @@ class HistoryViewModel(
                     _events.send(Event.InternalError)
                     // KUN -->
                     // A catch that emitted nothing would complete the flow and leave the state on its
-                    // initial, loading value, which getNextChapter() waits on forever.
+                    // initial, loading value, which continueReading() waits on forever.
                     emit(emptyList())
                     // KUN <--
                 }
@@ -211,15 +221,25 @@ class HistoryViewModel(
     }
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
 
-    suspend fun getNextChapter(): Chapter? {
-        // KUN -->
-        // Resume the top of the list the tab shows: it is already filtered and collapsed to one row
-        // per manga, so the newest global entry can be one the active filter hides. It starts out
-        // loading, and the tab can be reselected before the first history emission.
-        val entry = state.first { !it.isLoading }.list.firstOrNull() ?: return null
-        // KUN <--
-        return getNextChapters.await(entry.mangaId, entry.chapterId, onlyUnread = false).firstOrNull()
+    // KNS -->
+    private var continuationJob: Job? = null
+
+    /**
+     * Opens the chapter to continue with across the whole History the tab shows ([HistoryContinuation]).
+     * A reselect while a search is still running is ignored, so one reselect opens one reader.
+     */
+    fun continueReading() {
+        if (continuationJob?.isActive == true) return
+        continuationJob = viewModelScope.launch {
+            // KUN -->
+            // The state starts out loading, and the tab can be reselected before the first history emission.
+            val history = state.first { !it.isLoading }.list
+            // KUN <--
+            val chapter = withContext(Dispatchers.IO) { historyContinuation.find(history) }
+            _events.send(Event.OpenChapter(chapter))
+        }
     }
+    // KNS <--
 
     fun getNextChapterForManga(mangaId: Long, chapterId: Long) {
         viewModelScope.launch {

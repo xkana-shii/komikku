@@ -166,7 +166,9 @@ fun HistoryTab() {
     }
 
     ResultEffect<Unit>(resultKey = TopLevelRoute.History.reselectEventKey) {
-        openChapter(context, snackbarHostState, viewModel.getNextChapter())
+        // KNS --> searched past finished manga; the result arrives as an OpenChapter event
+        viewModel.continueReading()
+        // KNS <--
     }
 }
 
