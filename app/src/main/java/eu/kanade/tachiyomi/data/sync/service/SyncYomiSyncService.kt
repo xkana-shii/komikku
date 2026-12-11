@@ -54,7 +54,9 @@ import kotlin.time.Duration.Companion.seconds
 internal class SyncYomiException(message: String?, val statusCode: Int? = null) : Exception(message)
 
 /** The app name a sync request identifies itself with. */
-internal const val SYNC_APP_NAME = "Komikun"
+// KNS --> this fork is published as Komikku, not Komi-kun
+internal const val SYNC_APP_NAME = "Komikku"
+// KNS <--
 
 /** The version a sync request reports: the nightly's own version name already carries its build count. */
 internal fun syncAppVersion(versionName: String): String = versionName
