@@ -141,6 +141,9 @@ class SyncManager(
         // SY -->
         // Epoch seconds. Everything modified before this instant is in this upload; the next delta starts here.
         val syncStart = Clock.System.now().epochSeconds
+        // KNS --> the completion notification times the whole run, not only the local apply
+        val syncStartedAtMs = System.currentTimeMillis()
+        // KNS <--
         // SY <--
 
         // Reset isSyncing in case it was left over or failed syncing during restore.
@@ -907,6 +910,9 @@ class SyncManager(
                 // when library entries are disabled, before it ever reaches this call.
                 removeMissingChaptersBefore = syncStart.takeIf { completeChapterList },
                 // KUN <--
+                // KNS -->
+                startedAt = syncStartedAtMs,
+                // KNS <--
             )
             // SY <--
             if (applied) {

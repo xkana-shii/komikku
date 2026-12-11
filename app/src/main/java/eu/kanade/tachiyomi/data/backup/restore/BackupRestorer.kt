@@ -119,8 +119,14 @@ class BackupRestorer(
      */
     private var sourceMapping: Map<Long, String> = emptyMap()
 
-    suspend fun restore(uri: Uri, options: RestoreOptions) {
-        val startTime = System.currentTimeMillis()
+    suspend fun restore(
+        uri: Uri,
+        options: RestoreOptions,
+        // KNS --> a sync passes when it began: uploading and the server's merge are most of its time
+        startedAt: Long? = null,
+        // KNS <--
+    ) {
+        val startTime = /* KNS --> */ startedAt ?: /* KNS <-- */ System.currentTimeMillis()
 
         restoreFromFile(uri, options)
 

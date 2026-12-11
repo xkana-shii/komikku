@@ -76,7 +76,13 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
                     // KUN -->
                     removeMissingChaptersBefore = removeMissingChaptersBefore,
                     // KUN <--
-                ).restore(uri, options)
+                ).restore(
+                    uri,
+                    options,
+                    // KNS -->
+                    startedAt = inputData.getLong(STARTED_AT_KEY, 0L).takeIf { it > 0 },
+                    // KNS <--
+                )
             }
             Result.success()
         } catch (e: Exception) {
@@ -147,9 +153,12 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             // KUN -->
             removeMissingChaptersBefore: Long? = null,
             // KUN <--
+            // KNS --> when the run began (epoch ms), so a sync's notification times all of it
+            startedAt: Long? = null,
+            // KNS <--
         ): Boolean {
             // KUN -->
-            val request = enqueue(context.workManager, uri, options, sync, removeMissingChaptersBefore)
+            val request = enqueue(context.workManager, uri, options, sync, removeMissingChaptersBefore, startedAt)
             // KUN <--
             val own = context.workManager.getWorkInfoByIdFlow(request.id)
                 .first { it == null || it.state.isFinished }
@@ -169,6 +178,9 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             // KUN -->
             removeMissingChaptersBefore: Long?,
             // KUN <--
+            // KNS -->
+            startedAt: Long? = null,
+            // KNS <--
         ): OneTimeWorkRequest {
             val inputData = workDataOf(
                 LOCATION_URI_KEY to uri.toString(),
@@ -177,6 +189,9 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
                 // KUN -->
                 REMOVE_MISSING_CHAPTERS_BEFORE_KEY to (removeMissingChaptersBefore ?: 0L),
                 // KUN <--
+                // KNS -->
+                STARTED_AT_KEY to (startedAt ?: 0L),
+                // KNS <--
             )
             val request = OneTimeWorkRequestBuilder<BackupRestoreWorker>()
                 .addTag(TAG)
@@ -202,6 +217,10 @@ private const val TAG = "BackupRestore"
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val SYNC_KEY = "sync" // Boolean
 private const val OPTIONS_KEY = "options" // BooleanArray
+
+// KNS -->
+private const val STARTED_AT_KEY = "started_at" // Long (epoch ms, 0 = when the restore starts)
+// KNS <--
 // KUN -->
 private const val REMOVE_MISSING_CHAPTERS_BEFORE_KEY = "remove_missing_chapters_before" // Long (epoch seconds, 0 = disabled)
 // KUN <--
