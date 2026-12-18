@@ -7,6 +7,7 @@ import androidx.core.content.ContextCompat
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.extension.interactor.RefreshExtensionStores
 import eu.kanade.domain.extension.interactor.TrustExtension
 import eu.kanade.domain.source.service.SourcePreferences
@@ -17,6 +18,7 @@ import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.extension.util.ExtensionInstallReceiver
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
+import eu.kanade.tachiyomi.util.system.canUpdateWithoutUserAction
 import eu.kanade.tachiyomi.util.system.toast
 import exh.log.xLogD
 import exh.source.BlacklistedSources
@@ -26,6 +28,8 @@ import exh.source.ExhPreferences
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +39,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
@@ -58,6 +64,7 @@ import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The manager of extensions installed as another apk which extend the available sources. It handles
@@ -71,6 +78,9 @@ import java.util.Locale
 class ExtensionManager(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val context: Context,
+    // KNS -->
+    private val basePreferences: BasePreferences,
+    // KNS <--
     private val preferences: SourcePreferences,
     private val trustExtension: TrustExtension,
     private val installer: ExtensionInstaller,
@@ -83,6 +93,12 @@ class ExtensionManager(
     private val exhPreferences: ExhPreferences,
     // KMK <--
 ) {
+
+    // KNS -->
+    // Auto-updates wait for their install's outcome, so a second attempt for the same extension
+    // must not start while one is running: it would cancel the running install and hang that wait
+    private val autoUpdating = ConcurrentHashMap.newKeySet<String>()
+    // KNS <--
 
     private val isInitialized = MutableStateFlow(false)
 
@@ -360,16 +376,64 @@ class ExtensionManager(
         isInitialized.first { it }
         setAvailableExtensions(extensions)
 
-        val names = (loadedExtensionMapFlow.value.values + notLoadedExtensionMapFlow.value.values)
+        val pendingUpdates = (loadedExtensionMapFlow.value.values + notLoadedExtensionMapFlow.value.values)
             .filter { it.hasUpdate }
             // SY -->
             .filterNot { it.isBlacklisted() }
-            // SY <--
-            .map { it.name }
+        // SY <--
+        // KNS -->
+        autoUpdateExtensions(pendingUpdates)
+        // KNS <--
+    }
+
+    // KNS -->
+    /**
+     * Installs the updates that can be installed without user interaction (Mihon #4466), then prompts
+     * about the ones left so what couldn't be auto-updated, or failed, still reaches the user. The
+     * installs run in the app scope so they outlive [checkForUpdates]' caller, which also lets the
+     * prompting wait for their outcome.
+     */
+    private fun autoUpdateExtensions(updates: List<Extension.Installed>) {
+        val autoUpdatable = updates.autoUpdatable(
+            installerUsed = basePreferences.extensionInstaller.get(),
+            canUpdateWithoutUserAction = context::canUpdateWithoutUserAction,
+        )
+        if (autoUpdatable.isEmpty()) {
+            promptUpdates(updates.filter { it.pkgName !in autoUpdating })
+            return
+        }
+
+        scope.launch(Dispatchers.IO) {
+            val autoUpdated = autoUpdatable
+                .map { extension ->
+                    async {
+                        // A second attempt would cancel the running install and hang this wait
+                        if (!autoUpdating.add(extension.pkgName)) return@async extension to null
+
+                        try {
+                            extension to updateExtension(extension).filter { it.isCompleted() }.firstOrNull()
+                        } finally {
+                            autoUpdating.remove(extension.pkgName)
+                        }
+                    }
+                }
+                .awaitAll()
+                .filter { (_, step) -> step == InstallStep.Installed }
+                .map { (extension, _) -> extension.pkgName }
+                .toSet()
+
+            // An extension can also still be auto-updating from an earlier overlapping check
+            promptUpdates(updates.filter { it.pkgName !in autoUpdated && it.pkgName !in autoUpdating })
+        }
+    }
+
+    private fun promptUpdates(updates: List<Extension.Installed>) {
+        val names = updates.map { it.name }
         if (names.isNotEmpty()) {
             extensionUpdateNotifier.promptUpdates(names)
         }
     }
+    // KNS <--
 
     // KMK -->
     private suspend fun fetchExtensions(): FetchedExtensions {
@@ -604,3 +668,23 @@ class ExtensionManager(
         return onStart { isInitialized.first { it } }.map { it.values.toList() }
     }
 }
+
+// KNS -->
+/**
+ * The updates whose install won't need user interaction: all of them when installing with
+ * Shizuku, and only the packages this app can update without user action when installing with
+ * the session installer. Privately installed extensions, and the Private installer, keep their own
+ * path, so they aren't auto-updated. (Mihon #4466)
+ */
+internal fun List<Extension.Installed>.autoUpdatable(
+    installerUsed: BasePreferences.ExtensionInstaller,
+    canUpdateWithoutUserAction: (String) -> Boolean,
+): List<Extension.Installed> {
+    val shared = filter { it.isShared }
+    return when (installerUsed) {
+        BasePreferences.ExtensionInstaller.SHIZUKU -> shared
+        BasePreferences.ExtensionInstaller.PACKAGEINSTALLER -> shared.filter { canUpdateWithoutUserAction(it.pkgName) }
+        else -> emptyList()
+    }
+}
+// KNS <--
