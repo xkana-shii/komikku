@@ -8,8 +8,8 @@ import java.io.File
 
 /**
  * Static wiring guards for tracker title filtering: the entry source id travels through the route
- * and ViewModel factory, and the tracker search applies [TrackerSearchQueryFilter] before
- * sanitizing or calling the tracker.
+ * and ViewModel factory, the initial query is filtered once before the first search, and
+ * `trackingSearch` sends its query verbatim without filtering.
  */
 class TrackerSearchWiringTest {
 
@@ -43,17 +43,24 @@ class TrackerSearchWiringTest {
     }
 
     @Test
-    fun `tracker search filters before sanitizing and searching`() {
+    fun `tracker search filters the initial query once and sends tracking searches verbatim`() {
         val source = app("eu/kanade/tachiyomi/ui/manga/track/TrackInfoDialog.kt")
-        val search = functionBody(source, "fun trackingSearch(")
 
-        val filter = search.indexOf("TrackerSearchQueryFilter.filter(query, titleFilterPreferences, sourceId)")
-        val trackerSearch = search.indexOf("tracker.search(")
-        (filter >= 0) shouldBe true
-        (trackerSearch >= 0) shouldBe true
-        (filter < trackerSearch) shouldBe true
-        search shouldContainSource """tracker\.search\(filteredQuery\.sanitize\(\)\)"""
-        search shouldNotContainSource """tracker\.search\(query\.sanitize\(\)\)"""
+        source shouldContainSource
+            """val\s+initialSearchQuery\s*:\s*String\s*=\s*TrackerSearchQueryFilter\.filter\(initialQuery,\s*titleFilterPreferences,\s*sourceId\)"""
+        source shouldContainSource """rememberTextFieldState\(viewModel\.initialSearchQuery\)"""
+        source shouldNotContainSource """rememberTextFieldState\(initialQuery\)"""
+        source shouldContainSource
+            """if\s*\(initialQuery\.isNotBlank\(\)\)\s*\{\s*trackingSearch\(initialSearchQuery\)\s*\}"""
+        source shouldNotContainSource """trackingSearch\(initialQuery\)"""
+
+        val search = functionBody(source, "fun trackingSearch(")
+        search shouldContainSource """tracker\.search\(query\.sanitize\(\)\)"""
+        search shouldNotContainSource """TrackerSearchQueryFilter\.filter"""
+        search shouldNotContainSource """TitleFilterSearch\.filter"""
+        search shouldNotContainSource """titleFilterPreferences"""
+        search shouldNotContainSource """filteredQuery"""
+        search shouldNotContainSource """initialSearchQuery"""
     }
 
     private fun declarationBlock(source: String, marker: String): String {

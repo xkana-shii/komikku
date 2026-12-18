@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import android.content.Context
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.data.backup.create.filterAppPreferencesBySections
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
@@ -13,6 +14,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.sync.normalizeHitomiIdentity
 import eu.kanade.tachiyomi.data.sync.siblingNameKey
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -114,11 +116,23 @@ abstract class SyncService(
         val mergedSourcesList =
             mergeSourcesLists(localSyncData.backup?.backupSources, remoteSyncData.backup?.backupSources)
 
-        val mergedPreferencesList = if (!syncSettings.appSettings) {
+        // KUN -->
+        // Merge only the local app preferences whose settings section is enabled; the remote list
+        // still wins on conflicts and keeps its non-title preferences. With both sections off the
+        // remote list is returned untouched.
+        val mergedPreferencesList = if (!syncSettings.appSettings && !syncSettings.sourceSettings) {
             remoteSyncData.backup?.backupPreferences.orEmpty()
         } else {
-            mergePreferencesLists(localSyncData.backup?.backupPreferences, remoteSyncData.backup?.backupPreferences)
+            mergePreferencesLists(
+                filterAppPreferencesBySections(
+                    localSyncData.backup?.backupPreferences.orEmpty(),
+                    syncSettings.appSettings,
+                    syncSettings.sourceSettings,
+                ),
+                remoteSyncData.backup?.backupPreferences,
+            )
         }
+        // KUN <--
 
         val mergedSourcePreferencesList = if (!syncSettings.sourceSettings) {
             remoteSyncData.backup?.backupSourcePreferences.orEmpty()
@@ -216,6 +230,13 @@ abstract class SyncService(
 
         val localMangaListSafe = localMangaList.orEmpty()
         val remoteMangaListSafe = remoteMangaList.orEmpty()
+
+        // KUN -->
+        // Normalize Hitomi identity on both sides before keying, so a legacy URL or the old in-app
+        // source id merges with its canonical entry and the output carries the canonical identity.
+        localMangaListSafe.forEach { it.normalizeHitomiIdentity() }
+        remoteMangaListSafe.forEach { it.normalizeHitomiIdentity() }
+        // KUN <--
 
         logcat(LogPriority.DEBUG, logTag) {
             "Starting merge. Local list size: ${localMangaListSafe.size}, Remote list size: ${remoteMangaListSafe.size}"

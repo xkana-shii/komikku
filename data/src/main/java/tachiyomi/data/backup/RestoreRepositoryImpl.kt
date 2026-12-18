@@ -10,6 +10,8 @@ import dev.zacsweers.metro.SingleIn
 import exh.metadata.metadata.syMetadata
 import exh.metadata.metadata.withSyMetadata
 import exh.source.MERGED_SOURCE_ID
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiUrl
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import logcat.LogPriority
@@ -55,9 +57,49 @@ class RestoreRepositoryImpl(
         return database.mangaQueries
             .getAllMangaSourceAndUrl()
             .awaitAsList()
-            .groupBy({ it.source_id }, { it.remote_url })
+            .groupBy(
+                { it.source_id },
+                // KUN -->
+                // Hand the matcher the canonical Hitomi URL so a legacy local row matches too.
+                { HitomiUrl.canonicalizeUrlForSource(it.source_id, it.remote_url) },
+                // KUN <--
+            )
             .mapValues { it.value.toSet() }
     }
+
+    // KUN -->
+    /**
+     * Resolves the local row for a restored `(sourceId, url)` pair, treating a legacy Hitomi URL or
+     * the old in-app source id as the same row as the canonical identity.
+     */
+    private suspend fun findMangaBySourceAndUrl(sourceId: Long, url: String): Manga? {
+        val (canonicalSource, canonicalUrl) = HitomiIdentity.normalizeIdentity(sourceId, url)
+        mangaRepository.getMangaByUrlAndSourceId(canonicalUrl, canonicalSource)?.let { return it }
+        if (!HitomiIdentity.isHitomiSourceId(sourceId)) return null
+
+        // The repository lookup may not see a legacy local row; scan the Hitomi family rows.
+        val sources = listOf(canonicalSource, HitomiIdentity.OLD_SOURCE_ID).distinct()
+        for (candidateSource in sources) {
+            val rows = database.mangaQueries
+                .getBySource(candidateSource, MangaMapper::mapManga)
+                .awaitAsList()
+            rows.firstOrNull { row ->
+                val (rowSource, rowUrl) = HitomiIdentity.normalizeIdentity(row.source, row.url)
+                rowSource == canonicalSource && rowUrl == canonicalUrl
+            }?.let { return it }
+        }
+        return null
+    }
+
+    private fun RestoredManga.withNormalizedHitomiIdentity(): RestoredManga {
+        val (source, url) = HitomiIdentity.normalizeIdentity(manga.source, manga.url)
+        return if (source == manga.source && url == manga.url) {
+            this
+        } else {
+            copy(manga = manga.copy(source = source, url = url))
+        }
+    }
+    // KUN <--
 
     override suspend fun restoreManga(
         entries: List<RestoredManga>,
@@ -114,7 +156,7 @@ class RestoreRepositoryImpl(
     }
 
     private suspend fun restore(
-        entry: RestoredManga,
+        rawEntry: RestoredManga,
         /* SY --> */
         isSync: Boolean,
         syncingFlag: Long /* SY <-- */,
@@ -126,7 +168,12 @@ class RestoreRepositoryImpl(
         removeMissingChaptersBefore: Long?,
         // KUN <--
     ): Manga {
-        val dbManga = mangaRepository.getMangaByUrlAndSourceId(entry.manga.url, entry.manga.source)
+        // KUN -->
+        // Normalize the incoming Hitomi identity before lookup/insert/update, so a legacy backup
+        // URL or the old in-app id lands on (and converges to) the canonical row.
+        val entry = rawEntry.withNormalizedHitomiIdentity()
+        val dbManga = findMangaBySourceAndUrl(entry.manga.source, entry.manga.url)
+        // KUN <--
         val manga = if (dbManga == null) {
             // KUN -->
             // A legacy 601 payload is folded only on insert: no local entry exists to protect.
@@ -263,11 +310,19 @@ class RestoreRepositoryImpl(
             legacyFlatMetadata != null -> manga.copy(memo = manga.memo.withSyMetadata(legacyFlatMetadata))
             else -> manga
         }
-        return if (incomingIsNewer) {
-            updateManga(dbManga.copyFrom(incoming).copy(id = dbManga.id), isSync, syncingFlag)
+        // KUN -->
+        // `copyFrom` keeps the receiver's url, so explicitly write the canonical identity back even
+        // when the local legacy row wins; the restored row ends canonical either way.
+        val merged = if (incomingIsNewer) {
+            dbManga.copyFrom(incoming).copy(id = dbManga.id)
         } else {
-            updateManga(incoming.copyFrom(dbManga).copy(id = dbManga.id), isSync, syncingFlag)
+            incoming.copyFrom(dbManga).copy(id = dbManga.id)
         }
+        return updateManga(
+            merged.copy(source = manga.source, url = manga.url),
+            isSync,
+            syncingFlag,
+        )
         // KUN <--
     }
 
@@ -327,9 +382,12 @@ class RestoreRepositoryImpl(
     }
 
     private suspend fun updateManga(manga: Manga, /* SY --> */ isSync: Boolean, syncingFlag: Long /* SY <-- */): Manga {
+        // KUN -->
+        val (source, url) = HitomiIdentity.normalizeIdentity(manga.source, manga.url)
+        // KUN <--
         database.mangaQueries.updateFromBackup(
-            source = manga.source,
-            url = manga.url,
+            source = source,
+            url = url,
             // SY -->
             artist = manga.ogArtist,
             author = manga.ogAuthor,
@@ -392,9 +450,12 @@ class RestoreRepositoryImpl(
      * @return id of [Manga], null if not found
      */
     private suspend fun insertManga(manga: Manga, /* SY --> */ isSync: Boolean, syncingFlag: Long /* SY <-- */): Long {
+        // KUN -->
+        val (source, url) = HitomiIdentity.normalizeIdentity(manga.source, manga.url)
+        // KUN <--
         return database.mangaQueries.insert(
-            sourceId = manga.source,
-            remoteUrl = manga.url,
+            sourceId = source,
+            remoteUrl = url,
             // SY -->
             remoteArtist = manga.ogArtist,
             remoteAuthor = manga.ogAuthor,
@@ -949,11 +1010,16 @@ class RestoreRepositoryImpl(
         val incomingEntries = backupMergedEntries.filterNot { it.mangaSourceId == MERGED_SOURCE_ID }
         // KUN <--
         val resolved = incomingEntries.mapNotNull { incoming ->
-            val childId = database.mangaQueries
-                .getMangaByUrlAndSource(incoming.mangaSourceId, incoming.mangaUrl, MangaMapper::mapManga)
-                .awaitAsOneOrNull()
-                ?.id
+            // KUN -->
+            // Normalize the incoming Hitomi reference so a legacy URL/old id resolves the canonical
+            // local child; non-Hitomi references keep their exact lookup.
+            val (sourceId, mangaUrl) = HitomiIdentity.normalizeIdentity(
+                incoming.mangaSourceId,
+                incoming.mangaUrl,
+            )
+            val childId = findMangaBySourceAndUrl(sourceId, mangaUrl)?.id
                 ?: return@mapNotNull null
+            // KUN <--
             // KUN -->
             // A reference that resolves to the merge parent itself must never become its own entry:
             // the merge would list itself as a child and be its own info entry.
@@ -976,10 +1042,10 @@ class RestoreRepositoryImpl(
         if (!isSync || incomingIsNewerOrEqual) {
             mergeSettings?.let { settings ->
                 val infoMangaId = if (settings.infoMangaSourceId != 0L) {
-                    database.mangaQueries
-                        .getMangaByUrlAndSource(settings.infoMangaSourceId, settings.infoMangaUrl, MangaMapper::mapManga)
-                        .awaitAsOneOrNull()
-                        ?.id
+                    // KUN -->
+                    // The info reference is normalized the same way as every child reference.
+                    findMangaBySourceAndUrl(settings.infoMangaSourceId, settings.infoMangaUrl)?.id
+                    // KUN <--
                 } else {
                     null
                 }

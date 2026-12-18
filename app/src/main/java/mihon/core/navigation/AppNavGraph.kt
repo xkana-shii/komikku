@@ -82,7 +82,6 @@ import exh.ui.batchadd.BatchAddScreen
 import exh.ui.metadata.MetadataViewScreen
 import exh.ui.smartsearch.SmartSearchScreen
 import komikun.titlefilter.ui.TitleFilterPatternsScreen
-import komikun.titlefilter.ui.TitleFilterSourceOverridesScreen
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.list.MigrationListScreen
 import mihon.feature.upcoming.UpcomingScreen
@@ -113,6 +112,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
                 // KUN -->
                 smartSearchTitle = route.smartSearchTitle,
                 smartSearchMangaId = route.smartSearchMangaId,
+                smartSearchSourceId = route.smartSearchSourceId,
                 // KUN <--
             )
         }
@@ -135,6 +135,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
             /* SY <-- */
             // KUN -->
             titleDerived = route.titleDerived,
+            titleFilterSourceId = route.titleFilterSourceId,
             // KUN <--
         )
     }
@@ -153,7 +154,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
                 // state are all part of the route, so the screen has to receive them back.
                 filtersJson = route.filtersJson,
                 savedSearch = route.savedSearch,
-                smartSearchConfig = route.smartSearchTitle?.let { SmartSearchConfig(it, route.smartSearchMangaId) },
+                smartSearchConfig = route.smartSearchTitle?.let {
+                    SmartSearchConfig(it, route.smartSearchMangaId, route.smartSearchSourceId)
+                },
                 titleDerived = route.titleDerived,
                 // KUN <--
                 // KNS -->
@@ -175,14 +178,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
         MigrateSearchScreen(route.mangaId)
     }
     entry<MigrateSourceSearchRoute> { route ->
-        // KUN -->
-        MigrateSourceSearchScreen(
-            route.currentMangaId,
-            route.sourceId,
-            route.query,
-            titleDerived = route.titleDerived,
-        )
-        // KUN <--
+        MigrateSourceSearchScreen(route.currentMangaId, route.sourceId, route.query)
     }
     entry<MigrationConfigRoute> { route ->
         MigrationConfigScreen(route.mangaIds)
@@ -294,10 +290,13 @@ fun EntryProviderScope<NavKey>.appEntries() {
     // The screens this fork adds on top of upstream's registry. Every fork route must be listed
     // here: a `Navigator.push` of an unregistered route renders nothing.
     entry<SmartSearchRoute> { route ->
-        SourcesScreenRoot(SmartSearchConfig(route.origTitle, route.origMangaId))
+        SourcesScreenRoot(SmartSearchConfig(route.origTitle, route.origMangaId, route.origSourceId))
     }
     entry<SmartSearchSourceRoute> { route ->
-        SmartSearchScreen(route.sourceId, SmartSearchConfig(route.origTitle, route.origMangaId))
+        SmartSearchScreen(
+            route.sourceId,
+            SmartSearchConfig(route.origTitle, route.origMangaId, route.origSourceId),
+        )
     }
     entry<ExtensionsRoute> { route ->
         ExtensionsScreen(route.searchSource)
@@ -325,9 +324,6 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<TitleFilterPatternsRoute> { route ->
         TitleFilterPatternsScreen(sourceId = route.sourceId)
-    }
-    entry<TitleFilterSourceOverridesRoute> {
-        TitleFilterSourceOverridesScreen()
     }
     entry<SettingsDebugRoute> {
         SettingsDebugScreen()

@@ -7,6 +7,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiUrl
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -268,9 +270,16 @@ class MangaMergeRepositoryImpl(
                 database.mangaQueries.deleteById(id = staleMangaId)
             }
 
+            // KUN -->
+            // The direct write has to apply the same persistence-boundary normalization as
+            // MangaRepositoryImpl.insertNetworkManga, or a Hitomi merge would store a legacy URL
+            // and create a shadow row next to the canonical favourite.
+            val sourceId = HitomiIdentity.normalizeSourceId(mergedManga.source)
+            val remoteUrl = HitomiUrl.canonicalizeUrlForSource(mergedManga.source, mergedManga.url)
+            // KUN <--
             val inserted = database.mangaQueries.insertNetworkManga(
-                sourceId = mergedManga.source,
-                remoteUrl = mergedManga.url,
+                sourceId = sourceId,
+                remoteUrl = remoteUrl,
                 remoteArtist = mergedManga.ogArtist,
                 remoteAuthor = mergedManga.ogAuthor,
                 remoteDescription = mergedManga.ogDescription,

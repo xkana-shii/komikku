@@ -14,9 +14,12 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchItemResult
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchViewModel
 import komikun.titlefilter.TitleFilterPreferences
+import komikun.titlefilter.TitleFilterSearch
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.repository.SourceCategoryRepository
 import tachiyomi.domain.source.service.SourceManager
 
@@ -33,12 +36,9 @@ class MigrateSearchViewModel(
     sourceCategoryRepository: SourceCategoryRepository,
     // SY <--
     // KUN -->
-    titleFilterPreferences: TitleFilterPreferences,
+    private val titleFilterPreferences: TitleFilterPreferences,
     // KUN <--
 ) : SearchViewModel(
-    // KUN -->
-    initialState = State(titleDerived = true),
-    // KUN <--
     sourcePreferences = sourcePreferences,
     sourceManager = sourceManager,
     extensionManager = extensionManager,
@@ -48,9 +48,6 @@ class MigrateSearchViewModel(
     // SY -->
     sourceCategoryRepository = sourceCategoryRepository,
     // SY <--
-    // KUN -->
-    titleFilterPreferences = titleFilterPreferences,
-    // KUN <--
 ) {
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
@@ -58,6 +55,15 @@ class MigrateSearchViewModel(
     interface Factory : ManualViewModelAssistedFactory {
         fun create(mangaId: Long): MigrateSearchViewModel
     }
+
+    // KUN -->
+    /**
+     * Migration search keeps the exact source row: a Hitomi-family favorite under another language
+     * is a different entry to merge into, so it must not replace the result row.
+     */
+    override fun subscribeManga(initialManga: Manga): Flow<Manga?> =
+        getManga.subscribe(initialManga.url, initialManga.source)
+    // KUN <--
 
     private val migrationSources by lazy { sourcePreferences.migrationSources.get() }
 
@@ -83,7 +89,14 @@ class MigrateSearchViewModel(
             updateState {
                 it.copy(
                     from = manga,
-                    searchQuery = manga.title,
+                    // KUN -->
+                    searchQuery = TitleFilterSearch.filterSourceQuery(
+                        query = manga.title,
+                        sourceId = manga.source,
+                        titleDerived = true,
+                        preferences = titleFilterPreferences,
+                    ) ?: manga.title,
+                    // KUN <--
                 )
             }
             search()

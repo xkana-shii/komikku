@@ -1,12 +1,16 @@
 package exh.source
 
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
 import exh.pref.DelegateSourcePreferences
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiUrl
+import komikun.hitomi.copyWithUrl
 import tachiyomi.core.common.util.lang.runAsObservable
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -87,7 +91,10 @@ class EnhancedHttpSource(
         runAsObservable { getPopularManga(page) }
     // KMK <--
 
-    override suspend fun getPopularManga(page: Int) = source().getPopularManga(page)
+    // KUN -->
+    override suspend fun getPopularManga(page: Int) =
+        canonicalizeHitomiMangasPage(source().getPopularManga(page))
+    // KUN <--
 
     /**
      * Returns an observable containing a page with a list of manga. Normally it's not needed to
@@ -103,8 +110,10 @@ class EnhancedHttpSource(
         runAsObservable { getSearchManga(page, query, filters) }
     // KMK <--
 
+    // KUN -->
     override suspend fun getSearchManga(page: Int, query: String, filters: FilterList) =
-        source().getSearchManga(page, query, filters)
+        canonicalizeHitomiMangasPage(source().getSearchManga(page, query, filters))
+    // KUN <--
 
     /**
      * Returns an observable containing a page with a list of latest manga updates.
@@ -117,14 +126,35 @@ class EnhancedHttpSource(
         runAsObservable { getLatestUpdates(page) }
     // KMK <--
 
-    override suspend fun getLatestUpdates(page: Int) = source().getLatestUpdates(page)
+    // KUN -->
+    override suspend fun getLatestUpdates(page: Int) =
+        canonicalizeHitomiMangasPage(source().getLatestUpdates(page))
 
     override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = source().getMangaUpdate(manga, chapters, fetchDetails, fetchChapters)
+    ): SMangaUpdate {
+        if (!isHitomiSource()) {
+            return source().getMangaUpdate(manga, chapters, fetchDetails, fetchChapters)
+        }
+        val update = source().getMangaUpdate(
+            manga.withHitomiDelegateUrl(),
+            chapters,
+            fetchDetails,
+            fetchChapters,
+        )
+        val related: (suspend () -> List<SManga>)? = update.related?.let { sourceRelated ->
+            suspend { sourceRelated().map { it.withCanonicalHitomiUrl() } }
+        }
+        return SMangaUpdate(
+            manga = { update.manga().withCanonicalHitomiUrl() },
+            chapters = { update.chapters() },
+            related = related,
+        )
+    }
+    // KUN <--
 
     /**
      * Returns an observable with the updated details for a manga. Normally it's not needed to
@@ -145,7 +175,9 @@ class EnhancedHttpSource(
      * @param manga the manga to be updated.
      */
     @Deprecated("The helper functions are inherently limiting and hides the underlying implementation. Source developers should make their own implementation according to their needs.")
-    override fun mangaDetailsRequest(manga: SManga) = source().mangaDetailsRequest(manga)
+    // KUN -->
+    override fun mangaDetailsRequest(manga: SManga) = source().mangaDetailsRequest(manga.withHitomiDelegateUrl())
+    // KUN <--
 
     /**
      * Returns an observable with the updated chapter list for a manga. Normally it's not needed to
@@ -203,7 +235,14 @@ class EnhancedHttpSource(
      * @param manga the manga
      * @return url of the manga
      */
-    override fun getMangaUrl(manga: SManga) = source().getMangaUrl(manga)
+    // KUN -->
+    override fun getMangaUrl(manga: SManga): String {
+        if (!isHitomiSource()) return source().getMangaUrl(manga)
+        val translated = manga.withHitomiDelegateUrl()
+        val result = source().getMangaUrl(translated)
+        return HitomiUrl.canonicalUrlOrNull(manga.url) ?: result
+    }
+    // KUN <--
 
     /**
      * Returns the url of the provided chapter
@@ -222,8 +261,10 @@ class EnhancedHttpSource(
      * @param manga the manga of the chapter.
      */
     @Deprecated("All modifications should be done when constructing the chapter")
+    // KUN -->
     override fun prepareNewChapter(chapter: SChapter, manga: SManga) =
-        source().prepareNewChapter(chapter, manga)
+        source().prepareNewChapter(chapter, manga.withHitomiDelegateUrl())
+    // KUN <--
 
     /**
      * Returns the list of filters for the source.
@@ -237,27 +278,89 @@ class EnhancedHttpSource(
 
     override val disableRelatedMangas get() = source().disableRelatedMangas
 
-    override suspend fun fetchRelatedMangaList(manga: SManga) = source().fetchRelatedMangaList(manga)
+    // KUN -->
+    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+        if (!isHitomiSource()) return source().fetchRelatedMangaList(manga)
+        return source().fetchRelatedMangaList(manga.withHitomiDelegateUrl())
+            .map { it.withCanonicalHitomiUrl() }
+    }
 
     override suspend fun getRelatedMangaList(
         manga: SManga,
         exceptionHandler: (Throwable) -> Unit,
         pushResults: suspend (relatedManga: Pair<String, List<SManga>>, completed: Boolean) -> Unit,
-    ) = source().getRelatedMangaList(manga, exceptionHandler, pushResults)
+    ) {
+        if (!isHitomiSource()) {
+            source().getRelatedMangaList(manga, exceptionHandler, pushResults)
+            return
+        }
+        source().getRelatedMangaList(
+            manga.withHitomiDelegateUrl(),
+            exceptionHandler,
+        ) { relatedManga, completed ->
+            pushResults(canonicalizeHitomiRelated(relatedManga), completed)
+        }
+    }
 
     override suspend fun getRelatedMangaListByExtension(
         manga: SManga,
         pushResults: suspend (relatedManga: Pair<String, List<SManga>>, completed: Boolean) -> Unit,
-    ) = source().getRelatedMangaListByExtension(manga, pushResults)
+    ) {
+        if (!isHitomiSource()) {
+            source().getRelatedMangaListByExtension(manga, pushResults)
+            return
+        }
+        source().getRelatedMangaListByExtension(manga.withHitomiDelegateUrl()) { relatedManga, completed ->
+            pushResults(canonicalizeHitomiRelated(relatedManga), completed)
+        }
+    }
 
     override suspend fun getRelatedMangaListBySearch(
         manga: SManga,
         pushResults: suspend (relatedManga: Pair<String, List<SManga>>, completed: Boolean) -> Unit,
-    ) = source().getRelatedMangaListBySearch(manga, pushResults)
+    ) {
+        if (!isHitomiSource()) {
+            source().getRelatedMangaListBySearch(manga, pushResults)
+            return
+        }
+        source().getRelatedMangaListBySearch(manga.withHitomiDelegateUrl()) { relatedManga, completed ->
+            pushResults(canonicalizeHitomiRelated(relatedManga), completed)
+        }
+    }
+    // KUN <--
 
     override fun String.stripKeywordForRelatedMangas() =
         with(source()) { this@stripKeywordForRelatedMangas.stripKeywordForRelatedMangas() }
     // KMK <--
+
+    // KUN -->
+    private fun isHitomiSource(): Boolean = HitomiIdentity.isHitomiSourceId(originalSource.id)
+
+    private fun SManga.withHitomiDelegateUrl(): SManga {
+        if (!isHitomiSource()) return this
+        val delegateUrl = HitomiUrl.delegateGalleryUrl(url) ?: return this
+        return copyWithUrl(delegateUrl)
+    }
+
+    private fun SManga.withCanonicalHitomiUrl(): SManga {
+        if (!isHitomiSource()) return this
+        val canonical = HitomiUrl.canonicalUrlOrNull(url) ?: return this
+        return copyWithUrl(canonical)
+    }
+
+    private fun canonicalizeHitomiMangasPage(page: MangasPage): MangasPage {
+        if (!isHitomiSource()) return page
+        page.mangas.forEach { manga ->
+            manga.initialized = false
+            val canonical = HitomiUrl.canonicalUrlOrNull(manga.url)
+            if (canonical != null) manga.url = canonical
+        }
+        return page
+    }
+
+    private fun canonicalizeHitomiRelated(related: Pair<String, List<SManga>>): Pair<String, List<SManga>> =
+        related.first to related.second.map { it.withCanonicalHitomiUrl() }
+    // KUN <--
 
     fun source(): HttpSource {
         return if (Injekt.get<DelegateSourcePreferences>().delegateSources.get()) {

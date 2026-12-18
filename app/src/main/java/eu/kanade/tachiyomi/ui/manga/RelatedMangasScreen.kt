@@ -115,7 +115,13 @@ fun RelatedMangasScreen(
             },
             onKeywordLongClick = { query ->
                 // KUN -->
-                navigator.push(GlobalSearchRoute(query, titleDerived = true))
+                navigator.push(
+                    GlobalSearchRoute(
+                        query,
+                        titleDerived = true,
+                        titleFilterSourceId = successState.source.id,
+                    ),
+                )
                 // KUN <--
             },
             selection = bulkFavoriteState.selection,

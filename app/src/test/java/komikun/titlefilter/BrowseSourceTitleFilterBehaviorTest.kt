@@ -24,10 +24,13 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -50,10 +53,12 @@ import tachiyomi.domain.source.interactor.UpdateSavedSearch
 import tachiyomi.domain.source.interactor.UpsertSavedSearch
 import tachiyomi.domain.source.repository.SourceRepository
 import tachiyomi.domain.source.service.SourceManager
+import kotlin.time.Duration.Companion.seconds
 
 /**
- * The browse screen's paging source applies the title filter only for a title-derived listing and
- * resolves the source's own override before the global rule.
+ * A title-derived browse screen filters its initial listing query once for the source (override
+ * before the global rule), keeps it in the listing and toolbar, and sends that query verbatim to
+ * paging and later searches.
  */
 class BrowseSourceTitleFilterBehaviorTest {
 
@@ -70,35 +75,114 @@ class BrowseSourceTitleFilterBehaviorTest {
     }
 
     @Test
-    fun `title derived browse search filters per source and a manual listing is not filtered`() {
+    fun `title derived browse init filters the listing once and paging sends it verbatim`() = runBlocking<Unit> {
         val titlePreferences = TitleFilterPreferences(InMemoryPreferenceStore())
         titlePreferences.setGlobalConfig(
             TitleFilterConfig(
-                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "Global ")),
+                stripLeadingBrackets = true,
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "P")),
             ),
         )
         titlePreferences.setSourceConfig(
             42L,
             TitleFilterConfig(
-                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.SUFFIX, " (Local)")),
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.SUFFIX, " Title")),
             ),
         )
         titlePreferences.setSourceOverrideEnabled(42L, true)
 
+        val rawTitle = "P [X] Title"
         val source42 = source(42L)
         val source43 = source(43L)
-        val titleDerived = browseViewModel(source42, titleDerived = true, titlePreferences = titlePreferences)
 
-        titleDerived.createSourcePagingSource(source42, "Global Title (Local)", FilterList())
-        captured.last().second shouldBe "Global Title"
+        val sourceOverrideViewModel = browseViewModel(
+            source42,
+            titleDerived = true,
+            titlePreferences = titlePreferences,
+            listingQuery = rawTitle,
+        )
+        waitForSource(sourceOverrideViewModel)
+        (sourceOverrideViewModel.state.value.listing as BrowseSourceViewModel.Listing.Search).query shouldBe "P [X]"
+        sourceOverrideViewModel.state.value.toolbarQuery shouldBe "P [X]"
+        // Paging reads the query the state holds, so an unfiltered or double-filtered listing fails here.
+        sourceOverrideViewModel.createSourcePagingSource(
+            source42,
+            sourceOverrideViewModel.listingQuery(),
+            FilterList(),
+        )
+        captured.last().second shouldBe "P [X]"
 
-        titleDerived.createSourcePagingSource(source43, "Global Title (Local)", FilterList())
-        captured.last().second shouldBe "Title (Local)"
-
-        val manual = browseViewModel(source42, titleDerived = false, titlePreferences = titlePreferences)
-        manual.createSourcePagingSource(source42, "Global Title (Local)", FilterList())
-        captured.last().second shouldBe "Global Title (Local)"
+        val globalViewModel = browseViewModel(
+            source43,
+            titleDerived = true,
+            titlePreferences = titlePreferences,
+            listingQuery = rawTitle,
+        )
+        waitForSource(globalViewModel)
+        // Filtering "P [X] Title" once yields "[X] Title"; filtering it again would yield "Title".
+        (globalViewModel.state.value.listing as BrowseSourceViewModel.Listing.Search).query shouldBe "[X] Title"
+        globalViewModel.state.value.toolbarQuery shouldBe "[X] Title"
+        globalViewModel.createSourcePagingSource(
+            source43,
+            globalViewModel.listingQuery(),
+            FilterList(),
+        )
+        captured.last().second shouldBe "[X] Title"
     }
+
+    @Test
+    fun `manual listing and later search queries are stored verbatim without filtering`() = runBlocking<Unit> {
+        val titlePreferences = TitleFilterPreferences(InMemoryPreferenceStore())
+        titlePreferences.setGlobalConfig(
+            TitleFilterConfig(
+                stripLeadingBrackets = true,
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "P")),
+            ),
+        )
+        val rawTitle = "P [X] Title"
+        val source43 = source(43L)
+
+        val manual = browseViewModel(
+            source43,
+            titleDerived = false,
+            titlePreferences = titlePreferences,
+            listingQuery = rawTitle,
+        )
+        waitForSource(manual)
+        (manual.state.value.listing as BrowseSourceViewModel.Listing.Search).query shouldBe rawTitle
+        manual.state.value.toolbarQuery shouldBe rawTitle
+        manual.createSourcePagingSource(source43, manual.listingQuery(), FilterList())
+        captured.last().second shouldBe rawTitle
+
+        val titleDerived = browseViewModel(
+            source43,
+            titleDerived = true,
+            titlePreferences = titlePreferences,
+            listingQuery = rawTitle,
+        )
+        waitForSource(titleDerived)
+        (titleDerived.state.value.listing as BrowseSourceViewModel.Listing.Search).query shouldBe "[X] Title"
+
+        titleDerived.search("P [X] Edited")
+        (titleDerived.state.value.listing as BrowseSourceViewModel.Listing.Search).query shouldBe "P [X] Edited"
+        titleDerived.state.value.toolbarQuery shouldBe "P [X] Edited"
+        titleDerived.createSourcePagingSource(source43, titleDerived.listingQuery(), FilterList())
+        captured.last().second shouldBe "P [X] Edited"
+
+        // A filter-only search keeps the existing query without filtering it a second time.
+        titleDerived.search(filters = FilterList())
+        (titleDerived.state.value.listing as BrowseSourceViewModel.Listing.Search).query shouldBe "P [X] Edited"
+        titleDerived.state.value.toolbarQuery shouldBe "P [X] Edited"
+        titleDerived.createSourcePagingSource(source43, titleDerived.listingQuery(), FilterList())
+        captured.last().second shouldBe "P [X] Edited"
+    }
+
+    private suspend fun waitForSource(viewModel: BrowseSourceViewModel) {
+        withTimeout(10.seconds) { viewModel.state.first { it.source != null } }
+    }
+
+    private fun BrowseSourceViewModel.listingQuery(): String =
+        (state.value.listing as BrowseSourceViewModel.Listing.Search).query!!
 
     private fun source(id: Long) = mockk<Source>(relaxed = true) {
         every { this@mockk.id } returns id
@@ -110,6 +194,7 @@ class BrowseSourceTitleFilterBehaviorTest {
         source: Source,
         titleDerived: Boolean,
         titlePreferences: TitleFilterPreferences,
+        listingQuery: String = "[group] Title",
     ): BrowseSourceViewModel {
         val store = InMemoryPreferenceStore()
         val pagingSource = mockk<PagingSource<Long, Pair<tachiyomi.domain.manga.model.Manga, RaisedSearchMetadata?>>>(
@@ -133,7 +218,7 @@ class BrowseSourceTitleFilterBehaviorTest {
         }
         return BrowseSourceViewModel(
             sourceId = source.id,
-            listingQuery = "[group] Title",
+            listingQuery = listingQuery,
             filtersJson = null,
             savedSearch = null,
             titleDerived = titleDerived,

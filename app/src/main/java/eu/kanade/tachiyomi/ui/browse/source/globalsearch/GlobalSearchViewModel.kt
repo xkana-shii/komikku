@@ -12,6 +12,7 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
 import komikun.titlefilter.TitleFilterPreferences
+import komikun.titlefilter.TitleFilterSearch
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
@@ -27,6 +28,7 @@ class GlobalSearchViewModel(
     // SY <--
     // KUN -->
     @Assisted titleDerived: Boolean,
+    @Assisted titleFilterSourceId: Long?,
     // KUN <--
     sourcePreferences: SourcePreferences,
     sourceManager: SourceManager,
@@ -43,11 +45,15 @@ class GlobalSearchViewModel(
 ) : SearchViewModel(
     // SY -->
     initialState = State(
-        searchQuery = initialQuery,
-        categoryFilter = initialCategoryId,
         // KUN -->
-        titleDerived = titleDerived,
+        searchQuery = TitleFilterSearch.filterSourceQuery(
+            query = initialQuery,
+            sourceId = titleFilterSourceId,
+            titleDerived = titleDerived,
+            preferences = titleFilterPreferences,
+        ) ?: initialQuery,
         // KUN <--
+        categoryFilter = initialCategoryId,
     ),
     // SY <--
     sourcePreferences = sourcePreferences,
@@ -59,9 +65,6 @@ class GlobalSearchViewModel(
     // SY -->
     sourceCategoryRepository = sourceCategoryRepository,
     // SY <--
-    // KUN -->
-    titleFilterPreferences = titleFilterPreferences,
-    // KUN <--
 ) {
 
     @AssistedFactory
@@ -75,6 +78,7 @@ class GlobalSearchViewModel(
             initialCategoryId: Long?,
             // KUN -->
             titleDerived: Boolean,
+            titleFilterSourceId: Long?,
             // KUN <--
         ): GlobalSearchViewModel
         // SY <--

@@ -1,5 +1,6 @@
 package exh.source
 
+import komikun.hitomi.HitomiIdentity
 import java.security.MessageDigest
 
 // Lewd source IDs
@@ -18,8 +19,8 @@ const val EIGHTMUSES_SOURCE_ID = 1802675169972965535L
 const val NINEHENTAI_SOURCE_ID = 7689490563697355048L
 const val HENTAINEXUS_SOURCE_ID = 7719798645438596394L
 // KUN -->
-// The pre-delegation in-app Hitomi source id, migrated on restore.
-const val HITOMI_OLD_ID = 6910L
+// Compatibility alias; HitomiIdentity owns the shared id so production and tests cannot drift.
+const val HITOMI_OLD_ID = HitomiIdentity.OLD_SOURCE_ID
 // KUN <--
 // SY <--
 const val MERGED_SOURCE_ID = LEWD_SOURCE_SERIES + 69

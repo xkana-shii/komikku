@@ -49,7 +49,12 @@ fun RecommendsScreen(args: RecommendsArgs) {
     val onClickItem = { manga: Manga ->
         navigator.push(
             when (manga.source) {
-                RECOMMENDS_SOURCE -> SmartSearchRoute(origTitle = manga.ogTitle)
+                RECOMMENDS_SOURCE -> SmartSearchRoute(
+                    origTitle = manga.ogTitle,
+                    // KUN -->
+                    origSourceId = manga.source,
+                    // KUN <--
+                )
                 else -> MangaRoute(manga.id, true)
             },
         )

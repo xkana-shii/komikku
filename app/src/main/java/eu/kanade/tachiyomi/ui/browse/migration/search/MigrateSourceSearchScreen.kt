@@ -57,9 +57,6 @@ fun MigrateSourceSearchScreen(
     currentMangaId: Long,
     sourceId: Long,
     query: String?,
-    // KUN -->
-    titleDerived: Boolean = false,
-    // KUN <--
 ) {
     val uriHandler = LocalUriHandler.current
     val navigator = LocalNavigator.current
@@ -72,7 +69,7 @@ fun MigrateSourceSearchScreen(
             filtersJson = null,
             savedSearch = null,
             // KUN -->
-            titleDerived = titleDerived,
+            titleDerived = false,
             // KUN <--
         )
     }
@@ -218,11 +215,7 @@ fun MigrateSourceSearchScreen(
                 onDismissRequest = onDismissRequest,
                 filters = state.filters,
                 onReset = viewModel::resetFilters,
-                // KUN -->
-                onFilter = {
-                    viewModel.search(filters = state.filters, titleDerived = state.titleDerived)
-                },
-                // KUN <--
+                onFilter = { viewModel.search(filters = state.filters) },
                 onUpdate = viewModel::setFilters,
                 // SY -->
                 startExpanded = viewModel.startExpanded,

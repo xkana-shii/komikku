@@ -5,8 +5,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.source.service.SourcePreferences
-import eu.kanade.tachiyomi.source.online.all.Hitomi
-import exh.source.HITOMI_OLD_ID
+import komikun.hitomi.HitomiIdentity
 import mihon.core.migration.Migration
 import mihon.core.migration.MigrationContext
 import tachiyomi.core.common.preference.getAndSet
@@ -31,10 +30,13 @@ class DelegateHitomiMigration(
     // KNS <--
 
     override suspend fun invoke(migrationContext: MigrationContext): Boolean = withIOContext {
-        val delegatedId = Hitomi.HITOMI_SOURCE_IDS.first()
-        sourceMigrationRepository.migrateHitomiSource(newId = delegatedId, oldId = HITOMI_OLD_ID)
+        val delegatedId = HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID)
+        sourceMigrationRepository.migrateHitomiSource(
+            newId = delegatedId,
+            oldId = HitomiIdentity.OLD_SOURCE_ID,
+        )
 
-        val oldId = HITOMI_OLD_ID.toString()
+        val oldId = HitomiIdentity.OLD_SOURCE_ID.toString()
         if (oldId in sourcePreferences.pinnedSources.get()) {
             sourcePreferences.pinnedSources.getAndSet { pinned ->
                 pinned.minus(oldId).plus(delegatedId.toString())

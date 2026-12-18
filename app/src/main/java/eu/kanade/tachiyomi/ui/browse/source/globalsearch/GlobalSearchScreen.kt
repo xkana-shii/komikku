@@ -30,6 +30,7 @@ fun GlobalSearchScreen(
     // SY <--
     // KUN -->
     titleDerived: Boolean = false,
+    titleFilterSourceId: Long? = null,
     // KUN <--
 ) {
     val navigator = LocalNavigator.current
@@ -43,6 +44,7 @@ fun GlobalSearchScreen(
                 initialCategoryId = categoryId,
                 // KUN -->
                 titleDerived = titleDerived,
+                titleFilterSourceId = titleFilterSourceId,
                 // KUN <--
             )
             // SY <--
@@ -93,7 +95,7 @@ fun GlobalSearchScreen(
             onClickSource = {
                 // KUN -->
                 navigator.push(
-                    BrowseSourceRoute(it.id, state.searchQuery, titleDerived = state.titleDerived),
+                    BrowseSourceRoute(it.id, state.searchQuery),
                 )
                 // KUN <--
             },

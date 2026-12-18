@@ -3,15 +3,13 @@ package exh
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedEntry
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
-import eu.kanade.tachiyomi.source.online.all.Hitomi
-import exh.metadata.metadata.HitomiSearchMetadata
 import exh.source.EH_OLD_ID
 import exh.source.EH_SOURCE_ID
 import exh.source.EXH_OLD_ID
 import exh.source.EXH_SOURCE_ID
-import exh.source.HITOMI_OLD_ID
 import exh.source.NHENTAI_OLD_ID
 import exh.source.NHENTAI_SOURCE_ID
+import komikun.hitomi.HitomiIdentity
 import tachiyomi.domain.manga.model.Manga
 import java.net.URI
 import java.net.URISyntaxException
@@ -34,14 +32,15 @@ object EXHMigrations {
 
         // SY -->
         // Migrate the old Hitomi extension id to the delegated source
-        if (newManga.source == HITOMI_OLD_ID) {
-            // KUN -->
+        // KUN -->
+        if (newManga.source == HitomiIdentity.OLD_SOURCE_ID) {
+            val (source, url) = HitomiIdentity.normalizeIdentity(newManga.source, newManga.url)
             newManga = newManga.copy(
-                source = Hitomi.HITOMI_SOURCE_IDS.first(),
-                url = HitomiSearchMetadata.canonicalUrl(newManga.url),
+                source = source,
+                url = url,
             )
-            // KUN <--
         }
+        // KUN <--
         // SY <--
 
         // KMK -->
@@ -61,9 +60,10 @@ object EXHMigrations {
         // KUN -->
         // A Hitomi backup from before the URL canonicalisation may carry the listing or
         // URL-import form; the restored entry has to land on the same key as the local row.
-        if (newManga.source in Hitomi.HITOMI_SOURCE_IDS) {
+        if (HitomiIdentity.isHitomiSourceId(newManga.source)) {
+            val (_, url) = HitomiIdentity.normalizeIdentity(newManga.source, newManga.url)
             newManga = newManga.copy(
-                url = HitomiSearchMetadata.canonicalUrl(newManga.url),
+                url = url,
             )
         }
         // KUN <--
@@ -76,19 +76,8 @@ object EXHMigrations {
      * Moves the pre-delegation Hitomi source to the delegated source and canonicalises a Hitomi
      * URL, so a manga row, a merge reference and merge settings all key on the gallery URL.
      */
-    fun migrateHitomiSourceAndUrl(source: Long, url: String): Pair<Long, String> {
-        val migratedSource = if (source == HITOMI_OLD_ID) {
-            Hitomi.HITOMI_SOURCE_IDS.first()
-        } else {
-            source
-        }
-        val migratedUrl = if (migratedSource in Hitomi.HITOMI_SOURCE_IDS) {
-            HitomiSearchMetadata.canonicalUrl(url)
-        } else {
-            url
-        }
-        return migratedSource to migratedUrl
-    }
+    fun migrateHitomiSourceAndUrl(source: Long, url: String): Pair<Long, String> =
+        HitomiIdentity.normalizeIdentity(source, url)
     // KUN <--
 
     // KMK -->
@@ -133,8 +122,8 @@ object EXHMigrations {
                 source = EXH_SOURCE_ID,
             )
             // KUN -->
-            HITOMI_OLD_ID -> savedSearch.copy(
-                source = Hitomi.HITOMI_SOURCE_IDS.first(),
+            HitomiIdentity.OLD_SOURCE_ID -> savedSearch.copy(
+                source = HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID),
             )
             // KUN <--
             else -> savedSearch
@@ -156,8 +145,8 @@ object EXHMigrations {
                 source = EXH_SOURCE_ID,
             )
             // KUN -->
-            HITOMI_OLD_ID -> feed.copy(
-                source = Hitomi.HITOMI_SOURCE_IDS.first(),
+            HitomiIdentity.OLD_SOURCE_ID -> feed.copy(
+                source = HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID),
             )
             // KUN <--
             else -> feed
@@ -182,9 +171,10 @@ object EXHMigrations {
                 .plus(EXH_SOURCE_ID.toString())
         }
         // KUN -->
-        if (HITOMI_OLD_ID.toString() in newSourceIds) {
-            newSourceIds = newSourceIds.minus(HITOMI_OLD_ID.toString())
-                .plus(Hitomi.HITOMI_SOURCE_IDS.first().toString())
+        val oldHitomiId = HitomiIdentity.OLD_SOURCE_ID.toString()
+        if (oldHitomiId in newSourceIds) {
+            newSourceIds = newSourceIds.minus(oldHitomiId)
+                .plus(HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID).toString())
         }
         // KUN <--
         return newSourceIds

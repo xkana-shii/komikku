@@ -10,10 +10,13 @@ import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
 import eu.kanade.tachiyomi.data.sync.SettingsRecord
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncedItem
+import eu.kanade.tachiyomi.data.sync.canonicalChapterKey
 import eu.kanade.tachiyomi.data.sync.decodeSyncedItems
 import eu.kanade.tachiyomi.data.sync.decodeSyncedSettings
 import eu.kanade.tachiyomi.data.sync.encodeEntries
 import eu.kanade.tachiyomi.data.sync.encodeSettingEntries
+import eu.kanade.tachiyomi.data.sync.mangaKeyOf
+import eu.kanade.tachiyomi.data.sync.mangaTombstoneKey
 import eu.kanade.tachiyomi.data.sync.models.SyncTriggerOptions
 import eu.kanade.tachiyomi.data.sync.parsePendingMangaDeletion
 import kotlinx.coroutines.flow.Flow
@@ -318,12 +321,48 @@ class SyncPreferences(
         // KUN -->
         if (keys.isEmpty() || !isSyncYomiV2()) return
         synchronized(tombstoneLock) {
-            pendingDeletedChapterKeys.set(pendingDeletedChapterKeys.get() + keys)
+            val incoming = keys.mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
+            val pending = pendingDeletedChapterKeys.get()
+                .mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
+            pendingDeletedChapterKeys.set(pending + incoming)
         }
         // KUN <--
     }
 
     // KUN -->
+    /**
+     * The queued chapter tombstones with Hitomi identities normalized. A legacy Hitomi key is
+     * rewritten in place, idempotently, so the canonical key the server acknowledges also removes
+     * the entry an older build queued. Unreadable and non-Hitomi keys stay untouched.
+     */
+    internal fun pendingDeletedChapters(): Set<String> {
+        synchronized(tombstoneLock) {
+            val pending = pendingDeletedChapterKeys.get()
+            val normalized = pending.mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
+            if (normalized != pending) pendingDeletedChapterKeys.set(normalized)
+            return normalized
+        }
+    }
+
+    /**
+     * Rewrites the pending manga and chapter tombstone queues under the tombstone lock, so a
+     * concurrent queue edit cannot be lost between the read and the write. Each queue is written
+     * back only when its rewrite actually changed it.
+     */
+    internal fun rewritePendingTombstones(
+        manga: (Set<String>) -> Set<String>,
+        chapters: (Set<String>) -> Set<String>,
+    ) {
+        synchronized(tombstoneLock) {
+            val currentManga = pendingDeletedMangaKeys.get()
+            val rewrittenManga = manga(currentManga)
+            if (rewrittenManga != currentManga) pendingDeletedMangaKeys.set(rewrittenManga)
+            val currentChapters = pendingDeletedChapterKeys.get()
+            val rewrittenChapters = chapters(currentChapters)
+            if (rewrittenChapters != currentChapters) pendingDeletedChapterKeys.set(rewrittenChapters)
+        }
+    }
+
     /**
      * Forgets chapters a source re-added before they were sent, so a live chapter is never tombstoned.
      */
@@ -331,9 +370,16 @@ class SyncPreferences(
     fun forgetDeletedChapters(keys: Collection<String>) {
         // KUN -->
         synchronized(tombstoneLock) {
+            val forgottenRaw = keys.toSet()
+            val forgottenCanonical = keys.mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
             val pending = pendingDeletedChapterKeys.get()
-            val remaining = pending - keys.toSet()
-            if (remaining.size != pending.size) pendingDeletedChapterKeys.set(remaining)
+            val remaining = pending
+                .filterNot { existing ->
+                    existing in forgottenRaw ||
+                        (canonicalChapterKey(existing) ?: existing) in forgottenCanonical
+                }
+                .mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
+            if (remaining != pending) pendingDeletedChapterKeys.set(remaining)
         }
         // KUN <--
     }
@@ -355,11 +401,16 @@ class SyncPreferences(
      */
     internal fun rememberDeletedManga(deletions: Collection<PendingMangaDeletion>) {
         if (deletions.isEmpty() || !isSyncYomiV2() || !getSyncSettings().libraryEntries) return
-        val rememberedKeys = deletions.mapTo(mutableSetOf()) { it.key }
+        // A legacy Hitomi key is rewritten to its canonical form so old and new queued forms match.
+        val normalized = deletions.map { deletion ->
+            val parsed = mangaKeyOf(deletion.key) ?: return@map deletion
+            PendingMangaDeletion(mangaTombstoneKey(parsed.first, parsed.second), deletion.atSeconds)
+        }
+        val rememberedKeys = normalized.mapTo(mutableSetOf()) { it.key }
         synchronized(tombstoneLock) {
             // A key deleted twice keeps one entry, the newest time this device knows.
             val kept = pendingMangaDeletions().filterNot { it.key in rememberedKeys }
-            pendingDeletedMangaKeys.set((kept + deletions).mapTo(mutableSetOf()) { it.encode() })
+            pendingDeletedMangaKeys.set((kept + normalized).mapTo(mutableSetOf()) { it.encode() })
         }
     }
 
@@ -447,8 +498,20 @@ class SyncPreferences(
      */
     fun forgetDeletedManga(keys: Collection<String>) {
         synchronized(tombstoneLock) {
+            // KUN -->
+            // Compare normalized keys so the canonical key the server acknowledges removes a raw
+            // entry queued by an older build too.
+            val forgotten = keys.mapNotNullTo(mutableSetOf()) { key ->
+                mangaKeyOf(key)?.let { (sourceId, url) -> mangaTombstoneKey(sourceId, url) }
+            }
+            // KUN <--
             val pending = pendingDeletedMangaKeys.get()
-            val remaining = pending.filterNot { parsePendingMangaDeletion(it)?.key in keys }
+            val remaining = pending.filterNot { encoded ->
+                // KUN -->
+                val parsed = parsePendingMangaDeletion(encoded) ?: return@filterNot false
+                parsed.key in forgotten
+                // KUN <--
+            }
             if (remaining.size != pending.size) pendingDeletedMangaKeys.set(remaining.toSet())
         }
     }

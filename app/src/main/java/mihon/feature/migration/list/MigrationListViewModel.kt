@@ -17,6 +17,7 @@ import exh.log.xLogE
 import exh.source.MERGED_SOURCE_ID
 import exh.util.ThrottleManager
 import komikun.titlefilter.TitleFilterPreferences
+import komikun.titlefilter.TitleFilterSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,7 +81,14 @@ class MigrationListViewModel(
     // KUN -->
     private val smartSearchEngine = SmartSourceSearchEngine(
         extraSearchQuery,
-        titleFilter = { sourceId, title -> titleFilterPreferences.filter(title, sourceId) },
+        titleFilter = { sourceId, title ->
+            TitleFilterSearch.filterSourceQuery(
+                query = title,
+                sourceId = sourceId,
+                titleDerived = true,
+                preferences = titleFilterPreferences,
+            ) ?: title
+        },
     )
     // KUN <--
 

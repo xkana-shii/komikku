@@ -59,6 +59,9 @@ fun SmartSearchScreen(
                         // KMK <--
                         smartSearchTitle = smartSearchConfig.origTitle,
                         smartSearchMangaId = smartSearchConfig.origMangaId,
+                        // KUN -->
+                        smartSearchSourceId = smartSearchConfig.origSourceId,
+                        // KUN <--
                     ),
                 )
             } else {
@@ -70,12 +73,17 @@ fun SmartSearchScreen(
                 navigator.replace(
                     BrowseSourceRoute(
                         sourceId = sourceId,
-                        listingQuery = smartSearchConfig.origTitle,
                         // KUN -->
-                        titleDerived = true,
+                        // Filtered once above with the origin source's override; the target browse
+                        // screen receives the visible query verbatim.
+                        listingQuery = viewModel.searchTitle,
+                        titleDerived = false,
                         // KUN <--
                         smartSearchTitle = smartSearchConfig.origTitle,
                         smartSearchMangaId = smartSearchConfig.origMangaId,
+                        // KUN -->
+                        smartSearchSourceId = smartSearchConfig.origSourceId,
+                        // KUN <--
                     ),
                 )
             }

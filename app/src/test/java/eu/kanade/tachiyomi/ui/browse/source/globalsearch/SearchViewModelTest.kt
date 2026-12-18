@@ -18,10 +18,6 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
-import komikun.titlefilter.TitleFilterConfig
-import komikun.titlefilter.TitleFilterPattern
-import komikun.titlefilter.TitleFilterPatternType
-import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -36,12 +32,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.repository.SourceCategoryRepository
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -246,23 +242,10 @@ class SearchViewModelTest {
         items.shouldBeResultsOf(sources, "second")
     }
 
+    // KUN -->
     @Test
-    fun `a title derived search filters per source while a manual query is sent verbatim`() = runBlocking<Unit> {
-        val titlePreferences = TitleFilterPreferences(InMemoryPreferenceStore())
-        titlePreferences.setGlobalConfig(
-            TitleFilterConfig(
-                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "Global ")),
-            ),
-        )
-        titlePreferences.setSourceConfig(
-            1_000L,
-            TitleFilterConfig(
-                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.SUFFIX, " (Local)")),
-            ),
-        )
-        titlePreferences.setSourceOverrideEnabled(1_000L, true)
-
-        val seen = mutableMapOf<Long, String>()
+    fun `a search sends the visible query verbatim to every source`() = runBlocking<Unit> {
+        val seen = ConcurrentHashMap<Long, String>()
         val sources = listOf(1_000L, 1_001L).map { id ->
             FakeSource(
                 id = id,
@@ -274,26 +257,26 @@ class SearchViewModelTest {
                 pinned = false,
             ) { query -> seen[id] = query }
         }
-
-        val titleDerived = TestSearchViewModel(
+        val model = TestSearchViewModel(
             sources = sources,
             preferences = sourcePreferences(pinnedIds = emptySet()),
             initialState = SearchViewModel.State(
-                searchQuery = "Global Title (Local)",
+                searchQuery = "P [X] Title",
                 sourceFilter = SourceFilter.All,
-                titleDerived = true,
             ),
-            titleFilterPreferences = titlePreferences,
         )
-        titleDerived.search()
-        withTimeout(10.seconds) { titleDerived.state.first { it.progress == 2 } }
 
-        // Source 1000 has an override (strip the suffix), 1001 falls back to the global prefix rule.
-        seen[1_000L] shouldBe "Global Title"
-        seen[1_001L] shouldBe "Title (Local)"
+        model.search()
+        withTimeout(10.seconds) { model.state.first { it.progress == 2 } }
 
-        val manualSeen = mutableMapOf<Long, String>()
-        val manualSources = listOf(1_000L, 1_001L).map { id ->
+        seen[1_000L] shouldBe "P [X] Title"
+        seen[1_001L] shouldBe "P [X] Title"
+    }
+
+    @Test
+    fun `updating the search query replaces the state text and is sent verbatim`() = runBlocking<Unit> {
+        val seen = ConcurrentHashMap<Long, String>()
+        val sources = listOf(1_000L, 1_001L).map { id ->
             FakeSource(
                 id = id,
                 name = "Source $id",
@@ -302,23 +285,25 @@ class SearchViewModelTest {
                 throwsError = false,
                 paths = listOf("/manga/$id"),
                 pinned = false,
-            ) { query -> manualSeen[id] = query }
+            ) { query -> seen[id] = query }
         }
-        val manual = TestSearchViewModel(
-            sources = manualSources,
+        val model = TestSearchViewModel(
+            sources = sources,
             preferences = sourcePreferences(pinnedIds = emptySet()),
             initialState = SearchViewModel.State(
-                searchQuery = "Global Title (Local)",
+                searchQuery = "P [X] Title",
                 sourceFilter = SourceFilter.All,
-                titleDerived = false,
             ),
-            titleFilterPreferences = titlePreferences,
         )
-        manual.search()
-        withTimeout(10.seconds) { manual.state.first { it.progress == 2 } }
 
-        manualSeen.values.toSet() shouldBe setOf("Global Title (Local)")
+        model.updateSearchQuery("Manual Query")
+        model.state.value.searchQuery shouldBe "Manual Query"
+
+        model.search()
+        withTimeout(10.seconds) { model.state.first { it.progress == 2 } }
+        seen.values.toSet() shouldBe setOf("Manual Query")
     }
+    // KUN <--
 
     @Test
     fun `disabled sources are left out, and a pinned source counts only while it is enabled`() = runBlocking<Unit> {
@@ -376,7 +361,6 @@ class SearchViewModelTest {
             pinnedIds = sources.filter { it.pinned }.map { "${it.id}" }.toSet(),
         ),
         initialState: SearchViewModel.State = SearchViewModel.State(),
-        titleFilterPreferences: TitleFilterPreferences = TitleFilterPreferences(InMemoryPreferenceStore()),
     ) : SearchViewModel(
         initialState = initialState,
         sourcePreferences = preferences,
@@ -392,7 +376,6 @@ class SearchViewModelTest {
         sourceCategoryRepository = mockk<SourceCategoryRepository> {
             every { getCategoriesAsFlow() } returns emptyFlow()
         },
-        titleFilterPreferences = titleFilterPreferences,
     ) {
         val sortCount = AtomicInteger()
 

@@ -16,14 +16,15 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TabContent
 import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
+import komikun.titlefilter.SmartSearchTitleFilter
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.ExtensionDetailsRoute
 import mihon.core.navigation.GlobalSearchRoute
 import mihon.core.navigation.LocalNavigator
-import mihon.core.navigation.SmartSearchSourceRoute
 import mihon.core.navigation.SourceFeedRoute
+import mihon.core.navigation.SourcePreferencesRoute
 import mihon.core.navigation.SourcesFilterRoute
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.`18UpRating`
@@ -57,12 +58,7 @@ fun sourcesTab(
                 icon = MaterialSymbols.Rounded.TravelExplore,
                 onClick = {
                     // KUN -->
-                    navigator.push(
-                        GlobalSearchRoute(
-                            smartSearchConfig?.origTitle ?: "",
-                            titleDerived = smartSearchConfig != null,
-                        ),
-                    )
+                    navigator.push(SmartSearchTitleFilter.globalSearchRoute(smartSearchConfig))
                     // KUN <--
                 },
             ),
@@ -96,8 +92,10 @@ fun sourcesTab(
                     // SY -->
                     val route = when {
                         // Search selected source for entries to merge or for the recommending entry
+                        // KUN -->
                         smartSearchConfig != null ->
-                            SmartSearchSourceRoute(source.id, smartSearchConfig.origTitle, smartSearchConfig.origMangaId)
+                            SmartSearchTitleFilter.sourceSearchRoute(source.id, smartSearchConfig)
+                        // KUN <--
                         listing == Listing.Popular && viewModel.useNewSourceNavigation -> SourceFeedRoute(source.id)
                         else -> BrowseSourceRoute(source.id, listing.query)
                     }
@@ -147,6 +145,12 @@ fun sourcesTab(
                             viewModel.closeDialog()
                         },
                         // KMK <--
+                        // KUN -->
+                        onClickSourceSettings = {
+                            navigator.push(SourcePreferencesRoute(source.id))
+                            viewModel.closeDialog()
+                        },
+                        // KUN <--
                     )
                 }
                 is SourcesViewModel.Dialog.SourceCategories -> {

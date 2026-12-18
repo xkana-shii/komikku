@@ -48,8 +48,6 @@ import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.manga.CheckingDuplicatesDialog
 import eu.kanade.presentation.manga.DuplicateCheckFailedDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
-import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
-import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.getHomeUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MangaDex
@@ -57,7 +55,6 @@ import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
 import eu.kanade.tachiyomi.util.system.toast
-import exh.source.anyIs
 import exh.source.getMainSource
 import exh.source.isEhBasedSource
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +62,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import mihon.app.di.appGraph
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.CategoryRoute
 import mihon.core.navigation.LocalAssistUrl
@@ -203,10 +199,6 @@ fun BrowseSourceScreen(
 
     // KMK -->
     val mangaList = viewModel.mangaPagerFlowFlow.collectAsLazyPagingItems()
-
-    val isHentaiEnabled: Boolean = LocalContext.current.appGraph.exhPreferences.isHentaiEnabled.get()
-    val isConfigurableSource = source.anyIs<ConfigurableSource>() ||
-        (source.isEhBasedSource() && isHentaiEnabled)
     // KMK <--
 
     Scaffold(
@@ -252,15 +244,11 @@ fun BrowseSourceScreen(
                         onHelpClick = onHelpClick,
                         // KMK -->
                         onToggleIncognito = viewModel::toggleIncognitoMode,
+                        // KUN -->
                         onSettingsClick = {
-                            when {
-                                source.isEhBasedSource() && isHentaiEnabled ->
-                                    navigator.push(SettingsEhScreen)
-                                source.anyIs<ConfigurableSource>() ->
-                                    navigator.push(SourcePreferencesRoute(sourceId))
-                                else -> {}
-                            }
-                        }.takeIf { isConfigurableSource },
+                            navigator.push(SourcePreferencesRoute(sourceId))
+                        },
+                        // KUN <--
                         // KMK <--
                         onSearch = viewModel::search,
                         // KMK -->
@@ -396,6 +384,9 @@ fun BrowseSourceScreen(
                             // KMK <--
                             smartSearchTitle = smartSearchConfig?.origTitle,
                             smartSearchMangaId = smartSearchConfig?.origMangaId,
+                            // KUN -->
+                            smartSearchSourceId = smartSearchConfig?.origSourceId,
+                            // KUN <--
                         ),
                     )
                 }
@@ -438,7 +429,7 @@ fun BrowseSourceScreen(
                 onReset = viewModel::resetFilters,
                 // KUN -->
                 onFilter = {
-                    viewModel.search(filters = state.filters, titleDerived = state.titleDerived)
+                    viewModel.search(filters = state.filters)
                 },
                 // KUN <--
                 onUpdate = viewModel::setFilters,
@@ -597,7 +588,7 @@ fun BrowseSourceScreen(
         if (it.genre) {
             viewModel.searchGenre(it.query)
         } else {
-            viewModel.search(it.query, titleDerived = it.titleDerived)
+            viewModel.search(it.query)
         }
         // KUN <--
     }
@@ -606,7 +597,4 @@ fun BrowseSourceScreen(
 data class BrowseSearchEvent(
     val query: String,
     val genre: Boolean = false,
-    // KUN -->
-    val titleDerived: Boolean = false,
-    // KUN <--
 )

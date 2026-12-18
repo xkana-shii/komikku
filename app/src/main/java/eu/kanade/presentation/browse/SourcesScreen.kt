@@ -298,6 +298,9 @@ fun SourceOptionsDialog(
     // KMK -->
     onClickSettings: (() -> Unit)? = null,
     // KMK <--
+    // KUN -->
+    onClickSourceSettings: (() -> Unit)? = null,
+    // KUN <--
 ) {
     AlertDialog(
         title = {
@@ -360,6 +363,17 @@ fun SourceOptionsDialog(
                     )
                 }
                 // KMK <--
+                // KUN -->
+                if (onClickSourceSettings != null) {
+                    Text(
+                        text = stringResource(MR.strings.source_settings),
+                        modifier = Modifier
+                            .clickable(onClick = onClickSourceSettings)
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                    )
+                }
+                // KUN <--
             }
         },
         onDismissRequest = onDismiss,

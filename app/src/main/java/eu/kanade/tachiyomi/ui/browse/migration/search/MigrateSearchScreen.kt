@@ -52,7 +52,6 @@ fun MigrateSearchScreen(mangaId: Long) {
                     state.from!!.id,
                     it.id,
                     state.searchQuery,
-                    titleDerived = state.titleDerived,
                 ),
             )
             // KUN <--

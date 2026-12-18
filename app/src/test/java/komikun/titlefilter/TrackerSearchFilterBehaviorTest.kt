@@ -11,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -21,11 +22,12 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The tracker search screen applies the same per-source/global title filter to a search query and
- * leaves tracker-specific `id:`/`my:` queries untouched.
+ * The tracker search screen applies the title filter once to its initial query (leaving
+ * tracker-specific `id:`/`my:` queries untouched), and later searches are sent verbatim.
  */
 class TrackerSearchFilterBehaviorTest {
 
@@ -58,8 +60,15 @@ class TrackerSearchFilterBehaviorTest {
     }
 
     @Test
-    fun `tracker search applies the source override, the global filter and keeps tracker prefixes`(): Unit = runBlocking<Unit> {
-        val queries = mutableListOf<String>()
+    fun `a non blank initial query is filtered once and later searches are sent verbatim`(): Unit = runBlocking<Unit> {
+        val preferences = TitleFilterPreferences(InMemoryPreferenceStore())
+        preferences.setGlobalConfig(
+            TitleFilterConfig(
+                stripLeadingBrackets = true,
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "P")),
+            ),
+        )
+        val queries = CopyOnWriteArrayList<String>()
         val tracker = mockk<BaseTracker>(relaxed = true) {
             every { supportsPrivateTracking } returns false
             coEvery { search(any()) } answers {
@@ -70,33 +79,88 @@ class TrackerSearchFilterBehaviorTest {
         val manager = mockk<TrackerManager> {
             every { get(TRACKER_ID) } returns tracker
         }
-        val preferences = preferences()
 
-        fun viewModel(sourceId: Long?) = TrackerSearchViewModel(
+        val viewModel = TrackerSearchViewModel(
             mangaId = 1L,
             currentUrl = null,
-            initialQuery = "",
+            initialQuery = "P [X] Title",
             trackerId = TRACKER_ID,
-            sourceId = sourceId,
+            sourceId = 7L,
             appScope = CoroutineScope(Dispatchers.Unconfined),
             trackerManager = manager,
             titleFilterPreferences = preferences,
         )
 
-        val withOverride = viewModel(42L)
-        withOverride.trackingSearch("[group] Title (Local)")
-        withTimeout(10.seconds) { withOverride.state.first { it.queryResult != null } }
-        queries.last() shouldBe "[group] Title"
+        viewModel.initialSearchQuery shouldBe "[X] Title"
+        withTimeout(10.seconds) { viewModel.state.first { it.queryResult != null } }
+        queries.toList() shouldBe listOf("[X] Title")
 
-        val withoutOverride = viewModel(7L)
-        withoutOverride.trackingSearch("[group] Title (Local)")
-        withTimeout(10.seconds) { withoutOverride.state.first { it.queryResult != null } }
-        queries.last() shouldBe "Title (Local)"
+        // The screen starts with the filtered text and dispatches it unchanged: it must not be filtered again.
+        viewModel.trackingSearch(viewModel.initialSearchQuery)
+        awaitQueryCount(queries, 2)
+        queries.toList().last() shouldBe "[X] Title"
 
-        val prefixQuery = viewModel(42L)
-        prefixQuery.trackingSearch("id:123")
-        withTimeout(10.seconds) { prefixQuery.state.first { it.queryResult != null } }
-        queries.last() shouldBe "id:123"
+        // Manual searches are sent verbatim by the view model.
+        viewModel.trackingSearch("P [X] Edited")
+        awaitQueryCount(queries, 3)
+        queries.toList().last() shouldBe "P [X] Edited"
+
+        viewModel.trackingSearch("id:123")
+        awaitQueryCount(queries, 4)
+        queries.toList().last() shouldBe "id:123"
+
+        viewModel.trackingSearch("my:123")
+        awaitQueryCount(queries, 5)
+        queries.toList().last() shouldBe "my:123"
+    }
+
+    @Test
+    fun `the initial tracker query resolves the source override and leaves tracker prefixes untouched`(): Unit =
+        runBlocking<Unit> {
+            val queries = CopyOnWriteArrayList<String>()
+            val tracker = mockk<BaseTracker>(relaxed = true) {
+                every { supportsPrivateTracking } returns false
+                coEvery { search(any()) } answers {
+                    queries += firstArg<String>()
+                    emptyList()
+                }
+            }
+            val manager = mockk<TrackerManager> {
+                every { get(TRACKER_ID) } returns tracker
+            }
+            val preferences = preferences()
+
+            fun viewModel(initialQuery: String, sourceId: Long?) = TrackerSearchViewModel(
+                mangaId = 1L,
+                currentUrl = null,
+                initialQuery = initialQuery,
+                trackerId = TRACKER_ID,
+                sourceId = sourceId,
+                appScope = CoroutineScope(Dispatchers.Unconfined),
+                trackerManager = manager,
+                titleFilterPreferences = preferences,
+            )
+
+            val withOverride = viewModel("[group] Title (Local)", 42L)
+            withOverride.initialSearchQuery shouldBe "[group] Title"
+            withTimeout(10.seconds) { withOverride.state.first { it.queryResult != null } }
+            queries.toList().last() shouldBe "[group] Title"
+
+            val withoutOverride = viewModel("[group] Title (Local)", 7L)
+            withoutOverride.initialSearchQuery shouldBe "Title (Local)"
+            withTimeout(10.seconds) { withoutOverride.state.first { it.queryResult != null } }
+            queries.toList().last() shouldBe "Title (Local)"
+
+            val prefixQuery = viewModel("id:123", 42L)
+            prefixQuery.initialSearchQuery shouldBe "id:123"
+            withTimeout(10.seconds) { prefixQuery.state.first { it.queryResult != null } }
+            queries.toList().last() shouldBe "id:123"
+        }
+
+    private suspend fun awaitQueryCount(queries: List<String>, count: Int) {
+        withTimeout(10.seconds) {
+            while (queries.size < count) delay(10)
+        }
     }
 
     private companion object {

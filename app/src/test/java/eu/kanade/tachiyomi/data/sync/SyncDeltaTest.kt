@@ -9,12 +9,14 @@ import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import komikun.hitomi.HitomiIdentity
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.category.model.Category
@@ -136,6 +138,73 @@ class SyncDeltaTest {
     }
 
     // KUN -->
+    @Test
+    fun `hitomi tombstone keys normalize legacy urls and the old source id`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val english = HitomiIdentity.SOURCE_IDS[1]
+        val canonical = "https://hitomi.la/galleries/123.html"
+
+        assertEquals(
+            "$delegated|$canonical",
+            mangaTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html"),
+        )
+        assertEquals("$delegated|$canonical", mangaTombstoneKey(delegated, "/manga/legacy-slug-123.html"))
+        assertEquals("$delegated|$canonical", mangaTombstoneKey(delegated, "/imageset/other-123.html"))
+        assertEquals(
+            "$delegated|$canonical\u001f/m/ch1",
+            chapterTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html", "/m/ch1"),
+        )
+
+        // Another Hitomi language source keeps its own id.
+        assertEquals("$english|$canonical", mangaTombstoneKey(english, "/doujinshi/slug-123.html"))
+        // Non-Hitomi keys stay byte for byte exact.
+        assertEquals("42|/manga/slug-123.html", mangaTombstoneKey(42, "/manga/slug-123.html"))
+        assertEquals("42|/manga/x\u001f/c", chapterTombstoneKey(42, "/manga/x", "/c"))
+    }
+
+    @Test
+    fun `pending manga parse normalizes hitomi keys and keeps atSeconds`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+
+        assertEquals(
+            PendingMangaDeletion("$delegated|$canonical", 1_700_000_000),
+            parsePendingMangaDeletion("@1700000000|${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html"),
+        )
+        assertEquals(
+            PendingMangaDeletion("$delegated|$canonical", null),
+            parsePendingMangaDeletion("${HitomiIdentity.OLD_SOURCE_ID}|/manga/legacy-slug-123.html"),
+        )
+        // Non-Hitomi and unreadable entries keep their existing behavior.
+        assertEquals(PendingMangaDeletion("1|/a", null), parsePendingMangaDeletion("1|/a"))
+        assertNull(parsePendingMangaDeletion("@1700|no-separator"))
+    }
+
+    @Test
+    fun `force push matches a canonical local hitomi manga to a legacy remote entry`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val remote = BackupManga(
+            source = delegated,
+            url = "/doujinshi/slug-123.html",
+            history = listOf(BackupHistory(url = "/m/1", lastRead = 10)),
+            customTitle = "Remote title",
+            customInfoIncluded = true,
+        )
+        val local = BackupManga(source = delegated, url = canonical, title = "Local title")
+
+        preserveForcePushSections(
+            localManga = listOf(local),
+            remoteManga = listOf(remote),
+            settings = SyncSettings(history = false, customInfo = false),
+        )
+
+        assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), local.history)
+        assertEquals("Remote title", local.customTitle)
+        assertEquals(canonical, local.url)
+        assertEquals(canonical, remote.url)
+    }
+
     @Test
     fun `a complete remote chapter list marks local-only chapters as removed`() {
         assertEquals(

@@ -8,6 +8,8 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import exh.metadata.metadata.HitomiSearchMetadata
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiUrl
 import tachiyomi.data.Database
 import tachiyomi.domain.source.repository.SourceMigrationRepository
 
@@ -34,47 +36,27 @@ class SourceMigrationRepositoryImpl(
     // KUN -->
     override suspend fun migrateHitomiSource(newId: Long, oldId: Long) {
         if (newId == oldId) return
-        val oldRows = database.hitomiMigrationQueries
-            .getMangaIdentitiesBySource(oldId)
-            .awaitAsList()
-        val newRows = database.hitomiMigrationQueries
-            .getMangaIdentitiesBySource(newId)
-            .awaitAsList()
-        val pendingHistoryRows = database.hitomiMigrationQueries
-            .getPendingHistoryDeletionsBySources(listOf(oldId, newId)) { id, sourceId, mangaUrl, chapterUrl, removedAtMs ->
-                PendingHistoryDeletionRow(
-                    id = id,
-                    sourceId = sourceId,
-                    mangaUrl = mangaUrl,
-                    chapterUrl = chapterUrl,
-                    removedAtMs = removedAtMs,
-                )
-            }
-            .awaitAsList()
+        val oldRows = loadMangaIdentities(oldId)
+        val newRows = loadMangaIdentities(newId)
+        val pendingHistoryRows = loadPendingHistoryDeletions(listOf(oldId, newId))
 
         // Both sources can carry any legacy URL form of the same gallery. Group every row by the
         // canonical gallery URL it will end on and pick the favourite, else the older, row as the
         // survivor.
-        val groups = (oldRows + newRows).groupBy { HitomiSearchMetadata.canonicalUrl(it.remote_url) }
-        val merges = mutableListOf<Pair<Long, Long>>()
-        val moves = mutableListOf<Triple<Long, Long, String>>()
-        groups.forEach { (canonicalUrl, rows) ->
-            val sorted = rows
-                .sortedBy { it.id }
-                .sortedBy { if (it.is_favorite != 0L) 0 else 1 }
-            val keep = sorted.first()
-            sorted.drop(1).forEach { drop -> merges += keep.id to drop.id }
-            if (keep.source_id != newId || keep.remote_url != canonicalUrl) {
-                moves += Triple(keep.id, newId, canonicalUrl)
-            }
-        }
+        val (merges, moves) = planMangaMerges(
+            rows = oldRows + newRows,
+            targetSourceId = newId,
+            canonicalUrl = { HitomiSearchMetadata.canonicalUrl(it) },
+        )
         // Queued SyncYomi v2 history tombstones are keyed on (source_id, manga_url, chapter_url), so
         // they follow the same canonicalisation and source move; colliding keys collapse to one row
         // with the latest removal time. A row already under the target source with the canonical
         // URL keeps its id.
-        val pendingHistoryGroups = pendingHistoryRows.groupBy { row ->
-            Triple(newId, HitomiSearchMetadata.canonicalUrl(row.mangaUrl), row.chapterUrl)
-        }
+        val pendingHistoryGroups = planPendingHistoryGroups(
+            rows = pendingHistoryRows,
+            targetSourceId = { newId },
+            canonicalUrl = { HitomiSearchMetadata.canonicalUrl(it) },
+        )
 
         database.transaction {
             val queries = database.hitomiMigrationQueries
@@ -85,38 +67,8 @@ class SourceMigrationRepositoryImpl(
             // 75.sqm do; a rollback restores them with the rest of the transaction.
             executeDdl(DROP_SYNC_TRIGGERS)
 
-            merges.forEach { (keepId, dropId) -> mergeManga(keepId, dropId) }
-            moves.forEach { (mangaId, sourceId, url) ->
-                queries.moveMangaToSourceAndUrl(
-                    newSourceId = sourceId,
-                    remoteUrl = url,
-                    mangaId = mangaId,
-                )
-            }
-
-            pendingHistoryGroups.forEach { (target, rows) ->
-                val (targetSourceId, canonicalUrl, _) = target
-                val keep = rows
-                    .firstOrNull { it.sourceId == targetSourceId && it.mangaUrl == canonicalUrl }
-                    ?: rows.minBy { it.id }
-                val removedAtMs = rows.maxOf { it.removedAtMs }
-                if (
-                    keep.sourceId != targetSourceId ||
-                    keep.mangaUrl != canonicalUrl ||
-                    keep.removedAtMs != removedAtMs
-                ) {
-                    queries.updatePendingHistoryDeletion(
-                        sourceId = targetSourceId,
-                        mangaUrl = canonicalUrl,
-                        removedAtMs = removedAtMs,
-                        id = keep.id,
-                    )
-                }
-                val dropIds = rows.filter { it.id != keep.id }.map { it.id }
-                if (dropIds.isNotEmpty()) {
-                    queries.deletePendingHistoryDeletionsByIds(dropIds)
-                }
-            }
+            applyMangaChanges(merges, moves)
+            applyPendingHistoryGroups(pendingHistoryGroups)
 
             // A saved search is also unique on (source, name): move the feeds off a colliding old
             // search before dropping it, then move the remaining searches and every feed source.
@@ -128,6 +80,157 @@ class SourceMigrationRepositoryImpl(
             queries.deleteSourceCategoryAssignments(oldId = oldId)
 
             executeDdl(CREATE_SYNC_TRIGGERS)
+        }
+    }
+
+    override suspend fun canonicalizeHitomiUrls() {
+        val merges = mutableListOf<Pair<Long, Long>>()
+        val moves = mutableListOf<MangaMove>()
+        HitomiIdentity.CANONICAL_SOURCE_IDS.forEach { sourceId ->
+            val (sourceMerges, sourceMoves) = planMangaMerges(
+                rows = loadMangaIdentities(sourceId),
+                targetSourceId = sourceId,
+                canonicalUrl = { HitomiUrl.canonicalUrlOrNull(it) },
+            )
+            merges += sourceMerges
+            moves += sourceMoves
+        }
+        val pendingHistoryGroups = planPendingHistoryGroups(
+            rows = loadPendingHistoryDeletions(HitomiIdentity.CANONICAL_SOURCE_IDS),
+            targetSourceId = { it.sourceId },
+            canonicalUrl = { HitomiUrl.canonicalUrlOrNull(it) },
+        )
+
+        database.transaction {
+            executeDdl(DROP_SYNC_TRIGGERS)
+            applyMangaChanges(merges, moves)
+            applyPendingHistoryGroups(pendingHistoryGroups)
+            executeDdl(CREATE_SYNC_TRIGGERS)
+        }
+    }
+
+    private suspend fun loadMangaIdentities(sourceId: Long): List<MangaIdentityRow> {
+        return database.hitomiMigrationQueries
+            .getMangaIdentitiesBySource(sourceId)
+            .awaitAsList()
+            .map {
+                MangaIdentityRow(
+                    id = it.id,
+                    sourceId = it.source_id,
+                    remoteUrl = it.remote_url,
+                    isFavorite = it.is_favorite != 0L,
+                )
+            }
+    }
+
+    private suspend fun loadPendingHistoryDeletions(sourceIds: List<Long>): List<PendingHistoryDeletionRow> {
+        return database.hitomiMigrationQueries
+            .getPendingHistoryDeletionsBySources(sourceIds) { id, sourceId, mangaUrl, chapterUrl, removedAtMs ->
+                PendingHistoryDeletionRow(
+                    id = id,
+                    sourceId = sourceId,
+                    mangaUrl = mangaUrl,
+                    chapterUrl = chapterUrl,
+                    removedAtMs = removedAtMs,
+                )
+            }
+            .awaitAsList()
+    }
+
+    /**
+     * Groups [rows] (all destined for [targetSourceId]) by canonical gallery URL and picks the
+     * favourite, else the lowest-id, row as survivor. Unparseable URLs ([canonicalUrl] returns
+     * null) are left untouched.
+     */
+    private fun planMangaMerges(
+        rows: List<MangaIdentityRow>,
+        targetSourceId: Long,
+        canonicalUrl: (String) -> String?,
+    ): Pair<List<Pair<Long, Long>>, List<MangaMove>> {
+        val groups = mutableMapOf<String, MutableList<MangaIdentityRow>>()
+        rows.forEach { row ->
+            val canonical = canonicalUrl(row.remoteUrl) ?: return@forEach
+            groups.getOrPut(canonical) { mutableListOf() } += row
+        }
+        val merges = mutableListOf<Pair<Long, Long>>()
+        val moves = mutableListOf<MangaMove>()
+        groups.forEach { (canonical, groupRows) ->
+            val sorted = groupRows
+                .sortedBy { it.id }
+                .sortedBy { if (it.isFavorite) 0 else 1 }
+            val keep = sorted.first()
+            sorted.drop(1).forEach { drop -> merges += keep.id to drop.id }
+            if (keep.sourceId != targetSourceId || keep.remoteUrl != canonical) {
+                moves += MangaMove(
+                    mangaId = keep.id,
+                    sourceId = targetSourceId,
+                    remoteUrl = canonical,
+                )
+            }
+        }
+        return merges to moves
+    }
+
+    private fun planPendingHistoryGroups(
+        rows: List<PendingHistoryDeletionRow>,
+        targetSourceId: (PendingHistoryDeletionRow) -> Long,
+        canonicalUrl: (String) -> String?,
+    ): List<PendingHistoryGroup> {
+        val groups = mutableMapOf<Triple<Long, String, String>, MutableList<PendingHistoryDeletionRow>>()
+        rows.forEach { row ->
+            val canonical = canonicalUrl(row.mangaUrl) ?: return@forEach
+            val target = targetSourceId(row)
+            groups.getOrPut(Triple(target, canonical, row.chapterUrl)) { mutableListOf() } += row
+        }
+        return groups.map { (target, groupRows) ->
+            PendingHistoryGroup(
+                sourceId = target.first,
+                mangaUrl = target.second,
+                chapterUrl = target.third,
+                rows = groupRows,
+            )
+        }
+    }
+
+    private suspend fun applyMangaChanges(
+        merges: List<Pair<Long, Long>>,
+        moves: List<MangaMove>,
+    ) {
+        val queries = database.hitomiMigrationQueries
+        merges.forEach { (keepId, dropId) -> mergeManga(keepId, dropId) }
+        moves.forEach { move ->
+            queries.moveMangaToSourceAndUrl(
+                newSourceId = move.sourceId,
+                remoteUrl = move.remoteUrl,
+                mangaId = move.mangaId,
+            )
+        }
+    }
+
+    private suspend fun applyPendingHistoryGroups(groups: List<PendingHistoryGroup>) {
+        val queries = database.hitomiMigrationQueries
+        groups.forEach { group ->
+            val rows = group.rows
+            val keep = rows
+                .firstOrNull { it.sourceId == group.sourceId && it.mangaUrl == group.mangaUrl }
+                ?: rows.minBy { it.id }
+            val removedAtMs = rows.maxOf { it.removedAtMs }
+            if (
+                keep.sourceId != group.sourceId ||
+                keep.mangaUrl != group.mangaUrl ||
+                keep.removedAtMs != removedAtMs
+            ) {
+                queries.updatePendingHistoryDeletion(
+                    sourceId = group.sourceId,
+                    mangaUrl = group.mangaUrl,
+                    removedAtMs = removedAtMs,
+                    id = keep.id,
+                )
+            }
+            val dropIds = rows.filter { it.id != keep.id }.map { it.id }
+            if (dropIds.isNotEmpty()) {
+                queries.deletePendingHistoryDeletionsByIds(dropIds)
+            }
         }
     }
 
@@ -174,12 +277,32 @@ class SourceMigrationRepositoryImpl(
         queries.deleteMergedManga(dropId = dropId)
     }
 
+    private data class MangaIdentityRow(
+        val id: Long,
+        val sourceId: Long,
+        val remoteUrl: String,
+        val isFavorite: Boolean,
+    )
+
+    private data class MangaMove(
+        val mangaId: Long,
+        val sourceId: Long,
+        val remoteUrl: String,
+    )
+
     private data class PendingHistoryDeletionRow(
         val id: Long,
         val sourceId: Long,
         val mangaUrl: String,
         val chapterUrl: String,
         val removedAtMs: Long,
+    )
+
+    private data class PendingHistoryGroup(
+        val sourceId: Long,
+        val mangaUrl: String,
+        val chapterUrl: String,
+        val rows: List<PendingHistoryDeletionRow>,
     )
 
     private companion object {

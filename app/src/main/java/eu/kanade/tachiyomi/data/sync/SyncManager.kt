@@ -7,6 +7,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.create.filterAppPreferencesBySections
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
@@ -704,8 +705,16 @@ class SyncManager(
             // KUN -->
             // The server may still carry the device-local pinned-source key from when it was
             // synced; drop it when the set is not synced so the comparison below converges.
+            // App preferences of a settings section this device does not sync are dropped from
+            // the restore view and the change comparison too.
             backupPreferences = withoutDeviceLocalPinnedSources(
-                remoteBackup.backupPreferences,
+                // KUN -->
+                filterAppPreferencesBySections(
+                    remoteBackup.backupPreferences,
+                    syncOptions.appSettings,
+                    syncOptions.sourceSettings,
+                ),
+                // KUN <--
                 syncOptions.syncPinnedSources,
             ),
             // KUN <--
@@ -778,6 +787,10 @@ class SyncManager(
             remotePreferences = remoteBackup.backupPreferences,
             uploadedPreferences = localSettings.preferences,
             syncPinnedSources = syncPinnedSources,
+            // KUN -->
+            appSettings = syncOptions.appSettings,
+            sourceSettings = syncOptions.sourceSettings,
+            // KUN <--
         )
         // KUN <--
         val hasSourcePreferenceChanges = remoteBackup.backupSourcePreferences.isNotEmpty() &&
@@ -1243,14 +1256,12 @@ class SyncManager(
         val elapsedTimeMillis = measureTimeMillis {
             val databaseManga = getAllMangaFromDB()
             // KUN -->
-            val localMangaMap = databaseManga.associateBy {
-                it.source to it.url
-            }
+            val localMangaMap = localMangaIndexByNormalizedKey(databaseManga)
 
             logcat(LogPriority.DEBUG, logTag) { "Starting to filter favorites and non-favorites from backup data." }
 
             backup.backupManga.forEach { remoteManga ->
-                val compositeKey = remoteManga.source to remoteManga.url
+                val compositeKey = normalizedRemoteMangaKey(remoteManga)
                 val localManga = localMangaMap[compositeKey]
                 // KUN <--
                 when {
@@ -1301,10 +1312,10 @@ class SyncManager(
         val localMangaList = getAllMangaFromDB()
 
         // KUN -->
-        val localMangaMap = localMangaList.associateBy { it.source to it.url }
+        val localMangaMap = localMangaIndexByNormalizedKey(localMangaList)
 
         nonFavorites.forEach { nonFavorite ->
-            val key = nonFavorite.source to nonFavorite.url
+            val key = normalizedRemoteMangaKey(nonFavorite)
             localMangaMap[key]?.let { localManga ->
                 if (localManga.favorite != nonFavorite.favorite) {
                     val remoteFavTime = nonFavorite.favoriteModifiedAt
@@ -1373,7 +1384,15 @@ class SyncManager(
         suspend fun settle(remoteBackup: Backup, restored: Boolean, answerIsFull: Boolean) {
             if (!asDelta) return
             // Only an applied restore made the answer's settings the device's own.
-            val answeredItems = if (restored) remoteBackup.settingsItems().forServerMerge() else SettingsItems()
+            val answeredItems = if (restored) {
+                remoteBackup.settingsItems().forServerMerge()
+                    // KUN -->
+                    // Keys of a disabled settings section are not settled from the answer.
+                    .withEnabledSectionPreferences(syncOptions.appSettings, syncOptions.sourceSettings)
+                // KUN <--
+            } else {
+                SettingsItems()
+            }
             val answered = answeredItems.fingerprints(ProtoBuf)
             val before = localBefore.fingerprints(ProtoBuf)
             val after = if (answered.isEmpty()) {
@@ -1510,10 +1529,38 @@ class SyncManager(
             remotePreferences: List<BackupPreference>,
             uploadedPreferences: List<BackupPreference>,
             syncPinnedSources: Boolean,
+            // KUN -->
+            appSettings: Boolean = true,
+            sourceSettings: Boolean = true,
+            // KUN <--
         ): Boolean {
-            val remote = withoutDeviceLocalPinnedSources(remotePreferences, syncPinnedSources)
-            return remote.isNotEmpty() && remote != uploadedPreferences
+            // KUN -->
+            val remote = withoutDeviceLocalPinnedSources(
+                filterAppPreferencesBySections(remotePreferences, appSettings, sourceSettings),
+                syncPinnedSources,
+            )
+            val uploaded = filterAppPreferencesBySections(uploadedPreferences, appSettings, sourceSettings)
+            return remote.isNotEmpty() && remote != uploaded
+            // KUN <--
         }
     }
     // KUN <--
 }
+
+// KUN -->
+/**
+ * Local manga indexed by normalized identity, so a legacy Hitomi row matches the canonical key a
+ * remote entry now carries.
+ */
+internal fun localMangaIndexByNormalizedKey(manga: List<Manga>): Map<Pair<Long, String>, Manga> =
+    manga.associateBy { normalizedMangaKey(it.source, it.url) }
+
+/**
+ * Normalizes a remote [BackupManga]'s Hitomi identity in place and returns its normalized lookup
+ * key: a legacy remote URL matches the canonical local row and the restored object converges.
+ */
+internal fun normalizedRemoteMangaKey(manga: BackupManga): Pair<Long, String> {
+    manga.normalizeHitomiIdentity()
+    return normalizedMangaKey(manga.source, manga.url)
+}
+// KUN <--

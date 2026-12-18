@@ -16,7 +16,6 @@ import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.source.model.copy
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.source.online.NamespaceSource
@@ -26,6 +25,9 @@ import exh.metadata.metadata.RaisedSearchMetadata
 import exh.metadata.metadata.base.RaisedTag
 import exh.source.DelegatedHttpSource
 import exh.util.urlImportFetchSearchMangaSuspend
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiUrl
+import komikun.hitomi.copyWithUrl
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -265,15 +267,10 @@ class Hitomi(
     )
 
     override suspend fun mapUrlToMangaUrl(uri: Uri): String? {
-        val lcFirstPathSegment = uri.pathSegments.firstOrNull()?.lowercase() ?: return null
-
         // KUN -->
-        // The manifest also claims /galleries/<id>.html (the canonical link form).
-        if (lcFirstPathSegment !in setOf("manga", "reader", "galleries")) {
-            return null
-        }
-
-        return HitomiSearchMetadata.canonicalUrlOrNull(uri.toString())
+        // The manifest claims hitomi.la and www.hitomi.la, and every Hitomi type path names a
+        // gallery; the shared parser owns the allowed host/path/id rules.
+        return HitomiUrl.canonicalUrlOrNull(uri.toString())
         // KUN <--
     }
 
@@ -283,10 +280,10 @@ class Hitomi(
      * stored identity is the same one the listings and the database migration produce.
      */
     override fun cleanMangaUrl(url: String): String =
-        HitomiSearchMetadata.canonicalUrlOrNull(url) ?: super.cleanMangaUrl(url)
+        HitomiUrl.canonicalUrlOrNull(url) ?: super.cleanMangaUrl(url)
 
     override fun getMangaUrl(manga: SManga): String =
-        HitomiSearchMetadata.canonicalUrlOrNull(manga.url) ?: super.getMangaUrl(manga)
+        HitomiUrl.canonicalUrlOrNull(manga.url) ?: super.getMangaUrl(manga)
 
     /**
      * The delegated Hitomi extension derives the gallery id with
@@ -295,10 +292,13 @@ class Hitomi(
      * canonical.
      */
     private fun SManga.withDelegateGalleryUrl(): SManga {
-        // KUN -->
         val delegateUrl = delegateGalleryUrl(url) ?: return this
-        return copy(url = delegateUrl)
-        // KUN <--
+        return copyWithUrl(delegateUrl)
+    }
+
+    private fun SManga.withCanonicalGalleryUrl(): SManga {
+        val canonical = HitomiUrl.canonicalUrlOrNull(url) ?: return this
+        return copyWithUrl(canonical)
     }
 
     override suspend fun getMangaUpdate(
@@ -313,14 +313,35 @@ class Hitomi(
             fetchDetails,
             fetchChapters,
         )
-        val updatedManga = if (fetchDetails) {
-            update.manga().let { details ->
-                details.copy(url = HitomiSearchMetadata.canonicalUrl(details.url))
-            }
-        } else {
-            manga.copy(url = HitomiSearchMetadata.canonicalUrl(manga.url))
+        val canonicalManga = manga.withCanonicalGalleryUrl()
+        val related: (suspend () -> List<SManga>)? = update.related?.let { sourceRelated ->
+            suspend { sourceRelated().map { it.withCanonicalGalleryUrl() } }
         }
-        return SMangaUpdate(updatedManga, { update.chapters() }, update.related)
+        return SMangaUpdate(
+            manga = { if (fetchDetails) update.manga().withCanonicalGalleryUrl() else canonicalManga },
+            chapters = { update.chapters() },
+            related = related,
+        )
+    }
+
+    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> =
+        super<DelegatedHttpSource>.fetchRelatedMangaList(manga.withDelegateGalleryUrl())
+            .map { it.withCanonicalGalleryUrl() }
+
+    @Deprecated(
+        "The helper functions are inherently limiting and hides the underlying implementation. " +
+            "Source developers should make their own implementation according to their needs.",
+    )
+    override fun mangaDetailsRequest(manga: SManga) =
+        super<DelegatedHttpSource>.mangaDetailsRequest(manga.withDelegateGalleryUrl())
+
+    @Deprecated("Use the combined suspend API instead", replaceWith = ReplaceWith("getMangaUpdate"))
+    override fun fetchChapterList(manga: SManga) =
+        super<DelegatedHttpSource>.fetchChapterList(manga.withDelegateGalleryUrl())
+
+    @Deprecated("All modifications should be done when constructing the chapter")
+    override fun prepareNewChapter(chapter: SChapter, manga: SManga) {
+        super<DelegatedHttpSource>.prepareNewChapter(chapter, manga.withDelegateGalleryUrl())
     }
     // KUN <--
 
@@ -409,34 +430,10 @@ class Hitomi(
     }
 
     companion object {
-        val HITOMI_SOURCE_IDS = listOf(
-            690123758188633713L, // all
-            8758194323514078879L, // en
-            1151065481637272954L, // id
-            6508906416202704914L, // jv
-            6511868096744396893L, // ca
-            4174246577531268343L, // ceb
-            6252839110189358321L, // cs
-            846229581721942637L, // da
-            3527959698638681794L, // de
-            3137387913459348191L, // et
-            4675241818028365305L, // es
-            2806629479137588090L, // eo
-            2485667029890093714L, // fr
-            6889006204051558344L, // it
-            1934919967422980093L, // hi
-            5925216506653833737L, // hu
-            721961972020678864L, // pl
-            5342308195627947507L, // pt
-            3818599797217502124L, // vi
-            5379755699214980223L, // tr
-            3909280091773603050L, // ru
-            4074034220834832549L, // uk
-            6776904750010591906L, // ar
-            9053782715781498920L, // ko
-            1859528116737393976L, // zh
-            7152495211541141858L, // ja
-        )
+        // KUN -->
+        // Compatibility alias; the shared helper owns the ids.
+        val HITOMI_SOURCE_IDS = HitomiIdentity.SOURCE_IDS
+        // KUN <--
 
         private const val IMAGE_LOOPBACK_HOST = "127.0.0.1"
         private const val IMAGE_THUMBNAIL = "is_thumbnail"
@@ -452,7 +449,7 @@ class Hitomi(
         fun canonicalizeMangasPage(page: MangasPage): MangasPage = MangasPage(
             page.mangas.onEach {
                 it.initialized = false
-                it.url = HitomiSearchMetadata.canonicalUrl(it.url)
+                it.url = HitomiUrl.canonicalUrl(it.url)
             },
             page.hasNextPage,
         )
@@ -461,10 +458,7 @@ class Hitomi(
          * The delegate resolves a gallery id with `substringAfterLast("-")`, which a slugless
          * canonical URL cannot satisfy. Returns the form handed to the delegate only.
          */
-        fun delegateGalleryUrl(url: String): String? {
-            val id = HitomiSearchMetadata.hlIdFromUrl(url) ?: return null
-            return "/manga/gallery-$id.html"
-        }
+        fun delegateGalleryUrl(url: String): String? = HitomiUrl.delegateGalleryUrl(url)
         // KUN <--
 
         private val DATE_FORMAT by lazy {

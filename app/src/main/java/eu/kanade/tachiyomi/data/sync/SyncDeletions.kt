@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupDeletedItem
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
+import komikun.hitomi.HitomiIdentity
 import kotlinx.coroutines.flow.first
 import logcat.LogPriority
 import logcat.logcat
@@ -120,7 +121,11 @@ internal fun mangaKeyOf(key: String): Pair<Long, String>? {
     val separator = key.indexOf(MANGA_KEY_SEPARATOR)
     if (separator <= 0 || separator == key.lastIndex) return null
     val sourceId = key.substring(0, separator).toLongOrNull() ?: return null
-    return sourceId to key.substring(separator + 1)
+    // KUN -->
+    // Match the canonical identity so a legacy Hitomi URL or the old in-app id tombstones the
+    // same row as the canonical key. Non-Hitomi keys are unchanged.
+    return HitomiIdentity.normalizeIdentity(sourceId, key.substring(separator + 1))
+    // KUN <--
 }
 
 /** `<sourceId>|<mangaUrl>\u001f<chapterUrl>`, or null when the key is not one this client understands. */
@@ -130,6 +135,15 @@ internal fun chapterKeyOf(key: String): ChapterTombstone? {
     val (sourceId, mangaUrl) = mangaKeyOf(key.substring(0, separator)) ?: return null
     return ChapterTombstone(sourceId, mangaUrl, key.substring(separator + 1))
 }
+
+// KUN -->
+/**
+ * The canonical form of a chapter tombstone key: a Hitomi manga part is normalized while the
+ * chapter URL stays untouched. Unreadable keys return null so callers keep them as they are.
+ */
+internal fun canonicalChapterKey(key: String): String? =
+    chapterKeyOf(key)?.let { chapterTombstoneKey(it.sourceId, it.mangaUrl, it.chapterUrl) }
+// KUN <--
 
 /** `uid:<uid>` or `name:<name>`, or null when the key is not one this client understands. */
 internal fun categoryKeyOf(key: String): CategoryTombstone? = when {
@@ -263,14 +277,19 @@ internal suspend fun applyDeletions(
     // One library read serves every manga-keyed tombstone; nothing else below touches these rows.
     val needsLocalManga = plan.manga.isNotEmpty() || plan.chapters.isNotEmpty() || plan.history.isNotEmpty()
     val localMangaByKey = if (needsLocalManga) {
-        syncRepository.getAllManga().associateBy { it.source to it.url }
+        // KUN -->
+        syncRepository.getAllManga().associateBy { normalizedMangaKey(it.source, it.url) }
+        // KUN <--
     } else {
         emptyMap()
     }
 
     if (librarySyncEnabled) {
         plan.manga.forEach { tombstone ->
-            val manga = localMangaByKey[tombstone.sourceId to tombstone.url] ?: return@forEach
+            // KUN -->
+            val manga = localMangaByKey[normalizedMangaKey(tombstone.sourceId, tombstone.url)]
+                ?: return@forEach
+            // KUN <--
             // A tombstone without a time cannot be compared with the row, and a row modified at or
             // after the removal is not the row the peer deleted: it was touched again here (re-added,
             // edited) since. Both keep the row.
@@ -436,8 +455,10 @@ private suspend fun resolveChapterRows(
     chapterRepository: ChapterRepository,
 ): Map<ChapterTombstone, Chapter> {
     if (keys.isEmpty()) return emptyMap()
+    // KUN -->
     val localMangaIdByKey = keys.distinct()
-        .associateWith { localMangaByKey[it.sourceId to it.mangaUrl]?.id }
+        .associateWith { localMangaByKey[normalizedMangaKey(it.sourceId, it.mangaUrl)]?.id }
+    // KUN <--
     val mangaIds = localMangaIdByKey.values.filterNotNull().distinct()
     if (mangaIds.isEmpty()) return emptyMap()
     val chapterByMangaAndUrl = chapterRepository.getChaptersByMangaIds(mangaIds)

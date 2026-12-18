@@ -39,6 +39,7 @@ import exh.source.NHENTAI_IDS
 import exh.source.NINEHENTAI_SOURCE_ID
 import exh.source.PURURIN_IDS
 import exh.source.handleSourceLibrary
+import komikun.hitomi.HitomiIdentity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -400,7 +401,9 @@ class AndroidSourceManager(
             ),
             DelegatedSource(
                 "Hitomi",
-                Hitomi.HITOMI_SOURCE_IDS,
+                // KUN -->
+                HitomiIdentity.SOURCE_IDS,
+                // KUN <--
                 "eu.kanade.tachiyomi.extension.all.hitomi.Hitomi",
                 Hitomi::class,
                 true,

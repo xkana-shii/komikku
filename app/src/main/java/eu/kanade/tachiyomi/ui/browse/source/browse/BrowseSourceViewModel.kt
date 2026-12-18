@@ -190,12 +190,7 @@ open class BrowseSourceViewModel(
 
     val state: StateFlow<BrowseSourceViewModel.State>
         field = MutableStateFlow<BrowseSourceViewModel.State>(
-            State(
-                Listing.valueOf(listingQuery),
-                // KUN -->
-                titleDerived = titleDerived,
-                // KUN <--
-            ),
+            State(Listing.valueOf(listingQuery)),
         )
 
     // KUN -->
@@ -243,7 +238,14 @@ open class BrowseSourceViewModel(
                 var listing = it.listing
 
                 if (listing is Listing.Search) {
-                    query = listing.query
+                    // KUN -->
+                    query = TitleFilterSearch.filterSourceQuery(
+                        query = listing.query,
+                        sourceId = source.id,
+                        titleDerived = titleDerived,
+                        preferences = titleFilterPreferences,
+                    ) ?: listing.query
+                    // KUN <--
                     listing = Listing.Search(query, /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */)
                 }
 
@@ -275,7 +277,7 @@ open class BrowseSourceViewModel(
                     val filtersJson = Json.decodeFromString<JsonArray>(jsonFilters)
                     filterSerializer.deserialize(filters, filtersJson)
                     // KUN -->
-                    search(filters = filters, titleDerived = state.value.titleDerived)
+                    search(filters = filters)
                     // KUN <--
                 }
             }
@@ -313,40 +315,47 @@ open class BrowseSourceViewModel(
      * Flow of Pager flow tied to [State.listing]
      */
     private val hideInLibraryItems = sourcePreferences.hideInLibraryItems.get()
-    val mangaPagerFlowFlow = state.map {
-        // KUN -->
-        Triple(it.source, it.listing, it.titleDerived)
-        // KUN <--
-    }
-        // KUN -->
-        .filter { (source, _, _) -> source != null }
+    val mangaPagerFlowFlow = state.map { it.source to it.listing }
+        .filter { (source, _) -> source != null }
         .distinctUntilChanged()
-        .map { (source, listing, _) -> source!! to listing }
-        // KUN <--
+        .map { (source, listing) -> source!! to listing }
         .map { (source, listing) ->
             Pager(PagingConfig(pageSize = 25)) {
                 // SY -->
                 createSourcePagingSource(source, listing.query ?: "", listing.filters)
                 // SY <--
             }.flow.map { pagingData ->
-                pagingData.map { (manga, metadata) ->
-                    getManga.subscribe(manga.url, manga.source)
-                        .map { it ?: manga }
-                        // SY -->
-                        .combineMetadata(metadata)
-                        // SY <--
-                        // KUN -->
-                        // Ported from Mihon 2d1d2e4cab ("Rework database queries for the new schema"):
-                        // query an entry only while it is shown. The initial value is the paging row
-                        // as a Pair, because combineMetadata maps the flow to Pair<Manga, RaisedSearchMetadata?>.
-                        .stateIn(
-                            viewModelScope,
-                            SharingStarted.WhileSubscribed(5.seconds),
-                            manga to metadata,
-                        )
+                pagingData
+                    // KUN -->
+                    // Hide-in-library filters the resolved membership row (not the paging row or a
+                    // StateFlow's initial snapshot), so a Hitomi favourite filed under another
+                    // language source is hidden too.
+                    .filter { (manga, _) ->
+                        !hideInLibraryItems ||
+                            !(getManga.awaitForMembership(manga.url, manga.source) ?: manga).favorite
+                    }
                     // KUN <--
-                }
-                    .filter { !hideInLibraryItems || !it.value.first.favorite }
+                    .map { (manga, metadata) ->
+                        // KUN -->
+                        // A Hitomi-family listing matches the user's favorite across the whole family,
+                        // so the card (and its click/remove/add actions) carries the favorite row.
+                        getManga.subscribeForMembership(manga.url, manga.source)
+                            // KUN <--
+                            .map { it ?: manga }
+                            // SY -->
+                            .combineMetadata(metadata)
+                            // SY <--
+                            // KUN -->
+                            // Ported from Mihon 2d1d2e4cab ("Rework database queries for the new schema"):
+                            // query an entry only while it is shown. The initial value is the paging row
+                            // as a Pair, because combineMetadata maps the flow to Pair<Manga, RaisedSearchMetadata?>.
+                            .stateIn(
+                                viewModelScope,
+                                SharingStarted.WhileSubscribed(5.seconds),
+                                manga to metadata,
+                            )
+                        // KUN <--
+                    }
             }
                 .cachedIn(viewModelScope)
         }
@@ -378,9 +387,7 @@ open class BrowseSourceViewModel(
     }
 
     fun setListing(listing: Listing) {
-        // KUN -->
-        state.update { it.copy(listing = listing, toolbarQuery = null, titleDerived = false) }
-        // KUN <--
+        state.update { it.copy(listing = listing, toolbarQuery = null) }
     }
 
     fun setFilters(filters: FilterList) {
@@ -397,9 +404,6 @@ open class BrowseSourceViewModel(
         // KMK -->
         savedSearchId: Long? = null,
         // KMK <--
-        // KUN -->
-        titleDerived: Boolean = false,
-        // KUN <--
     ) {
         // SY -->
         if (filters != null && filters !== state.value.filters) {
@@ -411,18 +415,22 @@ open class BrowseSourceViewModel(
         val input = state.value.listing as? Listing.Search
             ?: Listing.Search(query = null, filters = /* KMK --> */ source?.getFilterListOrEmpty() /* KMK <-- */ ?: FilterList())
 
+        // KUN -->
+        val rawQuery = query ?: input.query
+        // KUN <--
         state.update {
             it.copy(
                 listing = input.copy(
-                    query = query ?: input.query,
+                    // KUN -->
+                    query = rawQuery,
+                    // KUN <--
                     filters = filters ?: input.filters,
                     // KMK -->
                     savedSearchId = savedSearchId,
                     // KMK <--
                 ),
-                toolbarQuery = query ?: input.query,
                 // KUN -->
-                titleDerived = titleDerived,
+                toolbarQuery = rawQuery,
                 // KUN <--
             )
         }
@@ -467,9 +475,6 @@ open class BrowseSourceViewModel(
                 filters = defaultFilters,
                 listing = listing,
                 toolbarQuery = listing.query,
-                // KUN -->
-                titleDerived = false,
-                // KUN <--
             )
         }
     }
@@ -558,15 +563,7 @@ open class BrowseSourceViewModel(
 
     // SY -->
     open fun createSourcePagingSource(source: Source, query: String, filters: FilterList): SourcePagingSource {
-        // KUN -->
-        val filteredQuery = TitleFilterSearch.filterSourceQuery(
-            query = query,
-            sourceId = source.id,
-            titleDerived = state.value.titleDerived,
-            preferences = titleFilterPreferences,
-        ) ?: query
-        return getRemoteManga(sourceId, filteredQuery, filters)
-        // KUN <--
+        return getRemoteManga(sourceId, query, filters)
     }
     // SY <--
 
@@ -750,9 +747,6 @@ open class BrowseSourceViewModel(
         // SY -->
         val filterable: Boolean = true,
         // SY <--
-        // KUN -->
-        val titleDerived: Boolean = false,
-        // KUN <--
     ) {
         val isUserQuery get() = listing is Listing.Search && !listing.query.isNullOrEmpty()
     }
@@ -810,9 +804,6 @@ open class BrowseSourceViewModel(
                     ),
                     filters = filters,
                     toolbarQuery = search.query,
-                    // KUN -->
-                    titleDerived = false,
-                    // KUN <--
                 )
             }
         }

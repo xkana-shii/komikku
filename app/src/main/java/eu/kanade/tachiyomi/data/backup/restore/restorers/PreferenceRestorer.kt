@@ -4,6 +4,7 @@ import android.content.Context
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateWorker
+import eu.kanade.tachiyomi.data.backup.create.isAppPreferenceInEnabledSection
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
@@ -20,6 +21,7 @@ import eu.kanade.tachiyomi.source.sourcePreferences
 import exh.EXHMigrations
 import exh.log.xLogE
 import exh.log.xLogW
+import komikun.titlefilter.TitleFilterPreferences
 import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -58,7 +60,11 @@ class PreferenceRestorer(
         // KUN <--
     ) {
         restorePreferences(
-            preferences,
+            // KUN -->
+            // Per-source title filters live in the app preference store but belong to the source
+            // settings restore job; keeping them out of this one prevents a double restore.
+            preferences.filterNot { TitleFilterPreferences.isPerSourcePreferenceKey(it.key) },
+            // KUN <--
             preferenceStore,
             backupCategories,
             // KUN -->
@@ -80,6 +86,26 @@ class PreferenceRestorer(
             restorePreferences(it.prefs, sourcePrefs)
         }
     }
+
+    // KUN -->
+    /**
+     * Restores the per-source title-filter preferences from a backup's app preference list. They
+     * live in the app preference store but belong to the source/extension settings section, so
+     * they are restored with the source settings switch instead of as app settings.
+     */
+    suspend fun restoreSourceTitleFilters(
+        preferences: List<BackupPreference>,
+        options: RestoreOptions = RestoreOptions(appSettings = false, sourceSettings = true),
+    ) {
+        restorePreferences(
+            toRestore = preferences.filter { TitleFilterPreferences.isPerSourcePreferenceKey(it.key) },
+            preferenceStore = preferenceStore,
+            backupCategories = null,
+            options = options,
+            isAppPreferences = true,
+        )
+    }
+    // KUN <--
 
     // KNS: internal so the restore can be tested without WorkManager
     internal suspend fun restorePreferences(
@@ -117,6 +143,13 @@ class PreferenceRestorer(
                 return@forEach
             }
             // KNS <--
+            // KUN -->
+            // Per-source title-filter preferences follow the source/extension settings section;
+            // global title filters and every other app preference follow app settings.
+            if (isAppPreferences && !isAppPreferenceInEnabledSection(key, options.appSettings, options.sourceSettings)) {
+                return@forEach
+            }
+            // KUN <--
             try {
                 when (value) {
                     is IntPreferenceValue -> {

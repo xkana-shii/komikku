@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync
 
 import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.backup.create.filterAppPreferencesBySections
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
@@ -96,6 +97,24 @@ internal fun SettingsItems.forServerMerge(): SettingsItems {
     val unnamed = sources.filter { it.name.isBlank() }.mapTo(mutableSetOf()) { it.itemId() }
     return withoutDeviceSpecific().only { it !in unnamed }
 }
+
+// KUN -->
+/**
+ * Keeps only the app preferences whose settings section is enabled: per-source title filters
+ * follow the source settings switch, global title filters and other app preferences follow the
+ * app settings switch.
+ */
+internal fun SettingsItems.withEnabledSectionPreferences(
+    appSettings: Boolean,
+    sourceSettings: Boolean,
+): SettingsItems = SettingsItems(
+    sources = sources,
+    preferences = filterAppPreferencesBySections(preferences, appSettings, sourceSettings),
+    sourcePreferences = sourcePreferences,
+    extensionStores = extensionStores,
+    savedSearches = savedSearches,
+)
+// KUN <--
 
 internal fun SettingsItems.fingerprints(protoBuf: ProtoBuf): Map<ItemId, String> = buildMap {
     sources.forEach { put(it.itemId(), digest(protoBuf.encodeToByteArray(BackupSource.serializer(), it))) }

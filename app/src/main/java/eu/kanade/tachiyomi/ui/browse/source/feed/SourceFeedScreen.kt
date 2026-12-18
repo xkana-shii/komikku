@@ -23,18 +23,13 @@ import eu.kanade.presentation.browse.components.SavedSearchRenameDialog
 import eu.kanade.presentation.browse.components.SavedSearchUpdateDialog
 import eu.kanade.presentation.browse.components.SourceFeedAddDialog
 import eu.kanade.presentation.browse.components.SourceFeedDeleteDialog
-import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
-import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.baseUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.browse.SourceFilterDialog
 import eu.kanade.tachiyomi.util.system.toast
-import exh.source.anyIs
-import exh.source.isEhBasedSource
 import exh.util.nullIfBlank
-import mihon.app.di.appGraph
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MangaDexFollowsRoute
@@ -82,10 +77,6 @@ fun SourceFeedScreen(sourceId: Long) {
     val bulkFavoriteViewModel = metroViewModel<BulkFavoriteViewModel>()
     val bulkFavoriteState by bulkFavoriteViewModel.state.collectAsState()
     val showingFeedOrderScreen = rememberSaveable { mutableStateOf(false) }
-
-    val isHentaiEnabled: Boolean = LocalContext.current.appGraph.exhPreferences.isHentaiEnabled.get()
-    val isConfigurableSource = source.anyIs<ConfigurableSource>() ||
-        (source.isEhBasedSource() && isHentaiEnabled)
 
     val haptic = LocalHapticFeedback.current
 
@@ -153,15 +144,11 @@ fun SourceFeedScreen(sourceId: Long) {
                     }
                 }.takeIf { source is HttpSource },
                 onToggleIncognito = viewModel::toggleIncognitoMode,
+                // KUN -->
                 onSourceSettingClick = {
-                    when {
-                        source.isEhBasedSource() && isHentaiEnabled ->
-                            navigator.push(SettingsEhScreen)
-                        source.anyIs<ConfigurableSource>() ->
-                            navigator.push(SourcePreferencesRoute(source.id))
-                        else -> {}
-                    }
-                }.takeIf { isConfigurableSource },
+                    navigator.push(SourcePreferencesRoute(source.id))
+                },
+                // KUN <--
                 onSortFeedClick = { showingFeedOrderScreen.value = true }
                     // KNS --> Observe collected state and stop after the first saved search.
                     .takeIf { state.items.any { it is SourceFeedUI.SourceSavedSearch } },

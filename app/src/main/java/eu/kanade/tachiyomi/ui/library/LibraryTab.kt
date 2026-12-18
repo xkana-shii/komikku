@@ -212,9 +212,21 @@ fun LibraryTab() {
                         val manga = state.selectedManga.first()
                         // Invoke merging for this manga
                         viewModel.clearSelection()
-                        val smartSearchConfig = SmartSearchConfig(manga.title, manga.id)
+                        val smartSearchConfig = SmartSearchConfig(
+                            manga.title,
+                            manga.id,
+                            // KUN -->
+                            manga.source,
+                            // KUN <--
+                        )
                         navigator.push(
-                            SmartSearchRoute(smartSearchConfig.origTitle, smartSearchConfig.origMangaId),
+                            SmartSearchRoute(
+                                smartSearchConfig.origTitle,
+                                smartSearchConfig.origMangaId,
+                                // KUN -->
+                                smartSearchConfig.origSourceId,
+                                // KUN <--
+                            ),
                         )
                     } else if (state.selection.isNotEmpty()) {
                         // Invoke multiple merge

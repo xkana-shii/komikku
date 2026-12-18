@@ -333,6 +333,7 @@ Current komi-kun allocations:
 These numbers were shipped by the previous personal fork; they stay so its backups restore, and are
 guarded by `BackupProtoNumberTest`:
 
+- `BackupManga` `114` is Mihon's `altTitles`; the previous fork's read-only `legacyNextUpdate` at 114 is retired.
 - `BackupManga`: `scanlatorPriority` `614`, `blacklistedChapters` `615`, `scanlatorRangeRules` `616`,
   `smartScanlatorMergeOverride` `618`, `scanlatorSettingsPresent` `620` (`613`, `617`, `619` are not used here).
 - `BackupChapter`: `bookmarkColor` `14`, `fillermark` `15` (read only). They sit inside Mihon's range; check
@@ -489,7 +490,8 @@ main upstream `mihon/main`, additional `tachiyomiSY/master`, `komikku/master` (d
 - **Spotless failures** – run `spotlessApply`, then `spotlessCheck`.
 - **App migrations** – `versionCode` stays pinned at 83, but `Migrator` tracks the highest applied
   migration version (`eh_last_migration_version`) and targets `nextMigrationTarget(...)`. Add a
-  `mihon.core.migration.Migration` with the next free `version`; it runs exactly once on upgrade.
+  `mihon.core.migration.Migration` with the next free `version`; it runs exactly once on upgrade. Komi-kun's `DelegateHitomiMigration` and `HitomiCleanupMigration` run at 91 and 92 here
+  (90 is `MoveAutoScrollSettingsMigration`); `MigrationVersionUniquenessTest` guards the numbers.
 - **SQLDelight errors** – run `./gradlew :data:generateSqlDelightInterface` after schema changes.
 - **Missing `google-services.json` / `client_secrets.json`** – not needed unless telemetry is compiled in
   (`-Pdist=ci|github` without `-Pinclude-telemetry=false`) or Google Drive backup is used.

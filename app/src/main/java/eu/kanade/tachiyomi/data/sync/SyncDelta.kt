@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
+import komikun.hitomi.HitomiIdentity
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.service.HistoryTombstoneDeliverability
@@ -73,14 +74,40 @@ private fun BackupExtensionStore.syncIdentity() =
  *
  * Ported from TachiyomiSY (jobobby04/TachiyomiSY#1658).
  */
-internal fun chapterTombstoneKey(sourceId: Long, mangaUrl: String, chapterUrl: String): String =
-    "$sourceId|$mangaUrl\u001f$chapterUrl"
+internal fun chapterTombstoneKey(sourceId: Long, mangaUrl: String, chapterUrl: String): String {
+    // KUN -->
+    val (normalizedSourceId, normalizedMangaUrl) = HitomiIdentity.normalizeIdentity(sourceId, mangaUrl)
+    return "$normalizedSourceId|$normalizedMangaUrl\u001f$chapterUrl"
+    // KUN <--
+}
 
 /**
  * The key the SyncYomi v2 server stores a manga under. It must match the server's byte for byte
  * (`<source id>|<manga url>`, see `backup.MangaKey`), or the server tombstones nothing.
  */
-internal fun mangaTombstoneKey(sourceId: Long, mangaUrl: String): String = "$sourceId|$mangaUrl"
+internal fun mangaTombstoneKey(sourceId: Long, mangaUrl: String): String =
+    // KUN -->
+    HitomiIdentity.normalizeIdentity(sourceId, mangaUrl).let { (normalizedSource, normalizedUrl) ->
+        "$normalizedSource|$normalizedUrl"
+    }
+// KUN <--
+
+// KUN -->
+/**
+ * Rewrites a manga's Hitomi identity in place: the old in-app id maps to the first delegated
+ * source and a Hitomi gallery URL becomes canonical, so two peers converge on one key. Non-Hitomi
+ * entries are untouched.
+ */
+internal fun BackupManga.normalizeHitomiIdentity() {
+    val (source, url) = HitomiIdentity.normalizeIdentity(this.source, this.url)
+    this.source = source
+    this.url = url
+}
+
+/** The `(source, url)` identity of a manga, normalized for the Hitomi family. */
+internal fun normalizedMangaKey(sourceId: Long, url: String): Pair<Long, String> =
+    HitomiIdentity.normalizeIdentity(sourceId, url)
+// KUN <--
 
 // KUN -->
 /**
@@ -113,11 +140,16 @@ internal fun parsePendingMangaDeletion(encoded: String): PendingMangaDeletion? {
         val separator = encoded.indexOf(MANGA_KEY_SEPARATOR)
         if (separator <= 1 || separator == encoded.lastIndex) return null
         val at = encoded.substring(1, separator).toLongOrNull()?.takeIf { it > 0 } ?: return null
+        // KUN -->
         val key = encoded.substring(separator + 1)
-        if (mangaKeyOf(key) == null) return null
-        return PendingMangaDeletion(key, at)
+        val (source, url) = mangaKeyOf(key) ?: return null
+        return PendingMangaDeletion(mangaTombstoneKey(source, url), at)
+        // KUN <--
     }
-    return PendingMangaDeletion(encoded, null).takeIf { mangaKeyOf(encoded) != null }
+    // KUN -->
+    val (source, url) = mangaKeyOf(encoded) ?: return null
+    return PendingMangaDeletion(mangaTombstoneKey(source, url), null)
+    // KUN <--
 }
 
 /**
@@ -191,9 +223,15 @@ internal fun preserveForcePushSections(
     remoteManga: List<BackupManga>,
     settings: SyncSettings,
 ) {
-    val remoteByKey = remoteManga.associateBy { it.source to it.url }
+    // KUN -->
+    // Normalize before matching so a canonical local entry and a legacy remote entry are the
+    // same manga, and so the upload converges on the canonical identity.
+    localManga.forEach { it.normalizeHitomiIdentity() }
+    remoteManga.forEach { it.normalizeHitomiIdentity() }
+    val remoteByKey = remoteManga.associateBy { normalizedMangaKey(it.source, it.url) }
     localManga.forEach { local ->
-        val remote = remoteByKey[local.source to local.url] ?: return@forEach
+        val remote = remoteByKey[normalizedMangaKey(local.source, local.url)] ?: return@forEach
+        // KUN <--
         if (!settings.history) local.history = remote.history
         if (!settings.tracking) local.tracking = remote.tracking
         if (!settings.categories) local.categories = remote.categories

@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.webhook.WebhookNotifier
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
+import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -226,7 +227,10 @@ class BackupRestorer(
             // SY <--
             if (options.appSettings) {
                 restoreAppPreferences(
-                    backup.backupPreferences,
+                    // KUN -->
+                    // Per-source title filters are restored by the source settings job below.
+                    backup.backupPreferences.filterNot { TitleFilterPreferences.isPerSourcePreferenceKey(it.key) },
+                    // KUN <--
                     backup.backupCategories.takeIf { options.categories },
                     categoriesRestoreJob,
                     // KUN -->
@@ -235,7 +239,9 @@ class BackupRestorer(
                 )
             }
             if (options.sourceSettings) {
-                restoreSourcePreferences(backup.backupSourcePreferences)
+                // KUN -->
+                restoreSourcePreferences(backup.backupSourcePreferences, backup.backupPreferences)
+                // KUN <--
             }
             if (options.libraryEntries) {
                 // SY -->
@@ -467,9 +473,20 @@ class BackupRestorer(
         }
     }
 
-    private fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) = launch {
+    private fun CoroutineScope.restoreSourcePreferences(
+        preferences: List<BackupSourcePreferences>,
+        // KUN -->
+        appPreferences: List<BackupPreference>,
+        // KUN <--
+    ) = launch {
         ensureActive()
         preferenceRestorer.restoreSource(preferences)
+        // KUN -->
+        // Per-source title filters live in the app preference store but belong to this section.
+        preferenceRestorer.restoreSourceTitleFilters(
+            appPreferences.filter { TitleFilterPreferences.isPerSourcePreferenceKey(it.key) },
+        )
+        // KUN <--
 
         val progress = restoreProgress.incrementAndFetch()
         with(notifier) {

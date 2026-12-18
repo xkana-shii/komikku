@@ -1024,6 +1024,13 @@ class MangaViewModel(
     @Composable
     fun getManga(initialManga: Manga): RuntimeState<Manga> {
         return produceState(initialValue = initialManga) {
+            // KUN -->
+            // This lookup intentionally stays exact-source (not `GetManga.subscribeForMembership`):
+            // MangaScreen/RelatedMangasScreen related-manga cards and merge/route targets must
+            // reference the exact source row. Browse, feed, global search and recommends use the
+            // Hitomi-family favorite lookup, so a family favorite under another Hitomi language
+            // may not show as in-library on related cards here.
+            // KUN <--
             getManga.subscribe(initialManga.url, initialManga.source)
                 .filterNotNull()
                 .collectLatest { manga ->

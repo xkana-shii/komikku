@@ -5,6 +5,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import exh.EXHMigrations
 import exh.source.MERGED_SOURCE_ID
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiUrl
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.domain.backup.model.RestoredHistory
@@ -39,9 +41,23 @@ class MangaRestorer(
      * Returns whether an entry was already in the database at the time of this call.
      */
     suspend fun getExistingMatcher(): (BackupManga) -> Boolean {
-        val urlsBySource = restoreRepository.getMangaUrlsBySourceId()
+        // KUN -->
+        // Normalize both sides exactly like the restore lookup: the old in-app source id maps only to
+        // the first delegated Hitomi source, and URLs canonicalize per local row source. An English
+        // backup must not match a legacy 6910 local row merely because both are Hitomi ids.
+        val urlsByNormalizedSource = mutableMapOf<Long, MutableSet<String>>()
+        restoreRepository.getMangaUrlsBySourceId().forEach { (sourceId, urls) ->
+            val normalizedSource = HitomiIdentity.normalizeSourceId(sourceId)
+            val canonicalUrls = urlsByNormalizedSource.getOrPut(normalizedSource) { HashSet() }
+            urls.mapTo(canonicalUrls) { HitomiUrl.canonicalizeUrlForSource(sourceId, it) }
+        }
 
-        return { it.url in urlsBySource[it.source].orEmpty() }
+        return { manga ->
+            val normalizedSource = HitomiIdentity.normalizeSourceId(manga.source)
+            val canonicalUrl = HitomiUrl.canonicalizeUrlForSource(manga.source, manga.url)
+            canonicalUrl in urlsByNormalizedSource[normalizedSource].orEmpty()
+        }
+        // KUN <--
     }
 
     /**

@@ -20,10 +20,11 @@ import exh.recs.sources.StaticResultPagingSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -128,16 +129,22 @@ class RecommendsViewModel(
         }
     }
 
+    // KUN -->
+    /**
+     * Membership stream used by [getManga]: a Hitomi-family source resolves across the family, and
+     * a missing row falls back to the current listing row instead of retaining a stale one.
+     */
+    internal fun membershipFlow(initialManga: Manga): Flow<Manga> =
+        getManga.subscribeForMembership(initialManga.url, initialManga.source)
+            .map { it ?: initialManga }
+
     @Composable
     fun getManga(initialManga: Manga): androidx.compose.runtime.State<Manga> {
         return produceState(initialValue = initialManga) {
-            getManga.subscribe(initialManga.url, initialManga.source)
-                .filterNotNull()
-                .collectLatest { manga ->
-                    value = manga
-                }
+            membershipFlow(initialManga).collectLatest { value = it }
         }
     }
+    // KUN <--
 
     private fun updateItems(items: Map<RecommendationPagingSource, RecommendationItemResult>) {
         state.update {

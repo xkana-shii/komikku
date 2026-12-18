@@ -44,30 +44,6 @@ class TitleFilterSearchTest {
     }
 
     @Test
-    fun `same query sync preserves title derived while an edit clears it`() {
-        assertEquals(
-            true,
-            TitleFilterSearch.titleDerivedAfterQueryEdit("Title", "Title", true),
-        )
-        assertEquals(
-            false,
-            TitleFilterSearch.titleDerivedAfterQueryEdit("Title", "Manual", true),
-        )
-        assertEquals(
-            false,
-            TitleFilterSearch.titleDerivedAfterQueryEdit("Title", "Title", false),
-        )
-        assertEquals(
-            false,
-            TitleFilterSearch.titleDerivedAfterQueryEdit(null, "Manual", true),
-        )
-        assertEquals(
-            true,
-            TitleFilterSearch.titleDerivedAfterQueryEdit(null, null, true),
-        )
-    }
-
-    @Test
     fun `manual queries are never filtered`() {
         val preferences = preferences()
 

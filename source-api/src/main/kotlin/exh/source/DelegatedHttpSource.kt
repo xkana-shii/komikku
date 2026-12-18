@@ -184,10 +184,15 @@ abstract class DelegatedHttpSource(val delegate: HttpSource) : HttpSource() {
             // KUN -->
             val asyncDelegateManga = if (delegateDetails && update != null) async { update.manga() } else null
             val asyncDelegateChapters = if (delegateChapters && update != null) async { update.chapters() } else null
-            SMangaUpdate(
-                asyncManga?.await() ?: asyncDelegateManga?.await() ?: manga,
-                asyncChapters?.await() ?: asyncDelegateChapters?.await() ?: chapters,
-            )
+            val resolvedManga = asyncManga?.await() ?: asyncDelegateManga?.await() ?: manga
+            val resolvedChapters = asyncChapters?.await() ?: asyncDelegateChapters?.await() ?: chapters
+            // Keep the delegate's lazy related list so subclasses can canonicalize it.
+            val related = update?.related
+            if (related == null) {
+                SMangaUpdate(resolvedManga, resolvedChapters)
+            } else {
+                SMangaUpdate(resolvedManga, { resolvedChapters }, related)
+            }
             // KUN <--
         }
         // SY <--

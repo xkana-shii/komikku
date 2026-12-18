@@ -15,7 +15,12 @@ object TrackerSearchQueryFilter {
 
     fun filter(query: String, preferences: TitleFilterPreferences, sourceId: Long?): String {
         if (isTrackerPrefixQuery(query)) return query
-        return preferences.filter(query, sourceId)
+        return TitleFilterSearch.filterSourceQuery(
+            query = query,
+            sourceId = sourceId,
+            titleDerived = true,
+            preferences = preferences,
+        ) ?: query
     }
 
     fun filter(query: String, config: TitleFilterConfig): String {

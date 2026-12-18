@@ -30,6 +30,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.webhook.WebhookNotifier
 import exh.source.MERGED_SOURCE_ID
+import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -223,9 +224,15 @@ class BackupCreator(
     }
 
     internal fun backupAppPreferences(options: BackupOptions): List<BackupPreference> {
-        if (!options.appSettings) return emptyList()
+        // KUN -->
+        if (!options.appSettings && !options.sourceSettings) return emptyList()
 
-        return preferenceBackupCreator.createApp(includePrivatePreferences = options.privateSettings)
+        return filterAppPreferencesBySections(
+            preferenceBackupCreator.createApp(includePrivatePreferences = options.privateSettings),
+            appSettings = options.appSettings,
+            sourceSettings = options.sourceSettings,
+        )
+        // KUN <--
     }
 
     internal suspend fun backupExtensionStores(options: BackupOptions): List<BackupExtensionStore> {
@@ -278,3 +285,28 @@ class BackupCreator(
         }
     }
 }
+
+// KUN -->
+/**
+ * Whether an app preference key belongs to an enabled settings section: per-source title filters
+ * follow the source/extension settings switch, while global title filters and every other app
+ * preference follow the app settings switch.
+ */
+internal fun isAppPreferenceInEnabledSection(
+    key: String,
+    appSettings: Boolean,
+    sourceSettings: Boolean,
+): Boolean = if (TitleFilterPreferences.isPerSourcePreferenceKey(key)) {
+    sourceSettings
+} else {
+    appSettings
+}
+
+internal fun filterAppPreferencesBySections(
+    preferences: List<BackupPreference>,
+    appSettings: Boolean,
+    sourceSettings: Boolean,
+): List<BackupPreference> = preferences.filter {
+    isAppPreferenceInEnabledSection(it.key, appSettings, sourceSettings)
+}
+// KUN <--

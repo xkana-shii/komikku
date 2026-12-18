@@ -22,6 +22,47 @@ class TitleFilterUiTest {
     }
 
     @Test
+    fun `library search filters only the entry title with the source override`() {
+        val preferences = TitleFilterPreferences(InMemoryPreferenceStore())
+        preferences.setGlobalConfig(
+            TitleFilterConfig(
+                stripLeadingBrackets = true,
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "Global ")),
+            ),
+        )
+        preferences.setSourceConfig(
+            42L,
+            TitleFilterConfig(
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.SUFFIX, " (Local)")),
+            ),
+        )
+        preferences.setSourceOverrideEnabled(42L, true)
+
+        val title = "Global [X] Title (Local)"
+        // The title selection uses source 42's suffix override, not the global leading brackets rule.
+        TitleFilterUi.librarySearchQuery(title, title, 42L, preferences) shouldBe "Global [X] Title"
+        // A source without the override uses the global rules.
+        TitleFilterUi.librarySearchQuery(title, title, 7L, preferences) shouldBe "[X] Title (Local)"
+        TitleFilterUi.librarySearchQuery(title, title, null, preferences) shouldBe "[X] Title (Local)"
+        // Author, artist, tag and source-name selections are never title-derived, even when they match the filter.
+        TitleFilterUi.librarySearchQuery("Global [X] Author (Local)", title, 42L, preferences) shouldBe
+            "Global [X] Author (Local)"
+        TitleFilterUi.librarySearchQuery("Global Author", title, 42L, preferences) shouldBe "Global Author"
+        TitleFilterUi.librarySearchQuery("[tag]", title, 42L, preferences) shouldBe "[tag]"
+    }
+
+    @Test
+    fun `the copyable title helper routes through the single title-filter helper`() {
+        val preferences = TitleFilterPreferences(InMemoryPreferenceStore())
+        preferences.setGlobalConfig(TitleFilterConfig(stripLeadingBrackets = true))
+        preferences.setSourceConfig(42L, TitleFilterConfig(stripTrailingBrackets = true))
+        preferences.setSourceOverrideEnabled(42L, true)
+
+        TitleFilterUi.filteredTitle("[group] Title (2023)", 42L, preferences) shouldBe "[group] Title"
+        TitleFilterUi.filteredTitle("[group] Title (2023)", 7L, preferences) shouldBe "Title (2023)"
+    }
+
+    @Test
     fun `the copyable title uses the source override and falls back to global`() {
         val preferences = TitleFilterPreferences(InMemoryPreferenceStore())
         preferences.setGlobalConfig(TitleFilterConfig(stripLeadingBrackets = true))

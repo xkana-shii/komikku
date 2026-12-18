@@ -36,11 +36,18 @@ internal fun mangaIdsMissingFromFullSnapshot(
     fullSnapshot: Boolean,
 ): List<Long> {
     if (!fullSnapshot || remoteManga.isEmpty()) return emptyList()
-    val remoteKeys = remoteManga.mapTo(HashSet()) { it.source to it.url }
-    val uploadedKeys = uploadedManga.mapTo(HashSet()) { it.source to it.url }
+    // KUN -->
+    // Compare normalized identities so a legacy Hitomi URL/id on either side is still the same
+    // manga; distinct Hitomi language source ids remain distinct.
+    val remoteKeys = remoteManga.mapTo(HashSet()) { normalizedMangaKey(it.source, it.url) }
+    val uploadedKeys = uploadedManga.mapTo(HashSet()) { normalizedMangaKey(it.source, it.url) }
     return localManga
-        .filter { it.favorite && (it.source to it.url) in uploadedKeys && (it.source to it.url) !in remoteKeys }
+        .filter { manga ->
+            val key = normalizedMangaKey(manga.source, manga.url)
+            manga.favorite && key in uploadedKeys && key !in remoteKeys
+        }
         .map { it.id }
+    // KUN <--
 }
 
 /**
@@ -102,13 +109,17 @@ internal suspend fun historyIdsMissingFromFullSnapshot(
 ): List<Long> {
     if (!canApplySnapshotHistoryPrune(full, protocolV2, libraryEntries, historySyncEnabled)) return emptyList()
     if (remoteManga.isEmpty()) return emptyList()
-    val remoteByKey = remoteManga.associateBy { it.source to it.url }
-    val uploadedByKey = uploadedManga.associateBy { it.source to it.url }
+    // KUN -->
+    val remoteByKey = remoteManga.associateBy { normalizedMangaKey(it.source, it.url) }
+    val uploadedByKey = uploadedManga.associateBy { normalizedMangaKey(it.source, it.url) }
+    // KUN <--
     // `read_at` is stored in epoch millis, the sync epoch in seconds.
     val syncStartMillis = syncStart * 1000
 
     val remoteUrlsByMangaId = syncRepository.getAllManga().mapNotNull { manga ->
-        val key = manga.source to manga.url
+        // KUN -->
+        val key = normalizedMangaKey(manga.source, manga.url)
+        // KUN <--
         val remote = remoteByKey[key] ?: return@mapNotNull null
         val uploaded = uploadedByKey[key] ?: return@mapNotNull null
         if (!uploadedMangaWonMerge(uploaded, remote)) return@mapNotNull null

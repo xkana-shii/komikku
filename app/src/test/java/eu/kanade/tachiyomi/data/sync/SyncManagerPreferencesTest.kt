@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.sync
 
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.backup.create.filterAppPreferencesBySections
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
 import komikun.titlefilter.TitleFilterPreferences
@@ -161,7 +162,7 @@ class SyncManagerPreferencesTest {
     }
 
     @Test
-    fun `title filter global and per-source preferences stay in the sync upload`() {
+    fun `title filter global and per-source preferences follow their sync section in the upload`() {
         val keys = listOf(
             TitleFilterPreferences.KEY_STRIP_LEADING_BRACKETS,
             TitleFilterPreferences.KEY_STRIP_TRAILING_BRACKETS,
@@ -169,13 +170,96 @@ class SyncManagerPreferencesTest {
             TitleFilterPreferences.sourceEnabledKey(42L),
             TitleFilterPreferences.sourceConfigKey(42L),
         )
+        val globalKeys = keys.take(3)
+        val perSourceKeys = keys.drop(3)
+        val all = preferences(*keys.toTypedArray())
 
-        val filtered = SyncManager.filterSyncableAppPreferences(
-            preferences(*keys.toTypedArray()),
+        val appOnly = SyncManager.filterSyncableAppPreferences(
+            filterAppPreferencesBySections(all, appSettings = true, sourceSettings = false),
             syncPinnedSources = false,
         )
+        assertEquals(globalKeys, appOnly.map { it.key })
 
-        assertEquals(keys, filtered.map { it.key })
+        val sourceOnly = SyncManager.filterSyncableAppPreferences(
+            filterAppPreferencesBySections(all, appSettings = false, sourceSettings = true),
+            syncPinnedSources = false,
+        )
+        assertEquals(perSourceKeys, sourceOnly.map { it.key })
+
+        val both = SyncManager.filterSyncableAppPreferences(
+            filterAppPreferencesBySections(all, appSettings = true, sourceSettings = true),
+            syncPinnedSources = false,
+        )
+        assertEquals(keys, both.map { it.key })
+    }
+
+    @Test
+    fun `stale remote per-source title filter does not count as a change when source settings are off`() {
+        assertFalse(
+            SyncManager.hasSyncPreferenceChanges(
+                remotePreferences = preferences(TitleFilterPreferences.sourceConfigKey(42L)),
+                uploadedPreferences = emptyList(),
+                syncPinnedSources = false,
+                appSettings = true,
+                sourceSettings = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `stale remote global title filter does not count as a change when app settings are off`() {
+        assertFalse(
+            SyncManager.hasSyncPreferenceChanges(
+                remotePreferences = preferences(TitleFilterPreferences.KEY_PATTERNS),
+                uploadedPreferences = emptyList(),
+                syncPinnedSources = false,
+                appSettings = false,
+                sourceSettings = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `remote per-source title filter change counts when source settings are on`() {
+        assertTrue(
+            SyncManager.hasSyncPreferenceChanges(
+                remotePreferences = preferences(TitleFilterPreferences.sourceConfigKey(42L)),
+                uploadedPreferences = emptyList(),
+                syncPinnedSources = false,
+                appSettings = false,
+                sourceSettings = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `remote global title filter change counts when app settings are on`() {
+        assertTrue(
+            SyncManager.hasSyncPreferenceChanges(
+                remotePreferences = preferences(TitleFilterPreferences.KEY_PATTERNS),
+                uploadedPreferences = emptyList(),
+                syncPinnedSources = false,
+                appSettings = true,
+                sourceSettings = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `sync restore options map the app and source settings sections`() {
+        val appOnly = SyncManager.syncRestoreOptions(
+            SyncSettings(appSettings = true, sourceSettings = false),
+            protocolV2 = false,
+        )
+        assertTrue(appOnly.appSettings)
+        assertFalse(appOnly.sourceSettings)
+
+        val sourceOnly = SyncManager.syncRestoreOptions(
+            SyncSettings(appSettings = false, sourceSettings = true),
+            protocolV2 = false,
+        )
+        assertFalse(sourceOnly.appSettings)
+        assertTrue(sourceOnly.sourceSettings)
     }
 }
 // KUN <--

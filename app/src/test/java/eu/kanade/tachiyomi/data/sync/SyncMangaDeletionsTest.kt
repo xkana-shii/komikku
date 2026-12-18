@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync
 
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import komikun.hitomi.HitomiIdentity
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -158,6 +159,79 @@ class SyncMangaDeletionsTest {
             remoteManga(source = 1L, url = "other", favorite = true),
         )
         val remote = listOf(remoteManga(source = 1L, url = "other", favorite = true))
+
+        assertEquals(
+            listOf(7L),
+            mangaIdsMissingFromFullSnapshot(local, remote, uploaded, fullSnapshot = true),
+        )
+    }
+
+    @Test
+    fun `a canonical local favourite matches legacy remote and uploaded hitomi urls`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val local = listOf(localManga(id = 7L, source = delegated, url = canonical, favorite = true))
+        val uploaded = listOf(remoteManga(source = delegated, url = "/doujinshi/slug-123.html", favorite = true))
+        val remote = listOf(remoteManga(source = delegated, url = "/manga/legacy-slug-123.html", favorite = true))
+
+        assertEquals(
+            emptyList<Long>(),
+            mangaIdsMissingFromFullSnapshot(local, remote, uploaded, fullSnapshot = true),
+        )
+    }
+
+    @Test
+    fun `a legacy local hitomi row matches canonical remote and uploaded urls`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val local = listOf(localManga(id = 7L, source = delegated, url = "/imageset/slug-123.html", favorite = true))
+        val uploaded = listOf(remoteManga(source = delegated, url = canonical, favorite = true))
+        val remote = listOf(remoteManga(source = delegated, url = canonical, favorite = true))
+
+        assertEquals(
+            emptyList<Long>(),
+            mangaIdsMissingFromFullSnapshot(local, remote, uploaded, fullSnapshot = true),
+        )
+    }
+
+    @Test
+    fun `a legacy old hitomi id matches the first delegated source`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val local = listOf(localManga(id = 7L, source = delegated, url = canonical, favorite = true))
+        val uploaded = listOf(
+            remoteManga(source = HitomiIdentity.OLD_SOURCE_ID, url = "/doujinshi/slug-123.html", favorite = true),
+        )
+        val remote = listOf(
+            remoteManga(source = HitomiIdentity.OLD_SOURCE_ID, url = canonical, favorite = true),
+        )
+
+        assertEquals(
+            emptyList<Long>(),
+            mangaIdsMissingFromFullSnapshot(local, remote, uploaded, fullSnapshot = true),
+        )
+    }
+
+    @Test
+    fun `different hitomi language source ids stay separate in the snapshot check`() {
+        val all = HitomiIdentity.SOURCE_IDS.first()
+        val english = HitomiIdentity.SOURCE_IDS[1]
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val local = listOf(localManga(id = 7L, source = english, url = canonical, favorite = true))
+        val uploaded = listOf(remoteManga(source = english, url = "/doujinshi/slug-123.html", favorite = true))
+        val remote = listOf(remoteManga(source = all, url = canonical, favorite = true))
+
+        assertEquals(
+            listOf(7L),
+            mangaIdsMissingFromFullSnapshot(local, remote, uploaded, fullSnapshot = true),
+        )
+    }
+
+    @Test
+    fun `non-hitomi urls stay exact in the snapshot check`() {
+        val local = listOf(localManga(id = 7L, source = 42L, url = "/doujinshi/slug-123.html", favorite = true))
+        val uploaded = listOf(remoteManga(source = 42L, url = "/doujinshi/slug-123.html", favorite = true))
+        val remote = listOf(remoteManga(source = 42L, url = "https://hitomi.la/galleries/123.html", favorite = true))
 
         assertEquals(
             listOf(7L),

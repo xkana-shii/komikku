@@ -20,7 +20,6 @@ import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.SavedSearchesRoute
 import mihon.core.navigation.SourceCategoryRoute
 import mihon.core.navigation.TitleFilterPatternsRoute
-import mihon.core.navigation.TitleFilterSourceOverridesRoute
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import mihon.domain.extension.model.ContentWarning
 import tachiyomi.core.common.i18n.stringResource
@@ -48,7 +47,9 @@ data object SettingsBrowseScreen : SearchableSettings {
         val getExtensionStoreCountAsFlow = remember { context.appGraph.getExtensionStoreCountAsFlow }
         // KUN -->
         val titleFilterPreferences = remember { context.appGraph.titleFilterPreferences }
-        val titleFilterConfig = titleFilterPreferences.globalConfig()
+        val titleFilterConfig by remember(titleFilterPreferences) {
+            titleFilterPreferences.globalConfigChanges()
+        }.collectAsState(initial = titleFilterPreferences.globalConfig())
         // KUN <--
 
         val reposCount by getExtensionStoreCountAsFlow().collectAsState(0)
@@ -201,13 +202,6 @@ data object SettingsBrowseScreen : SearchableSettings {
                         ),
                         onClick = {
                             navigator.push(TitleFilterPatternsRoute(sourceId = null))
-                        },
-                    ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(KMR.strings.pref_title_filter_source_overrides),
-                        subtitle = stringResource(KMR.strings.pref_title_filter_source_overrides_summary),
-                        onClick = {
-                            navigator.push(TitleFilterSourceOverridesRoute)
                         },
                     ),
                 ),

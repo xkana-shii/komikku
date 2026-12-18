@@ -19,5 +19,14 @@ interface SourceMigrationRepository {
      * and the user fields follow the surviving row.
      */
     suspend fun migrateHitomiSource(newId: Long, oldId: Long)
+
+    /**
+     * Canonicalises every Hitomi row created after `75.sqm`: per Hitomi source id (never across
+     * different ids), rows with unparseable URLs are left untouched, colliding rows merge like
+     * [migrateHitomiSource] (favourite, else lowest id, survives) and the survivor URL becomes the
+     * canonical gallery URL. Queued `pending_history_deletion` rows for Hitomi sources are folded
+     * the same way. Saved searches, feeds and source-category assignments are not touched.
+     */
+    suspend fun canonicalizeHitomiUrls()
     // KUN <--
 }

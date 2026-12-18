@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
+import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import exh.log.xLogW
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -29,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -97,14 +99,16 @@ class PreferenceRestorerTest {
         Category(10, "Shounen", 2, 0, false),
         Category(20, "Reading", 3, 0, false, parentId = 10),
     )
-    private val restorer = PreferenceRestorer(
+    private val restorer = restorer(store)
+
+    // KUN -->
+    private fun restorer(preferenceStore: PreferenceStore) = PreferenceRestorer(
         context = mockk(relaxed = true),
         getCategories = mockk<GetCategories> { coEvery { await() } returns localCategories },
-        // KUN -->
         categoryIdPreferences = categoryIdPreferences,
-        // KUN <--
-        preferenceStore = store,
+        preferenceStore = preferenceStore,
     )
+    // KUN <--
 
     @BeforeEach
     fun stubLogging() {
@@ -186,6 +190,120 @@ class PreferenceRestorerTest {
             backupCategories,
         )
         written.captured shouldBe mapOf(discordKey to setOf("40"))
+    }
+
+    private fun titleFilterPayload(): List<BackupPreference> = listOf(
+        BackupPreference(
+            TitleFilterPreferences.KEY_STRIP_LEADING_BRACKETS,
+            BooleanPreferenceValue(true),
+        ),
+        BackupPreference(
+            TitleFilterPreferences.KEY_STRIP_TRAILING_BRACKETS,
+            BooleanPreferenceValue(true),
+        ),
+        BackupPreference(
+            TitleFilterPreferences.KEY_PATTERNS,
+            StringPreferenceValue("[]"),
+        ),
+        BackupPreference(
+            TitleFilterPreferences.sourceEnabledKey(9L),
+            BooleanPreferenceValue(true),
+        ),
+        BackupPreference(
+            TitleFilterPreferences.sourceConfigKey(9L),
+            StringPreferenceValue("{\"stripTrailingBrackets\":true}"),
+        ),
+        BackupPreference(
+            "some_other_app_preference",
+            StringPreferenceValue("remote"),
+        ),
+    )
+
+    private suspend fun targetForRestore(
+        payload: List<BackupPreference>,
+        options: RestoreOptions,
+    ): InMemoryPreferenceStore {
+        val target = InMemoryPreferenceStore()
+        restorer(target).restorePreferences(
+            payload,
+            target,
+            backupCategories = null,
+            options = options,
+            isAppPreferences = true,
+        )
+        return target
+    }
+
+    @Test
+    fun `app settings off and source settings on restore only per-source title filters`() = runTest {
+        val target = targetForRestore(
+            titleFilterPayload(),
+            RestoreOptions(appSettings = false, sourceSettings = true),
+        )
+
+        assertEquals(
+            setOf(
+                TitleFilterPreferences.sourceEnabledKey(9L),
+                TitleFilterPreferences.sourceConfigKey(9L),
+            ),
+            target.getAll().keys,
+        )
+        assertTrue(TitleFilterPreferences(target).isSourceOverrideEnabled(9L))
+    }
+
+    @Test
+    fun `app settings on and source settings off restore global title filters and other app preferences`() = runTest {
+        val target = targetForRestore(
+            titleFilterPayload(),
+            RestoreOptions(appSettings = true, sourceSettings = false),
+        )
+
+        assertEquals(
+            setOf(
+                TitleFilterPreferences.KEY_STRIP_LEADING_BRACKETS,
+                TitleFilterPreferences.KEY_STRIP_TRAILING_BRACKETS,
+                TitleFilterPreferences.KEY_PATTERNS,
+                "some_other_app_preference",
+            ),
+            target.getAll().keys,
+        )
+    }
+
+    @Test
+    fun `both app and source settings off restore no title filter preferences`() = runTest {
+        val target = targetForRestore(
+            titleFilterPayload(),
+            RestoreOptions(appSettings = false, sourceSettings = false),
+        )
+
+        assertTrue(target.getAll().isEmpty())
+    }
+
+    @Test
+    fun `restoreSourceTitleFilters restores only per-source title filters from an app payload`() = runTest {
+        val target = InMemoryPreferenceStore()
+
+        restorer(target).restoreSourceTitleFilters(titleFilterPayload())
+
+        assertEquals(
+            setOf(
+                TitleFilterPreferences.sourceEnabledKey(9L),
+                TitleFilterPreferences.sourceConfigKey(9L),
+            ),
+            target.getAll().keys,
+        )
+    }
+
+    @Test
+    fun `restoreSourceTitleFilters restores nothing when source settings are off`() = runTest {
+        val target = InMemoryPreferenceStore()
+
+        restorer(target).restoreSourceTitleFilters(
+            titleFilterPayload(),
+            RestoreOptions(appSettings = false, sourceSettings = false),
+        )
+
+        assertTrue(target.getAll().isEmpty())
     }
 
     @Test

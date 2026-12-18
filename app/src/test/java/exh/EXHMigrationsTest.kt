@@ -61,6 +61,57 @@ class EXHMigrationsTest {
     }
 
     @Test
+    fun `every hitomi type path is canonicalised and unparseable urls are unchanged on restore`() {
+        listOf(
+            "/doujinshi/some-slug-123.html" to "https://hitomi.la/galleries/123.html",
+            "/imageset/some-slug-123.html" to "https://hitomi.la/galleries/123.html",
+            "/cg/some-slug-123.html" to "https://hitomi.la/galleries/123.html",
+            "/artistcg/some-slug-123.html" to "https://hitomi.la/galleries/123.html",
+            "/gamecg/some-slug-123.html" to "https://hitomi.la/galleries/123.html",
+            "/cosplay/some-slug-123.html" to "https://hitomi.la/galleries/123.html",
+            "https://www.hitomi.la/reader/some-slug-123.html?x=1#f" to
+                "https://hitomi.la/galleries/123.html",
+            "/manga/not-a-number.html" to "/manga/not-a-number.html",
+            "/foo/123.html" to "/foo/123.html",
+        ).forEach { (url, expected) ->
+            EXHMigrations.migrateBackupEntry(
+                Manga.create().copy(source = delegatedHitomi, url = url),
+            ).url shouldBe expected
+            EXHMigrations.migrateHitomiSourceAndUrl(delegatedHitomi, url) shouldBe
+                (delegatedHitomi to expected)
+        }
+
+        val fromOldUnparseable = EXHMigrations.migrateBackupEntry(
+            Manga.create().copy(source = HITOMI_OLD_ID, url = "/foo/123.html"),
+        )
+        fromOldUnparseable.source shouldBe delegatedHitomi
+        fromOldUnparseable.url shouldBe "/foo/123.html"
+
+        val nonHitomi = Manga.create().copy(source = 123L, url = "/doujinshi/some-slug-123.html")
+        EXHMigrations.migrateBackupEntry(nonHitomi) shouldBe nonHitomi
+    }
+
+    @Test
+    fun `migrate hitomi source and url maps the old id to the first delegated id`() {
+        EXHMigrations.migrateHitomiSourceAndUrl(
+            HITOMI_OLD_ID,
+            "/doujinshi/some-slug-123.html",
+        ) shouldBe (delegatedHitomi to "https://hitomi.la/galleries/123.html")
+        EXHMigrations.migrateHitomiSourceAndUrl(
+            HITOMI_OLD_ID,
+            "/foo/123.html",
+        ) shouldBe (delegatedHitomi to "/foo/123.html")
+        EXHMigrations.migrateHitomiSourceAndUrl(
+            delegatedHitomi,
+            "/imageset/some-slug-456.html",
+        ) shouldBe (delegatedHitomi to "https://hitomi.la/galleries/456.html")
+        EXHMigrations.migrateHitomiSourceAndUrl(
+            123L,
+            "/doujinshi/some-slug-789.html",
+        ) shouldBe (123L to "/doujinshi/some-slug-789.html")
+    }
+
+    @Test
     fun `unrelated source ids are left alone`() {
         EXHMigrations.migrateBackupEntry(Manga.create().copy(source = 123L)).source shouldBe 123L
         EXHMigrations.migrateSourceIds(setOf("123")) shouldBe setOf("123")

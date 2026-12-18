@@ -2,6 +2,7 @@ package mihon.feature.migration.list
 
 import android.util.Log
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -15,6 +16,9 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import komikun.titlefilter.TitleFilterConfig
+import komikun.titlefilter.TitleFilterPattern
+import komikun.titlefilter.TitleFilterPatternType
 import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +47,8 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.InjektScope
 import uy.kohesive.injekt.api.addSingleton
 import uy.kohesive.injekt.registry.default.DefaultRegistrar
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 
 class MigrationListViewModelTest {
@@ -94,7 +100,12 @@ class MigrationListViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         // Naming a title's source reads the source preferences from Injekt
         previousInjekt = Injekt
-        Injekt = InjektScope(DefaultRegistrar()).apply { addSingleton(sourcePreferences) }
+        Injekt = InjektScope(DefaultRegistrar()).apply {
+            addSingleton(sourcePreferences)
+            // KNS --> the fork's source names read the flag setting
+            addSingleton(UiPreferences(InMemoryPreferenceStore()))
+            // KNS <--
+        }
         // XLog isn't set up in unit tests, so logging a source's Error falls back to android.util.Log
         mockkStatic(Log::class)
         every { Log.getStackTraceString(any()) } returns ""
@@ -153,9 +164,97 @@ class MigrationListViewModelTest {
         migrating.searchResult.value shouldBe SearchResult.NotFound
     }
 
-    private fun screenModel(runManually: Boolean = false) = MigrationListViewModel(
+    // KUN -->
+    @Test
+    fun `automatic migration searches each target source with its filtered title`() = runBlocking<Unit> {
+        val titleFilterPreferences = TitleFilterPreferences(InMemoryPreferenceStore())
+        titleFilterPreferences.setGlobalConfig(
+            TitleFilterConfig(
+                stripLeadingBrackets = true,
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "P")),
+            ),
+        )
+        titleFilterPreferences.setSourceConfig(
+            TARGET_SOURCE_ID,
+            TitleFilterConfig(
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.SUFFIX, " Title")),
+            ),
+        )
+        titleFilterPreferences.setSourceOverrideEnabled(TARGET_SOURCE_ID, true)
+
+        val seen = ConcurrentHashMap<Long, String>()
+        coEvery { targetSource.getSearchManga(any(), any(), any()) } answers {
+            seen[TARGET_SOURCE_ID] = secondArg<String>()
+            MangasPage(emptyList(), false)
+        }
+        val fallbackSource = source(FALLBACK_TARGET_SOURCE_ID)
+        coEvery { fallbackSource.getSearchManga(any(), any(), any()) } answers {
+            seen[FALLBACK_TARGET_SOURCE_ID] = secondArg<String>()
+            MangasPage(emptyList(), false)
+        }
+        every { sourcePreferences.migrationSources } returns
+            InMemoryPreference("sources", null, listOf(TARGET_SOURCE_ID, FALLBACK_TARGET_SOURCE_ID))
+        coEvery { sourceManager.get(FALLBACK_TARGET_SOURCE_ID) } returns fallbackSource
+        coEvery { getManga.await(current.id) } returns current.copy(ogTitle = "P [X] Title")
+
+        val migrating = migratingManga(screenModel(titleFilterPreferences = titleFilterPreferences))
+        withTimeout(10.seconds) { migrating.searchResult.first { it != SearchResult.Searching } } shouldBe
+            SearchResult.NotFound
+
+        // The override strips the suffix from the raw title; the fallback strips once with the global rules
+        // (a second global pass would turn "[X] Title" into "Title").
+        seen[TARGET_SOURCE_ID] shouldBe "P [X]"
+        seen[FALLBACK_TARGET_SOURCE_ID] shouldBe "[X] Title"
+    }
+
+    @Test
+    fun `deep migration search filters the title once before normalization and appends the extra query`() =
+        runBlocking<Unit> {
+            val titleFilterPreferences = TitleFilterPreferences(InMemoryPreferenceStore())
+            titleFilterPreferences.setGlobalConfig(TitleFilterConfig(stripLeadingBrackets = true))
+            titleFilterPreferences.setSourceConfig(
+                TARGET_SOURCE_ID,
+                TitleFilterConfig(
+                    patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "Noise ")),
+                ),
+            )
+            titleFilterPreferences.setSourceOverrideEnabled(TARGET_SOURCE_ID, true)
+            every { sourcePreferences.migrationDeepSearchMode } returns
+                InMemoryPreference("deep_search", null, true)
+
+            val seen = CopyOnWriteArrayList<String>()
+            coEvery { targetSource.getSearchManga(any(), any(), any()) } answers {
+                seen += secondArg<String>()
+                MangasPage(emptyList(), false)
+            }
+            coEvery { getManga.await(current.id) } returns current.copy(ogTitle = "Noise Target Title")
+
+            val migrating = migratingManga(
+                screenModel(
+                    titleFilterPreferences = titleFilterPreferences,
+                    extraSearchQuery = "extra",
+                ),
+            )
+            withTimeout(10.0.seconds) { migrating.searchResult.first { it != SearchResult.Searching } } shouldBe
+                SearchResult.NotFound
+
+            // The source override strips "Noise " before deep normalization lowercases the title;
+            // the extra query is appended, and no query still carries the raw prefix.
+            seen.contains("target title extra") shouldBe true
+            seen.contains("target extra") shouldBe true
+            seen.none { it.contains("Noise") || it.contains("noise") } shouldBe true
+        }
+    // KUN <--
+
+    private fun screenModel(
+        runManually: Boolean = false,
+        // KUN -->
+        titleFilterPreferences: TitleFilterPreferences = TitleFilterPreferences(InMemoryPreferenceStore()),
+        extraSearchQuery: String? = null,
+        // KUN <--
+    ) = MigrationListViewModel(
         mangaIds = listOf(current.id),
-        extraSearchQuery = null,
+        extraSearchQuery = extraSearchQuery,
         runManually = runManually,
         preferences = sourcePreferences,
         sourceManager = sourceManager,
@@ -164,7 +263,9 @@ class MigrationListViewModelTest {
         getChapterSummaryByMangaId = getChapterSummaryByMangaId,
         migrateManga = mockk<MigrateMangaUseCase>(),
         updateMangaFromRemote = updateMangaFromRemote,
-        titleFilterPreferences = TitleFilterPreferences(InMemoryPreferenceStore()),
+        // KUN -->
+        titleFilterPreferences = titleFilterPreferences,
+        // KUN <--
     )
 
     private suspend fun migratingManga(model: MigrationListViewModel): MigratingManga = withTimeout(10.seconds) {
@@ -181,6 +282,9 @@ class MigrationListViewModelTest {
     private companion object {
         const val CURRENT_SOURCE_ID = 10L
         const val TARGET_SOURCE_ID = 20L
+        // KUN -->
+        const val FALLBACK_TARGET_SOURCE_ID = 30L
+        // KUN <--
         const val TITLE = "Some title"
     }
 }

@@ -46,6 +46,7 @@ import androidx.preference.TwoStatePreference
 import androidx.preference.getOnBindEditTextListener
 import androidx.preference.setOnStateChangeListener
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
 import eu.kanade.presentation.more.settings.widget.CheckboxPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.ListPreferenceDialog
 import eu.kanade.presentation.more.settings.widget.MultiSelectListPreferenceDialog
@@ -63,11 +64,15 @@ import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText.Companion.setIncognito
 import exh.log.xLogE
 import exh.source.EnhancedHttpSource
+import komikun.titlefilter.ui.SourcePreferencesUiPolicy
+import komikun.titlefilter.ui.TitleFilterSourceSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.TitleFilterPatternsRoute
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -77,6 +82,10 @@ import tachiyomi.presentation.core.screens.LoadingScreen
 fun SourcePreferencesScreen(sourceId: Long) {
     val context = LocalContext.current
     val navigator = LocalNavigator.current
+    // KUN -->
+    val preferences = remember(context) { context.appGraph.titleFilterPreferences }
+    val isHentaiEnabled = remember(context) { context.appGraph.exhPreferences.isHentaiEnabled.get() }
+    // KUN <--
 
     // The preferences are made anew after a configuration change, so an open dialog is restored by key
     var savedDialogKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -127,6 +136,27 @@ fun SourcePreferencesScreen(sourceId: Long) {
         val items = remember(preferenceScreen.version) { preferenceScreen.items() }
         ScrollbarLazyColumn(contentPadding = contentPadding) {
             items(items) { PreferenceRow(it) }
+            // KUN -->
+            if (SourcePreferencesUiPolicy.showEhSettings(sourceId, isHentaiEnabled)) {
+                item(key = "eh-settings") {
+                    TextPreferenceWidget(
+                        title = stringResource(SYMR.strings.pref_category_eh),
+                        onPreferenceClick = {
+                            navigator.push(SettingsEhScreen)
+                        },
+                    )
+                }
+            }
+            item(key = "title-filter") {
+                TitleFilterSourceSection(
+                    sourceId = sourceId,
+                    preferences = preferences,
+                    onOpenPatterns = {
+                        navigator.push(TitleFilterPatternsRoute(sourceId = sourceId))
+                    },
+                )
+            }
+            // KUN <--
         }
     }
 

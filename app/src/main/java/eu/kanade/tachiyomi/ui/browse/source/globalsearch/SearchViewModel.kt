@@ -9,8 +9,6 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
 import exh.log.xLogE
-import komikun.titlefilter.TitleFilterPreferences
-import komikun.titlefilter.TitleFilterSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -18,10 +16,11 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,14 +45,13 @@ abstract class SearchViewModel(
     private val sourceManager: SourceManager,
     private val extensionManager: ExtensionManager,
     private val networkToLocalManga: NetworkToLocalManga,
-    private val getManga: GetManga,
+    // KUN -->
+    protected val getManga: GetManga,
+    // KUN <--
     private val preferences: SourcePreferences,
     // SY -->
     private val sourceCategoryRepository: SourceCategoryRepository,
     // SY <--
-    // KUN -->
-    private val titleFilterPreferences: TitleFilterPreferences,
-    // KUN <--
 ) : ViewModel() {
 
     val state: StateFlow<State>
@@ -98,9 +96,6 @@ abstract class SearchViewModel(
 
     private var lastQuery: String? = null
     private var lastSourceFilter: SourceFilter? = null
-    // KUN -->
-    private var lastTitleDerived: Boolean? = null
-    // KUN <--
 
     // SY -->
     private var lastCategoryFilter: Long? = null
@@ -143,16 +138,28 @@ abstract class SearchViewModel(
         // SY <--
     }
 
+    // KUN -->
+    /**
+     * The manga subscription for a result row. Global search resolves the user's favorite across
+     * the Hitomi source family; migration search overrides this to keep the exact source row.
+     */
+    protected open fun subscribeManga(initialManga: Manga): Flow<Manga?> =
+        getManga.subscribeForMembership(initialManga.url, initialManga.source)
+
+    /**
+     * Membership stream used by [getManga]: the selected source row, falling back to the current
+     * listing row instead of retaining a stale favorite row when it disappears.
+     */
+    internal fun membershipFlow(initialManga: Manga): Flow<Manga> =
+        subscribeManga(initialManga).map { it ?: initialManga }
+
     @Composable
     fun getManga(initialManga: Manga): androidx.compose.runtime.State<Manga> {
         return produceState(initialValue = initialManga) {
-            getManga.subscribe(initialManga.url, initialManga.source)
-                .filterNotNull()
-                .collectLatest { manga ->
-                    value = manga
-                }
+            membershipFlow(initialManga).collectLatest { value = it }
         }
     }
+    // KUN <--
 
     open suspend fun getEnabledSources(): List<Source> {
         return sourceManager.getVisibleSources()
@@ -206,18 +213,7 @@ abstract class SearchViewModel(
     }
 
     fun updateSearchQuery(query: String?) {
-        // KUN -->
-        state.update {
-            it.copy(
-                searchQuery = query,
-                titleDerived = TitleFilterSearch.titleDerivedAfterQueryEdit(
-                    currentQuery = it.searchQuery,
-                    newQuery = query,
-                    currentTitleDerived = it.titleDerived,
-                ),
-            )
-        }
-        // KUN <--
+        state.update { it.copy(searchQuery = query) }
     }
 
     fun setSourceFilter(filter: SourceFilter) {
@@ -252,24 +248,16 @@ abstract class SearchViewModel(
         // SY -->
         val categoryFilter = state.value.categoryFilter
         // SY <--
-        // KUN -->
-        val titleDerived = state.value.titleDerived
-        // KUN <--
 
         if (query.isNullOrBlank()) return
 
-        // KUN -->
-        val sameQuery = this.lastQuery == query && this.lastTitleDerived == titleDerived
-        // KUN <--
+        val sameQuery = this.lastQuery == query
         // SY -->
         if (sameQuery && this.lastSourceFilter == sourceFilter && this.lastCategoryFilter == categoryFilter) return
         // SY <--
 
         this.lastQuery = query
         this.lastSourceFilter = sourceFilter
-        // KUN -->
-        this.lastTitleDerived = titleDerived
-        // KUN <--
         // SY -->
         this.lastCategoryFilter = categoryFilter
         // SY <--
@@ -317,15 +305,7 @@ abstract class SearchViewModel(
 
                     try {
                         val page = withContext(coroutineDispatcher) {
-                            // KUN -->
-                            val sourceQuery = TitleFilterSearch.filterSourceQuery(
-                                query = query,
-                                sourceId = source.id,
-                                titleDerived = titleDerived,
-                                preferences = titleFilterPreferences,
-                            ) ?: query
-                            source.getSearchManga(1, sourceQuery.sanitize(), source.getFilterList())
-                            // KUN <--
+                            source.getSearchManga(1, query.sanitize(), source.getFilterList())
                         }
 
                         val titles = page.mangas
@@ -456,9 +436,6 @@ abstract class SearchViewModel(
         // The search the items belong to
         val searchId: Int = 0,
         // KMK <--
-        // KUN -->
-        val titleDerived: Boolean = false,
-        // KUN <--
     ) {
         val progress: Int = items.count { it.value !is SearchItemResult.Loading }
         val total: Int = items.size

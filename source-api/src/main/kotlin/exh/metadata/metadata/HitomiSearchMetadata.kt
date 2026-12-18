@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.source.model.copy
 import exh.metadata.MetadataUtil
 import exh.util.nullIfEmpty
+import komikun.hitomi.HitomiUrl
 import kotlinx.serialization.Serializable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -104,47 +105,17 @@ class HitomiSearchMetadata : RaisedSearchMetadata() {
         const val BASE_URL = "https://hitomi.la"
 
         // KUN -->
-        // Hitomi's URLs drift between /manga/<slug>-<id>.html (listings),
-        // /manga/<id>.html (URL import) and /galleries/<id>.html (canonical). All of them, with or
-        // without a host, query, fragment or trailing slash, name the same numeric gallery id. The
-        // slug may itself contain dots, so only the trailing `.html` extension is stripped.
-        fun hlIdFromUrl(url: String): String? {
-            val path = url.substringBefore('#').substringBefore('?').trimEnd('/')
-            val segment = path.substringAfterLast('/')
-            if (segment.isEmpty()) return null
-            val withoutHtml = if (segment.endsWith(".html", ignoreCase = true)) {
-                segment.dropLast(".html".length)
-            } else {
-                segment
-            }
-            val id = withoutHtml.substringAfterLast('-')
-            return id.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-        }
+        // Hitomi's URLs drift between its type paths (/doujinshi/<slug>-<id>.html,
+        // /imageset/..., /cg/..., /manga/..., /galleries/<id>.html, /reader/..., etc.). All of
+        // them, with or without a host, query, fragment or trailing slash, name the same numeric
+        // gallery id; the shared HitomiUrl parser owns that rule.
+        fun hlIdFromUrl(url: String): String? = HitomiUrl.hlIdFromUrl(url)
 
-        fun canonicalUrlOrNull(url: String): String? {
-            if (!isHitomiUrl(url)) return null
-            return hlIdFromUrl(url)?.let(::urlFromHlId)
-        }
+        fun canonicalUrlOrNull(url: String): String? = HitomiUrl.canonicalUrlOrNull(url)
 
-        private fun isHitomiUrl(url: String): Boolean {
-            val normalized = url.substringBefore('#').substringBefore('?')
-            val withHost = normalized.substringAfter("://", missingDelimiterValue = "")
-            if (withHost.isNotEmpty()) {
-                val host = withHost.substringBefore('/').lowercase()
-                return host == "hitomi.la" || host == "www.hitomi.la"
-            }
-            return normalized.startsWith("/manga/") ||
-                normalized.startsWith("/galleries/") ||
-                normalized.startsWith("/reader/") ||
-                normalized.startsWith("manga/") ||
-                normalized.startsWith("galleries/") ||
-                normalized.startsWith("reader/")
-        }
+        fun canonicalUrl(url: String): String = HitomiUrl.canonicalUrl(url)
 
-        fun canonicalUrl(url: String): String = canonicalUrlOrNull(url) ?: url
+        fun urlFromHlId(id: String) = HitomiUrl.urlFromHlId(id)
         // KUN <--
-
-        fun urlFromHlId(id: String) =
-            "$BASE_URL/galleries/$id.html"
     }
 }

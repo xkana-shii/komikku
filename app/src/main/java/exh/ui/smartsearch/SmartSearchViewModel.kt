@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.browse.source.SourcesScreen
 import exh.log.xLogE
 import komikun.titlefilter.TitleFilterPreferences
+import komikun.titlefilter.TitleFilterSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,9 +45,17 @@ class SmartSearchViewModel(
     val state: StateFlow<SmartSearchViewModel.SearchResults?>
         field = MutableStateFlow<SmartSearchViewModel.SearchResults?>(null)
     // KUN -->
+    /** The visible search title: filtered once with the origin entry source's override. */
+    val searchTitle: String = TitleFilterSearch.filterSourceQuery(
+        query = config.origTitle,
+        sourceId = config.origSourceId,
+        titleDerived = true,
+        preferences = titleFilterPreferences,
+    ) ?: config.origTitle
+
     private val smartSearchEngine = SmartSourceSearchEngine(
         null,
-        titleFilter = { sourceId, title -> titleFilterPreferences.filter(title, sourceId) },
+        titleFilter = { _, _ -> searchTitle },
     )
     // KUN <--
 

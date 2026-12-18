@@ -3,22 +3,12 @@ package komikun.titlefilter
 import tachiyomi.domain.source.interactor.GetRemoteManga
 
 /**
- * Applies the title filter to a source search query, but only when the query came from an entry
- * title. Manual, saved, feed and genre searches pass [titleDerived] as `false` and stay untouched,
- * as do null/blank queries and the browse listing sentinels.
+ * One-shot title filtering for a query derived from an entry title: run it once at the origin that
+ * knows the title (a screen, route, or search view model) and pass the resulting visible query
+ * verbatim to every source. Manual, saved, feed and genre searches pass [titleDerived] as `false`
+ * and stay untouched, as do null/blank queries and the browse listing sentinels.
  */
 object TitleFilterSearch {
-
-    /**
-     * Keeps [currentTitleDerived] when the query text did not change, so a programmatic sync of the
-     * same text (e.g. a toolbar echoing the entry title) does not clear the origin flag. A real edit
-     * makes the new query manual.
-     */
-    fun titleDerivedAfterQueryEdit(
-        currentQuery: String?,
-        newQuery: String?,
-        currentTitleDerived: Boolean,
-    ): Boolean = if (newQuery == currentQuery) currentTitleDerived else false
 
     fun filterSourceQuery(
         query: String?,

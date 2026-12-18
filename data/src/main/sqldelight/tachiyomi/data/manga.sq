@@ -211,6 +211,38 @@ WHERE source_id = :sourceId
 AND remote_url = :remoteUrl
 LIMIT 1;
 
+-- KUN -->
+-- Membership lookup for the delegated Hitomi family: a listing rendered by one language source
+-- resolves to the user's favourite even when it lives under another Hitomi source id (the
+-- preferred source's row wins, then the lowest id). With no favourite it falls back to the exact
+-- preferred source's row (even a non-favourite), so removing the last favourite still emits the
+-- updated row instead of a miss. Foreign non-favourites are never returned.
+getMembershipByUrlAndSourceIds:
+SELECT
+    id, source_id, remote_url, remote_title, remote_author, remote_artist, remote_description,
+    remote_genre, remote_status, remote_cover, remote_update_strategy, remote_memo,
+    remote_alt_titles, remote_banner, remote_language, remote_original_language, remote_content_rating, remote_rating,
+    remote_reading_mode, remote_external_links, remote_extra_info, remote_trackers, remote_stats,
+    user_favorite_at, user_notes, user_reader_flags, user_chapter_flags,
+    state_chapter_last_update, state_chapter_next_update, state_chapter_fetch_interval,
+    state_cover_last_modified, state_initialized, last_modified_at, version, is_syncing,
+    favorite_modified_at,
+    -- KNS -->
+    user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
+    user_smart_merge_override,
+    -- KNS <--
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+FROM manga
+WHERE remote_url = :remoteUrl
+AND source_id IN :sourceIds
+AND (user_favorite_at IS NOT NULL OR source_id = :preferredSourceId)
+ORDER BY
+    CASE WHEN user_favorite_at IS NOT NULL THEN 0 ELSE 1 END,
+    CASE WHEN source_id = :preferredSourceId THEN 0 ELSE 1 END,
+    id ASC
+LIMIT 1;
+-- KUN <--
+
 getFavorites:
 SELECT
     id, source_id, remote_url, remote_title, remote_author, remote_artist, remote_description,

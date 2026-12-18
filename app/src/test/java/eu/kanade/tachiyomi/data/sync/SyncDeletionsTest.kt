@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import komikun.hitomi.HitomiIdentity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -158,6 +159,35 @@ class SyncDeletionsTest {
     }
 
     @Test
+    fun `hitomi tombstone keys normalize urls and the old source id`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+
+        val plan = deletionPlan(
+            listOf(
+                item("manga", "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html", at = 20),
+                item("chapter", "${HitomiIdentity.OLD_SOURCE_ID}|/manga/slug-123.html\u001f/ch"),
+                item("history", "$delegated|/imageset/slug-123.html\u001f/ch2", at = 30),
+                item("manga", "42|/doujinshi/slug-123.html"),
+            ),
+        )
+
+        plan.manga shouldBe listOf(
+            MangaTombstone(delegated, canonical, atSeconds = 20),
+            MangaTombstone(42, "/doujinshi/slug-123.html"),
+        )
+        plan.chapters shouldBe listOf(
+            ChapterTombstone(sourceId = delegated, mangaUrl = canonical, chapterUrl = "/ch"),
+        )
+        plan.history shouldBe listOf(
+            HistoryDeletion(
+                chapter = ChapterTombstone(sourceId = delegated, mangaUrl = canonical, chapterUrl = "/ch2"),
+                atSeconds = 30,
+            ),
+        )
+    }
+
+    @Test
     fun `unreadable keys become no local deletions`(): Unit = runBlocking {
         val fixture = Fixture()
         try {
@@ -252,6 +282,190 @@ class SyncDeletionsTest {
             fixture.close()
         }
     }
+
+    @Test
+    fun `a legacy hitomi manga tombstone deletes the canonical local favorite`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            val delegated = HitomiIdentity.SOURCE_IDS.first()
+            val canonical = "https://hitomi.la/galleries/123.html"
+            fixture.insertManga(id = 7L, sourceId = delegated, url = canonical, favorite = true)
+
+            // A tombstone as old as the row cannot outrank it.
+            fixture.apply(
+                deletionPlan(listOf(item("manga", "$delegated|/doujinshi/slug-123.html", at = 10))),
+            ) shouldBe emptySet()
+            fixture.mangaIds() shouldBe listOf(7L)
+
+            fixture.apply(
+                deletionPlan(listOf(item("manga", "$delegated|/manga/slug-123.html", at = 20))),
+            ) shouldBe emptySet()
+            fixture.mangaIds().shouldBeEmpty()
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `an old hitomi id tombstone maps to the first delegated source`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            val delegated = HitomiIdentity.SOURCE_IDS.first()
+            val canonical = "https://hitomi.la/galleries/123.html"
+            fixture.insertManga(id = 7L, sourceId = delegated, url = canonical, favorite = true)
+
+            fixture.apply(
+                deletionPlan(
+                    listOf(item("manga", "${HitomiIdentity.OLD_SOURCE_ID}|/imageset/slug-123.html", at = 20)),
+                ),
+            ) shouldBe emptySet()
+            fixture.mangaIds().shouldBeEmpty()
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a different hitomi language source tombstone does not delete another language row`(): Unit =
+        runBlocking {
+            val fixture = Fixture()
+            try {
+                val all = HitomiIdentity.SOURCE_IDS.first()
+                val english = HitomiIdentity.SOURCE_IDS[1]
+                val canonical = "https://hitomi.la/galleries/123.html"
+                fixture.insertManga(id = 7L, sourceId = all, url = canonical, favorite = true)
+
+                fixture.apply(
+                    deletionPlan(listOf(item("manga", "$english|/doujinshi/slug-123.html", at = 20))),
+                ) shouldBe emptySet()
+                fixture.mangaIds() shouldBe listOf(7L)
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun `a legacy hitomi manga tombstone finds the canonical chapter and history rows`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            val delegated = HitomiIdentity.SOURCE_IDS.first()
+            val canonical = "https://hitomi.la/galleries/123.html"
+            fixture.insertManga(id = 7L, sourceId = delegated, url = canonical)
+            fixture.insertChapter(mangaId = 7L, chapterId = 107L, url = "/m/ch1")
+            fixture.insertChapter(mangaId = 7L, chapterId = 207L, url = "/m/ch2", index = 2)
+            fixture.insertHistory(mangaId = 7L, chapterId = 107L, historyId = 1007L)
+
+            fixture.apply(
+                deletionPlan(
+                    listOf(
+                        item("chapter", "$delegated|/doujinshi/slug-123.html\u001f/m/ch2"),
+                        item("history", "$delegated|/manga/slug-123.html\u001f/m/ch1"),
+                    ),
+                ),
+            ) shouldBe emptySet()
+
+            fixture.chapterIds() shouldBe listOf(107L)
+            fixture.readAtOf(historyId = 1007L) shouldBe null
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a non-hitomi tombstone keeps the exact url`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.insertManga(id = 7L, sourceId = 42L, url = "/doujinshi/slug-123.html")
+
+            // The same legacy-looking path under a non-Hitomi source is not canonicalized, so the
+            // canonical Hitomi URL tombstone must not match it.
+            fixture.apply(
+                deletionPlan(
+                    listOf(item("manga", "42|https://hitomi.la/galleries/123.html", at = 20)),
+                ),
+            ) shouldBe emptySet()
+            fixture.mangaIds() shouldBe listOf(7L)
+
+            fixture.apply(
+                deletionPlan(listOf(item("manga", "42|/doujinshi/slug-123.html", at = 20))),
+            ) shouldBe emptySet()
+            fixture.mangaIds().shouldBeEmpty()
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a full v2 history prune matches legacy hitomi remote and uploaded urls`(): Unit = runBlocking {
+        val fixture = Fixture()
+        try {
+            val delegated = HitomiIdentity.SOURCE_IDS.first()
+            val canonical = "https://hitomi.la/galleries/123.html"
+            fixture.insertManga(id = 7L, sourceId = delegated, url = canonical)
+            fixture.insertChapter(mangaId = 7L, chapterId = 107L, url = "/m/ch1")
+            fixture.insertHistory(mangaId = 7L, chapterId = 107L, historyId = 1007L)
+
+            val remote = BackupManga(
+                source = delegated,
+                url = "/doujinshi/slug-123.html",
+                favorite = true,
+                version = 9,
+                lastModifiedAt = 900,
+                history = listOf(BackupHistory(url = "/m/other", lastRead = 10)),
+            )
+            val uploaded = BackupManga(
+                source = delegated,
+                url = "/manga/legacy-slug-123.html",
+                favorite = true,
+                version = 9,
+                lastModifiedAt = 900,
+            )
+
+            fixture.historyToPrune(
+                remoteManga = listOf(remote),
+                uploadedManga = listOf(uploaded),
+                syncStart = 1_000,
+            ) shouldBe listOf(1007L)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `a full v2 history prune matches a legacy local hitomi row to a canonical remote url`(): Unit =
+        runBlocking {
+            val fixture = Fixture()
+            try {
+                val delegated = HitomiIdentity.SOURCE_IDS.first()
+                fixture.insertManga(id = 8L, sourceId = delegated, url = "/imageset/slug-456.html")
+                fixture.insertChapter(mangaId = 8L, chapterId = 108L, url = "/m/ch8")
+                fixture.insertHistory(mangaId = 8L, chapterId = 108L, historyId = 1008L)
+
+                val remote = BackupManga(
+                    source = delegated,
+                    url = "https://hitomi.la/galleries/456.html",
+                    favorite = true,
+                    version = 9,
+                    lastModifiedAt = 900,
+                    history = listOf(BackupHistory(url = "/m/other", lastRead = 10)),
+                )
+                val uploaded = BackupManga(
+                    source = delegated,
+                    url = "https://hitomi.la/galleries/456.html",
+                    favorite = true,
+                    version = 9,
+                    lastModifiedAt = 900,
+                )
+
+                fixture.historyToPrune(
+                    remoteManga = listOf(remote),
+                    uploadedManga = listOf(uploaded),
+                    syncStart = 1_000,
+                ) shouldBe listOf(1008L)
+            } finally {
+                fixture.close()
+            }
+        }
 
     @Test
     fun `a chapter tombstone deletes only that chapter`(): Unit = runBlocking {

@@ -221,5 +221,85 @@ class SyncedSettingsTest {
         assertEquals(keys, local.forServerMerge().preferences.map { it.key })
         assertEquals(keys, local.withoutDeviceSpecific().preferences.map { it.key })
     }
+
+    @Test
+    fun `per-source title filter changes upload only when source settings are on`() {
+        val globalBefore = pref(TitleFilterPreferences.KEY_PATTERNS, "[]")
+        val sourceBefore = pref(TitleFilterPreferences.sourceConfigKey(42L), "{}")
+        val beforeItems = items(preferences = listOf(globalBefore, sourceBefore))
+        val beforeFingerprints = beforeItems.fingerprints(ProtoBuf)
+        val record = mapOf(
+            appPreferenceItemId(globalBefore.key) to beforeFingerprints.getValue(appPreferenceItemId(globalBefore.key)),
+            appPreferenceItemId(sourceBefore.key) to beforeFingerprints.getValue(appPreferenceItemId(sourceBefore.key)),
+        )
+        val changed = items(
+            preferences = listOf(
+                pref(TitleFilterPreferences.KEY_PATTERNS, "[\"new\"]"),
+                pref(TitleFilterPreferences.sourceConfigKey(42L), "{\"changed\":true}"),
+            ),
+        )
+
+        val sourceOff = settingsUpload(
+            changed.withEnabledSectionPreferences(appSettings = true, sourceSettings = false),
+            record,
+            ProtoBuf,
+        )
+        assertEquals(listOf(TitleFilterPreferences.KEY_PATTERNS), sourceOff.items.preferences.map { it.key })
+
+        val sourceOn = settingsUpload(
+            changed.withEnabledSectionPreferences(appSettings = true, sourceSettings = true),
+            record,
+            ProtoBuf,
+        )
+        assertEquals(
+            listOf(TitleFilterPreferences.KEY_PATTERNS, TitleFilterPreferences.sourceConfigKey(42L)),
+            sourceOn.items.preferences.map { it.key },
+        )
+    }
+
+    @Test
+    fun `disabled section preferences are excluded before section-aware filtering`() {
+        val preferences = listOf(
+            BackupPreference(TitleFilterPreferences.KEY_PATTERNS, StringPreferenceValue("[]")),
+            BackupPreference(TitleFilterPreferences.sourceConfigKey(42L), StringPreferenceValue("{}")),
+            BackupPreference("theme", StringPreferenceValue("dark")),
+        )
+        val local = items(preferences = preferences)
+
+        assertEquals(
+            listOf(TitleFilterPreferences.sourceConfigKey(42L)),
+            local.withEnabledSectionPreferences(appSettings = false, sourceSettings = true).preferences.map { it.key },
+        )
+        assertEquals(
+            listOf(TitleFilterPreferences.KEY_PATTERNS, "theme"),
+            local.withEnabledSectionPreferences(appSettings = true, sourceSettings = false).preferences.map { it.key },
+        )
+        assertTrue(
+            local.withEnabledSectionPreferences(appSettings = false, sourceSettings = false).preferences.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `disabled section preference keys are not settled from a full answer`() {
+        val global = pref(TitleFilterPreferences.KEY_PATTERNS, "[]")
+        val source = pref(TitleFilterPreferences.sourceConfigKey(42L), "{}")
+        val answeredItems = items(preferences = listOf(global, source))
+            .withEnabledSectionPreferences(appSettings = true, sourceSettings = false)
+        val answered = answeredItems.fingerprints(ProtoBuf)
+        val record = settledSettings(
+            stored = SettingsRecord(
+                setOf("appSettings"),
+                mapOf(appPreferenceItemId(source.key) to "stale"),
+            ),
+            covers = setOf("appSettings"),
+            sent = emptyMap(),
+            answered = answered,
+            before = answered,
+            after = answered,
+            answerIsFull = true,
+        )
+
+        assertEquals(setOf(appPreferenceItemId(global.key)), record.fingerprints.keys)
+    }
     // KUN <--
 }

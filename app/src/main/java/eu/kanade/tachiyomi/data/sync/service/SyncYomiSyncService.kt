@@ -716,7 +716,11 @@ class SyncYomiSyncService(
             emptyList()
         }
         // KUN <--
-        val chapters = syncPreferences.pendingDeletedChapterKeys.get()
+        // KUN -->
+        // Normalize legacy Hitomi chapter keys in place before sending/acknowledging, so an old
+        // queued entry is sent under the canonical key and removed when that key is acknowledged.
+        val chapters = syncPreferences.pendingDeletedChapters()
+        // KUN <--
         // KUN -->
         // Source category deletions only have the `items` shape; a server that does not list the
         // capability is sent them through the merge header instead, so they are left pending here.
