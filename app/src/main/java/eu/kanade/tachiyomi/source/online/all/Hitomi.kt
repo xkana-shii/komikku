@@ -15,6 +15,8 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import eu.kanade.tachiyomi.source.model.copy
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.source.online.NamespaceSource
@@ -68,27 +70,20 @@ class Hitomi(
             super<DelegatedHttpSource>.getSearchManga(page, query, filters)
         }
         // KUN <--
-        return mangasPage.let {
-            MangasPage(
-                it.mangas.onEach { it.initialized = false },
-                it.hasNextPage,
-            )
-        }
+        // KUN -->
+        return canonicalizeMangasPage(mangasPage)
+        // KUN <--
     }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = super.getPopularManga(page).let {
-        MangasPage(
-            it.mangas.onEach { it.initialized = false },
-            it.hasNextPage,
-        )
-    }
+    override suspend fun getPopularManga(page: Int): MangasPage =
+        // KUN -->
+        canonicalizeMangasPage(super.getPopularManga(page))
+    // KUN <--
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = super.getLatestUpdates(page).let {
-        MangasPage(
-            it.mangas.onEach { it.initialized = false },
-            it.hasNextPage,
-        )
-    }
+    override suspend fun getLatestUpdates(page: Int): MangasPage =
+        // KUN -->
+        canonicalizeMangasPage(super.getLatestUpdates(page))
+    // KUN <--
 
     override val overridesMangaDetails = true
 
@@ -144,6 +139,7 @@ class Hitomi(
         // Handles both the extension's `/manga/<slug>-<id>.html` and the `/galleries/<id>.html`
         // form that URL import stores (no slug there, so substringAfterLast("-") did not work).
         val id = HitomiSearchMetadata.hlIdFromUrl(manga.url)
+            ?: throw IllegalArgumentException("No Hitomi gallery id in ${manga.url}")
         // KUN <--
         return client.newCall(GET("https://ltn.$cdnDomain/galleries/$id.js", headers)).awaitSuccess()
     }
@@ -277,9 +273,56 @@ class Hitomi(
             return null
         }
 
-        return uri.pathSegments.getOrNull(1)?.substringBefore('.')?.let { "https://hitomi.la/manga/$it.html" }
+        return HitomiSearchMetadata.canonicalUrlOrNull(uri.toString())
         // KUN <--
     }
+
+    // KUN -->
+    /**
+     * URL import strips the host from the mapped URL; the canonical gallery URL keeps it so the
+     * stored identity is the same one the listings and the database migration produce.
+     */
+    override fun cleanMangaUrl(url: String): String =
+        HitomiSearchMetadata.canonicalUrlOrNull(url) ?: super.cleanMangaUrl(url)
+
+    override fun getMangaUrl(manga: SManga): String =
+        HitomiSearchMetadata.canonicalUrlOrNull(manga.url) ?: super.getMangaUrl(manga)
+
+    /**
+     * The delegated Hitomi extension derives the gallery id with
+     * `url.substringAfterLast("-").substringBefore(".")`, which a slugless canonical URL cannot
+     * satisfy. Only the form handed to the delegate is rewritten; the returned details stay
+     * canonical.
+     */
+    private fun SManga.withDelegateGalleryUrl(): SManga {
+        // KUN -->
+        val delegateUrl = delegateGalleryUrl(url) ?: return this
+        return copy(url = delegateUrl)
+        // KUN <--
+    }
+
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate {
+        val update = super.getMangaUpdate(
+            manga.withDelegateGalleryUrl(),
+            chapters,
+            fetchDetails,
+            fetchChapters,
+        )
+        val updatedManga = if (fetchDetails) {
+            update.manga().let { details ->
+                details.copy(url = HitomiSearchMetadata.canonicalUrl(details.url))
+            }
+        } else {
+            manga.copy(url = HitomiSearchMetadata.canonicalUrl(manga.url))
+        }
+        return SMangaUpdate(updatedManga, { update.chapters() }, update.related)
+    }
+    // KUN <--
 
     override suspend fun getPagePreviewList(manga: SManga, chapters: List<SChapter>, page: Int): PagePreviewPage {
         val metadata = fetchOrLoadMetadata(manga) {
@@ -403,6 +446,26 @@ class Hitomi(
         private val jsonParser = Json {
             ignoreUnknownKeys = true
         }
+
+        // KUN -->
+        /** Canonicalises every listing entry's URL to the gallery form. */
+        fun canonicalizeMangasPage(page: MangasPage): MangasPage = MangasPage(
+            page.mangas.onEach {
+                it.initialized = false
+                it.url = HitomiSearchMetadata.canonicalUrl(it.url)
+            },
+            page.hasNextPage,
+        )
+
+        /**
+         * The delegate resolves a gallery id with `substringAfterLast("-")`, which a slugless
+         * canonical URL cannot satisfy. Returns the form handed to the delegate only.
+         */
+        fun delegateGalleryUrl(url: String): String? {
+            val id = HitomiSearchMetadata.hlIdFromUrl(url) ?: return null
+            return "/manga/gallery-$id.html"
+        }
+        // KUN <--
 
         private val DATE_FORMAT by lazy {
             SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH)

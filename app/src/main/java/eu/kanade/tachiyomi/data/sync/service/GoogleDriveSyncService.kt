@@ -72,7 +72,14 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     private val protoBuf: ProtoBuf = ProtoBuf
     // KUN <--
 
-    override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult {
+    override suspend fun doSync(
+        syncData: SyncData,
+        full: Boolean,
+        itemsMode: Boolean,
+        // KUN -->
+        knownFields: String?,
+        // KUN <--
+    ): SyncResult {
         beforeSync()
 
         try {

@@ -27,6 +27,7 @@ import exh.recs.sources.RecommendationPagingSource
 import exh.recs.sources.RecommendationSource
 import exh.recs.sources.StaticResultPagingSource
 import exh.source.ExhPreferences
+import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -84,6 +85,9 @@ class BrowseRecommendsViewModel(
     insertFeedSavedSearch: InsertFeedSavedSearch,
     reorderSavedSearch: ReorderSavedSearch,
     getExhSavedSearch: GetExhSavedSearch,
+    // KUN -->
+    titleFilterPreferences: TitleFilterPreferences,
+    // KUN <--
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : BrowseSourceViewModel(
     sourceId = when (args) {
@@ -93,6 +97,9 @@ class BrowseRecommendsViewModel(
     listingQuery = null,
     filtersJson = null,
     savedSearch = null,
+    // KUN -->
+    titleDerived = false,
+    // KUN <--
     appScope = appScope,
     sourceManager = sourceManager,
     sourcePreferences = sourcePreferences,
@@ -121,6 +128,9 @@ class BrowseRecommendsViewModel(
     insertFeedSavedSearch = insertFeedSavedSearch,
     reorderSavedSearch = reorderSavedSearch,
     getExhSavedSearch = getExhSavedSearch,
+    // KUN -->
+    titleFilterPreferences = titleFilterPreferences,
+    // KUN <--
 ) {
 
     @AssistedFactory

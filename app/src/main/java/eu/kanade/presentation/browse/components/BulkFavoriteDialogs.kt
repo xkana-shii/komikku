@@ -3,6 +3,7 @@ package eu.kanade.presentation.browse.components
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -59,6 +60,9 @@ fun BulkFavoriteDialogs(
                 showMigrateDialog = bulkFavoriteViewModel::showMigrateDialog,
                 addFavoriteDuplicate = bulkFavoriteViewModel::addFavoriteDuplicate,
                 removeDuplicateSelectedManga = bulkFavoriteViewModel::removeDuplicateSelectedManga,
+                // KUN -->
+                removeDuplicateFromLibrary = bulkFavoriteViewModel::removeDuplicateFromLibrary,
+                // KUN <--
             )
 
         /* Single-favorite actions for screens originally don't have it */
@@ -71,6 +75,9 @@ fun BulkFavoriteDialogs(
                 toggleSelectionMode = bulkFavoriteViewModel::toggleSelectionMode,
                 addFavorite = bulkFavoriteViewModel::addFavorite,
                 showMigrateDialog = bulkFavoriteViewModel::showMigrateDialog,
+                // KUN -->
+                removeDuplicateFromLibrary = bulkFavoriteViewModel::removeDuplicateFromLibrary,
+                // KUN <--
             )
 
         is Dialog.RemoveManga ->
@@ -105,7 +112,11 @@ private fun ShowMigrateDialog(
     toggleSelection: (Manga, toSelectedState: Boolean) -> Unit,
     addFavorite: () -> Unit,
 ) {
-    stopRunning()
+    // KUN -->
+    LaunchedEffect(Unit) {
+        stopRunning()
+    }
+    // KUN <--
 
     MigrateMangaDialog(
         current = dialog.current,
@@ -137,8 +148,15 @@ private fun AddDuplicateMangaDialog(
     toggleSelectionMode: (Boolean) -> Unit,
     addFavorite: (Manga) -> Unit,
     showMigrateDialog: (manga: Manga, duplicate: Manga) -> Unit,
+    // KUN -->
+    removeDuplicateFromLibrary: (Manga) -> Unit,
+    // KUN <--
 ) {
-    stopRunning()
+    // KUN -->
+    LaunchedEffect(Unit) {
+        stopRunning()
+    }
+    // KUN <--
 
     DuplicateMangaDialog(
         duplicates = dialog.duplicates,
@@ -147,7 +165,13 @@ private fun AddDuplicateMangaDialog(
             toggleSelectionMode(false)
             addFavorite(dialog.manga)
         },
-        onOpenManga = { navigator?.push(MangaRoute(it.id)) },
+        // KUN -->
+        onOpenManga = {
+            stopRunning()
+            onDismiss()
+            navigator?.push(MangaRoute(it.id))
+        },
+        // KUN <--
         onMigrate = { showMigrateDialog(dialog.manga, it) },
         targetManga = dialog.manga,
         // KNS -->
@@ -197,12 +221,21 @@ private fun BulkAllowDuplicateDialog(
     showMigrateDialog: (manga: Manga, duplicate: Manga) -> Unit,
     addFavoriteDuplicate: (skipAllDuplicates: Boolean) -> Unit,
     removeDuplicateSelectedManga: (index: Int) -> Unit,
+    // KUN -->
+    removeDuplicateFromLibrary: (Manga) -> Unit,
+    // KUN <--
 ) {
     DuplicateMangaDialog(
         duplicates = dialog.duplicates,
         onDismissRequest = onDismiss,
         onConfirm = { addFavorite(dialog.currentIdx + 1) },
-        onOpenManga = { navigator?.push(MangaRoute(it.id)) },
+        // KUN -->
+        onOpenManga = {
+            stopRunning()
+            onDismiss()
+            navigator?.push(MangaRoute(it.id))
+        },
+        // KUN <--
         onMigrate = { showMigrateDialog(dialog.manga, it) },
         targetManga = dialog.manga,
         // KNS -->

@@ -77,6 +77,17 @@ class SyncPreferences(
         Preference.appStateKey("sync_server_supports_items"),
         false,
     )
+    // KUN -->
+    /** The capability features the probed server listed; unset until a probe on this build stored them. */
+    val serverFeatures: Preference<Set<String>> = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_server_features"),
+        emptySet(),
+    )
+    /** The field kinds the probed server keeps unlisted fields for (empty without `known-fields`). */
+    val serverKnownFieldKinds: Preference<Set<String>> = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_server_known_field_kinds"),
+        emptySet(),
+    )
     /** When the capability probe last ran; a probe older than a day is refreshed. */
     val v2ProbedAtMillis = preferenceStore.getLong(Preference.appStateKey("sync_v2_probed_at"), 0L)
     // KUN <--
@@ -372,6 +383,17 @@ class SyncPreferences(
         Preference.appStateKey("sync_settings_record_kinds"),
         emptySet(),
     )
+    /** The manga payload parts last synced on this build; null until recorded. */
+    private val syncedMangaPartEntries: Preference<Set<String>> = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_manga_parts_synced"),
+        emptySet(),
+    )
+
+    /** Null until a sync on this build has recorded them. */
+    internal fun syncedMangaParts(): Set<String>? =
+        if (syncedMangaPartEntries.isSet()) syncedMangaPartEntries.get() else null
+
+    internal fun setSyncedMangaParts(parts: Set<String>) = syncedMangaPartEntries.set(parts)
 
     /** Null until a sync has settled, which is different from a record that holds no setting yet. */
     internal fun syncedSettings(): SettingsRecord? {

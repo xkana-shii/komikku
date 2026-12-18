@@ -10,9 +10,12 @@ import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import mihon.app.di.appGraph
 import mihon.core.archive.CbzCrypto
+import mihon.domain.manga.model.toDomain
+import mihon.domain.manga.model.toSManga
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.core.metadata.comicinfo.ComicInfoPublishingStatus
+import tachiyomi.core.metadata.comicinfo.toComicInfoManga
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.Injekt
@@ -47,7 +50,7 @@ fun Manga.toSManga(): SManga = SManga.create().also {
     it.artist = ogArtist
     it.author = ogAuthor
     it.description = ogDescription
-    it.genre = ogGenre.orEmpty().joinToString()
+    it.genres = ogGenre.orEmpty()
     it.status = ogStatus.toInt()
     // KMK -->
     // Hand the source's own cover URL to sources, like the other fields above. The user's custom
@@ -56,6 +59,17 @@ fun Manga.toSManga(): SManga = SManga.create().also {
     it.thumbnail_url = ogThumbnailUrl
     // KMK <--
     // SY <--
+    it.altTitles = altTitles
+    it.banner = banner
+    it.language = language
+    it.contentRating = contentRating?.toSManga()
+    it.rating = rating?.toSManga()
+    it.originalLanguage = originalLanguage
+    it.externalLinks = externalLinks.toSManga()
+    it.extraInfo = extraInfo.toSManga()
+    it.trackers = trackers.toSManga()
+    it.stats = stats.toSManga()
+    it.readingMode = preferredReadingMode?.toSManga()
     it.initialized = initialized
     it.memo = memo
 }
@@ -66,8 +80,8 @@ fun Manga.copyFrom(other: SManga): Manga {
     val artist = other.artist ?: ogArtist
     val thumbnailUrl = other.thumbnail_url ?: ogThumbnailUrl
     val description = other.description ?: ogDescription
-    val genres = if (other.genre != null) {
-        other.getGenres()
+    val genres = if (other.genres.isNotEmpty()) {
+        other.genres
     } else {
         ogGenre
     }
@@ -83,6 +97,17 @@ fun Manga.copyFrom(other: SManga): Manga {
         // SY -->
         ogStatus = other.status.toLong(),
         // SY <--
+        altTitles = other.altTitles,
+        banner = other.banner,
+        language = other.language?.ifEmpty { null }?.lowercase(),
+        originalLanguage = other.originalLanguage?.ifEmpty { null }?.lowercase(),
+        contentRating = other.contentRating?.toDomain(),
+        rating = other.rating?.toDomain(),
+        preferredReadingMode = other.readingMode?.toDomain(),
+        externalLinks = other.externalLinks.toDomain(),
+        extraInfo = other.extraInfo.toDomain(),
+        trackers = other.trackers.toDomain(),
+        stats = other.stats.toDomain(),
         updateStrategy = other.update_strategy,
         initialized = other.initialized && initialized,
         memo = other.memo,
@@ -107,21 +132,18 @@ fun getComicInfo(
     return ComicInfo(
         title = ComicInfo.Title(chapter.name),
         series = ComicInfo.Series(manga.title),
-        number = chapter.chapterNumber.takeIf { it >= 0 }?.let {
-            if ((it.rem(1) == 0.0)) {
-                ComicInfo.Number(it.toInt().toString())
-            } else {
-                ComicInfo.Number(it.toString())
-            }
-        },
+        number = chapter.number?.takeIf { chapter.isRecognizedNumber }?.let { ComicInfo.Number(it) },
+        volume = chapter.volume?.takeIf { it.toIntOrNull() != null }?.let { ComicInfo.Volume(it) },
         web = ComicInfo.Web(urls.joinToString(" ")),
+        languageISO = chapter.language?.let { ComicInfo.LanguageISO(it) },
+        manga = manga.preferredReadingMode?.toSManga()?.toComicInfoManga(),
         summary = manga.description?.let { ComicInfo.Summary(it) },
         writer = manga.author?.let { ComicInfo.Writer(it) },
         penciller = manga.artist?.let { ComicInfo.Penciller(it) },
-        translator = chapter.scanlator?.takeIf { it.isNotEmpty() }?.let { ComicInfo.Translator(it) },
+        translator = chapter.scanlators.joinToString().ifEmpty { null }?.let { ComicInfo.Translator(it) },
         genre = manga.genre?.let { ComicInfo.Genre(it.joinToString()) },
         publishingStatus = ComicInfo.PublishingStatusTachiyomi(
-            ComicInfoPublishingStatus.toComicInfoValue(manga.status),
+            ComicInfoPublishingStatus.toComicInfoValue(manga.status.code.toLong()),
         ),
         categories = categories?.let { ComicInfo.CategoriesTachiyomi(it.joinToString()) },
         source = ComicInfo.SourceMihon(sourceName),

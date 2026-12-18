@@ -22,7 +22,8 @@ class SyncPreferenceMergeTest {
         json = Json,
         syncPreferences = SyncPreferences(InMemoryPreferenceStore()),
     ) {
-        override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult = error("not used")
+        override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean, knownFields: String?): SyncResult =
+            error("not used")
     }
 
     private fun string(key: String, value: String) = BackupPreference(key, StringPreferenceValue(value))

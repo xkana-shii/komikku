@@ -1135,7 +1135,11 @@ class ReaderViewModel(
 
         return try {
             source.getChapterUrl(chapter.toSChapter())
-        } catch (e: Exception) {
+            // KMK -->
+            // Throwable, not Exception: an Error from the extension (TODO(), a class missing from the app) would crash
+            // the reader when sharing the chapter or opening it in WebView
+        } catch (e: Throwable) {
+            // KMK <--
             logcat(LogPriority.ERROR, e)
             null
         }
@@ -1391,7 +1395,7 @@ class ReaderViewModel(
         val caughtUp = chapterList.all { it.chapter.read || it.chapter.id == readerChapter.chapter.id }
         if (caughtUp) {
             webhookNotifier.notify(WebhookEvent.MANGA_CAUGHT_UP, manga)
-            if (manga.status.toInt() in FINISHED_STATUSES) webhookNotifier.notify(WebhookEvent.MANGA_FINISHED, manga)
+            if (manga.status.code in FINISHED_STATUSES) webhookNotifier.notify(WebhookEvent.MANGA_FINISHED, manga)
         }
     }
 

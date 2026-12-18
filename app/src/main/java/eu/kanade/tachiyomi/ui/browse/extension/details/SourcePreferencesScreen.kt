@@ -53,12 +53,15 @@ import eu.kanade.presentation.more.settings.widget.PreferenceDialogMessage
 import eu.kanade.presentation.more.settings.widget.PreferenceGroupHeader
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.displayName
 import eu.kanade.tachiyomi.source.sourcePreferences
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText.Companion.setIncognito
+import exh.log.xLogE
 import exh.source.EnhancedHttpSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -165,7 +168,19 @@ private class ExtensionPreferenceScreen(
         preferenceManager.setOnDisplayPreferenceDialogListener { dialogPreference = it as? DialogPreference }
 
         screen = preferenceManager.createPreferenceScreen(context)
-        (source as? ConfigurableSource)?.setupPreferenceScreen(screen)
+        // KMK -->
+        try {
+            // KMK <--
+            (source as? ConfigurableSource)?.setupPreferenceScreen(screen)
+            // KMK -->
+        } catch (e: Throwable) {
+            // An extension that fails to build its settings (an Error such as TODO(), a class missing from the app)
+            // would crash the app. Show its error instead, without the settings it added before failing.
+            xLogE("Failed to set up the settings of ${source.name} (${source.lang}, ${source.id})", e)
+            context.toast(with(context) { e.formattedMessage })
+            screen.removeAll()
+        }
+        // KMK <--
         preferenceManager.setPreferences(screen)
         screen.onAttached()
         observe(screen)

@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.ui.more
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.more.ComingUpdatesScreen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
@@ -22,13 +24,14 @@ fun ComingUpdatesScreen(
 ) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
-    val changelogInfoNoChecksum = remember {
-        changelogInfo
+    val viewModel = assistedMetroViewModel<ReleaseNotesViewModel, ReleaseNotesViewModel.Factory> {
+        create(changelogInfo)
     }
+    val releaseNotes by viewModel.state.collectAsState()
 
     ComingUpdatesScreen(
         versionName = versionName,
-        changelogInfo = changelogInfoNoChecksum,
+        releaseNotes = releaseNotes,
         onOpenInBrowser = { context.openInBrowser(releaseLink) },
         onRejectUpdate = navigator::pop,
         onAcceptUpdate = {

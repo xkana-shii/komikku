@@ -172,21 +172,24 @@ class BackupProtoNumberTest {
         val FORK_BLOCK = 10000..10999
 
         /**
-         * Upstream numbers no current model uses: `15` is the 1.x manga `flags` field and `102` the
-         * legacy history model, both kept as commented-out `// retired:` lines in `BackupManga`.
+         * Upstream numbers no current model uses: `102` is the legacy history model, kept as a
+         * commented-out `// retired:` line in `BackupManga`. (`15` was retired as a manga field but
+         * is now Mihon's `BackupChapter.number`.)
          */
-        val RETIRED_UPSTREAM_NUMBERS: Set<Int> = setOf(15, 102)
+        val RETIRED_UPSTREAM_NUMBERS: Set<Int> = setOf(102)
 
         /**
          * Every upstream number the current models use (AGENTS.md "Upstream ownership"): Mihon
-         * `1-18` and `100-113`, TachiyomiSY `600-603`, Komikku `610`, the J2K-via-SY `800-805` block
+         * `1-25` and `100-127`, TachiyomiSY `600-603`, Komikku `610`, the J2K-via-SY `800-805` block
          * (`803` is skipped — an earlier build used a duplicate, and no model uses it) and Komikku
          * `900`, minus [RETIRED_UPSTREAM_NUMBERS]. Open upstream claims (`604`, `611`, `650`, `806`,
          * `807`, `901`) are deliberately absent: no model uses them, so a field carrying one is a
          * mistake, not an allocation.
          */
         val UPSTREAM_NUMBERS: Set<Int> =
-            ((1..18).toSet() + (100..113) + (600..603) + setOf(610, 800, 801, 802, 804, 805, 900)) -
+            // KNS --> BackupChapter 19-25 are written at 10100-10111 here (AGENTS.md), so only 1-18 stay in use
+            ((1..18).toSet() + (100..127) + (600..603) + setOf(610, 800, 801, 802, 804, 805, 900)) -
+                // KNS <--
                 RETIRED_UPSTREAM_NUMBERS
 
         /**
@@ -207,7 +210,7 @@ class BackupProtoNumberTest {
         val KNS_BLOCK = 20000..20999
 
         /** Numbers shipped by the previous personal fork; they stay so its backups restore. */
-        val KNS_SHIPPED_NUMBERS: Set<Int> = setOf(14, 15, 114, 614, 615, 616, 618, 620, 901, 902, 903, 904, 905, 906, 907)
+        val KNS_SHIPPED_NUMBERS: Set<Int> = setOf(14, 15, 614, 615, 616, 618, 620, 901, 902, 903, 904, 905, 906, 907)
         // KNS <--
     }
 }

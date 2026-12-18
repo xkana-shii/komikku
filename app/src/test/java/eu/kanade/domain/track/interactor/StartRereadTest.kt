@@ -12,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
@@ -19,7 +20,7 @@ import kotlin.time.Instant
 
 // KNS -->
 class StartRereadTest {
-    private val chapters = (1L..4L).map { Chapter.create().copy(id = it, chapterNumber = it.toDouble(), read = it != 4L) }
+    private val chapters = (1L..4L).map { Chapter.create().copy(id = it, number = ChapterRecognition.fromDouble(it.toDouble()), read = it != 4L) }
 
     @Test
     fun `reset to zero unreads every read chapter`() {
@@ -35,7 +36,7 @@ class StartRereadTest {
         StartReread.chaptersToReset(chapters, currentChapterId = 99, mode = AutoRereadResetMode.RESET_TO_CURRENT_CHAPTER) shouldBe
             emptyList()
         StartReread.rereadProgress(chapters[1], AutoRereadResetMode.RESET_TO_CURRENT_CHAPTER) shouldBe 2.0
-        StartReread.rereadProgress(chapters[1].copy(chapterNumber = -1.0), AutoRereadResetMode.RESET_TO_CURRENT_CHAPTER) shouldBe
+        StartReread.rereadProgress(chapters[1].copy(number = ChapterRecognition.fromDouble(-1.0)), AutoRereadResetMode.RESET_TO_CURRENT_CHAPTER) shouldBe
             0.0
     }
 

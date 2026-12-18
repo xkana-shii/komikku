@@ -22,23 +22,61 @@ private val PROBE_MAX_AGE = 24.hours
 /** The feature that makes a server store and echo client-defined sync items. */
 internal const val CAPABILITY_ITEMS = "items"
 
+// KUN -->
+/** The feature that lets a server keep the manga fields an upload leaves out. */
+internal const val CAPABILITY_KNOWN_FIELDS = "known-fields"
+// KUN <--
+
 /** What a server answered about itself: whether it speaks protocol v2, and whether it lists items. */
-internal data class ServerCapabilities(val v2: Boolean, val items: Boolean)
+internal data class ServerCapabilities(
+    val v2: Boolean,
+    val items: Boolean,
+    // KUN -->
+    /** The field kinds the server keeps unlisted fields for; empty without `known-fields`. */
+    val knownFieldKinds: Set<String> = emptySet(),
+    /** Every feature string the server listed. */
+    val features: Set<String> = emptySet(),
+    // KUN <--
+)
 
 @Serializable
-private data class CapabilitiesBody(val features: List<String> = emptyList())
+private data class CapabilitiesBody(
+    val features: List<String> = emptyList(),
+    // KUN -->
+    val knownFields: KnownFieldsBody? = null,
+    // KUN <--
+)
+
+// KUN -->
+@Serializable
+private data class KnownFieldsBody(val kinds: List<String> = emptyList())
+
+/**
+ * What a capabilities body says. An empty or unreadable body is an old-style v2 server with no
+ * features; `knownFields.kinds` is read only when the server lists the `known-fields` feature.
+ */
+internal fun capabilitiesOf(body: String?): ServerCapabilities {
+    val unknown = ServerCapabilities(v2 = true, items = false)
+    if (body.isNullOrBlank()) return unknown
+    val listed = try {
+        capabilitiesJson.decodeFromString(CapabilitiesBody.serializer(), body)
+    } catch (_: IllegalArgumentException) {
+        return unknown
+    }
+    val features = listed.features.toSet()
+    return ServerCapabilities(
+        v2 = true,
+        items = CAPABILITY_ITEMS in features,
+        knownFieldKinds = listed.knownFields?.kinds.orEmpty()
+            .toSet()
+            .takeIf { CAPABILITY_KNOWN_FIELDS in features }
+            .orEmpty(),
+        features = features,
+    )
+}
+// KUN <--
 
 private val capabilitiesJson = Json { ignoreUnknownKeys = true }
-
-/** The features a capabilities body lists; an empty or unreadable body lists none. */
-internal fun capabilityFeatures(body: String?): List<String> {
-    if (body.isNullOrBlank()) return emptyList()
-    return try {
-        capabilitiesJson.decodeFromString(CapabilitiesBody.serializer(), body).features
-    } catch (_: IllegalArgumentException) {
-        emptyList()
-    }
-}
 
 /**
  * Reads the server capabilities once per host and again after a day, so a server upgraded later is
@@ -60,7 +98,12 @@ internal class CapabilityProbe(
     suspend fun supportsV2(force: Boolean = false): Boolean {
         val host = syncPreferences.clientHost.get()
         val sameHost = syncPreferences.v2ProbedHost.get() == host
-        if (!force && sameHost && !isStale()) return syncPreferences.serverSupportsV2.get()
+        // KUN -->
+        val knowsFeatures = syncPreferences.serverKnownFieldKinds.isSet() && syncPreferences.serverFeatures.isSet()
+        if (!force && sameHost && !isStale() && knowsFeatures) {
+            return syncPreferences.serverSupportsV2.get()
+        }
+        // KUN <--
 
         val capabilities = try {
             fetch()
@@ -74,6 +117,10 @@ internal class CapabilityProbe(
         syncPreferences.v2ProbedHost.set(host)
         syncPreferences.serverSupportsV2.set(capabilities.v2)
         syncPreferences.serverSupportsItems.set(capabilities.items)
+        // KUN -->
+        syncPreferences.serverKnownFieldKinds.set(capabilities.knownFieldKinds)
+        syncPreferences.serverFeatures.set(capabilities.features)
+        // KUN <--
         syncPreferences.v2ProbedAtMillis.set(now().toEpochMilliseconds())
         logcat(LogPriority.INFO) {
             "SyncYomi server supports protocol v2: ${capabilities.v2}, items: ${capabilities.items}"

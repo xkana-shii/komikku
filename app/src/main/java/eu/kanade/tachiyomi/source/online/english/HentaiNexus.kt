@@ -75,7 +75,7 @@ class HentaiNexus(
     ): SMangaUpdate {
         val newChapters = if (fetchChapters) {
             super<DelegatedHttpSource>.getMangaUpdate(manga, chapters, fetchDetails = false, fetchChapters = true)
-                .chapters
+                .chapters()
         } else {
             chapters
         }

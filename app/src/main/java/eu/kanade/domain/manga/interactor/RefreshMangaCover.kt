@@ -254,7 +254,7 @@ class RefreshMangaCover(
         } ?: return null
         recordSourceSuccess(source.id)
 
-        val newUrl = remote.manga.thumbnail_url
+        val newUrl = remote.manga().thumbnail_url
             ?.trim()
             ?.toHttpUrlOrNull()
             ?.toString()

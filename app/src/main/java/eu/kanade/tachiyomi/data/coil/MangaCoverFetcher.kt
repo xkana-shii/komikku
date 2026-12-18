@@ -66,7 +66,11 @@ class MangaCoverFetcher(
     // KMK <--
     private val isLibraryManga: Boolean,
     private val options: Options,
-    private val customCoverFileLazy: Lazy<File>,
+    // KUN -->
+    // Upstream's `coverFileLazy` does not exist in this fork's fetcher; keep a nullable
+    // default so [ChapterThumbnailFactory] can omit the custom cover file.
+    private val customCoverFileLazy: Lazy<File?> = lazy { null },
+    // KUN <--
     private val diskCacheKeyLazy: Lazy<String>,
     private val getSource: suspend () -> HttpSource?,
     private val callFactoryLazy: Lazy<Call.Factory>,
@@ -104,7 +108,7 @@ class MangaCoverFetcher(
         val useCustomCover = options.extras.getOrDefault(USE_CUSTOM_COVER_KEY)
         if (useCustomCover && isLibraryManga) {
             val customCoverFile = customCoverFileLazy.value
-            if (customCoverFile.exists()) {
+            if (customCoverFile?.exists() == true) {
                 return fileLoader(customCoverFile)
             }
         }
@@ -636,6 +640,41 @@ class MangaCoverFetcher(
         }
     }
 
+    class ChapterThumbnailFactory(
+        private val callFactoryLazy: Lazy<Call.Factory>,
+        private val sourceManager: SourceManager,
+        // KUN -->
+        private val uiPreferences: UiPreferences,
+        private val coverCache: CoverCache,
+        // KUN <--
+    ) : Fetcher.Factory<ChapterThumbnailImage> {
+
+        override fun create(data: ChapterThumbnailImage, options: Options, imageLoader: ImageLoader): Fetcher {
+            return MangaCoverFetcher(
+                // KUN -->
+                mangaCover = MangaCover(
+                    mangaId = 0L,
+                    sourceId = data.sourceId,
+                    isMangaFavorite = false,
+                    ogUrl = data.url,
+                    lastModified = null,
+                ),
+                // KUN <--
+                url = data.url,
+                isLibraryManga = false,
+                options = options,
+                diskCacheKeyLazy = lazy { imageLoader.components.key(data, options)!! },
+                getSource = { sourceManager.get(data.sourceId) as? HttpSource },
+                callFactoryLazy = callFactoryLazy,
+                imageLoader = imageLoader,
+                // KUN -->
+                uiPreferences = uiPreferences,
+                coverCache = coverCache,
+                // KUN <--
+            )
+        }
+    }
+
     companion object {
         val USE_CUSTOM_COVER_KEY = Extras.Key(true)
 
@@ -672,3 +711,5 @@ internal fun Throwable.isRecoverableCoverFailure(): Boolean {
     return false
 }
 // KUN <--
+
+data class ChapterThumbnailImage(val sourceId: Long, val url: String)

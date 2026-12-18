@@ -58,6 +58,32 @@ internal class SyncYomiException(message: String?, val statusCode: Int? = null) 
 internal const val SYNC_APP_NAME = "Komikku"
 // KNS <--
 
+/**
+ * The headers of a SyncYomi v2 merge request: cursor, full flag, gzip body, pending deletion
+ * tombstones and the fields this upload carries (omitted when null).
+ */
+internal fun mergeRequestHeaders(
+    base: Headers.Builder,
+    cursor: Long,
+    full: Boolean,
+    deletedCategories: Set<String> = emptySet(),
+    deletedSourceCategories: Set<String> = emptySet(),
+    knownFields: String? = null,
+): Headers.Builder {
+    val headers = base
+        .add("X-Sync-Cursor", cursor.toString())
+        .add("X-Sync-Full", full.toString())
+        .add("Content-Encoding", "gzip")
+    if (deletedCategories.isNotEmpty()) {
+        headers.add("X-Sync-Deleted-Categories", deletedCategories.joinToString(","))
+    }
+    if (deletedSourceCategories.isNotEmpty()) {
+        headers.add("X-Sync-Deleted-Source-Categories", deletedSourceCategories.joinToString(","))
+    }
+    knownFields?.let { headers.add("X-Sync-Known-Fields", it) }
+    return headers
+}
+
 /** The version a sync request reports: the nightly's own version name already carries its build count. */
 internal fun syncAppVersion(versionName: String): String = versionName
 
@@ -208,7 +234,14 @@ class SyncYomiSyncService(
      * Protocol v2: the server merges. We upload what changed since the last successful sync (or the whole
      * library when [full]) and restore whatever the server says we are missing. No local merge.
      */
-    private suspend fun doSyncV2(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult {
+    private suspend fun doSyncV2(
+        syncData: SyncData,
+        full: Boolean,
+        itemsMode: Boolean,
+        // KUN -->
+        knownFields: String?,
+        // KUN <--
+    ): SyncResult {
         val backup = syncData.backup ?: return SyncResult(null, changed = false, protocolV2 = true)
         val host = syncPreferences.clientHost.get()
         val apiKey = syncPreferences.clientAPIKey.get()
@@ -257,17 +290,15 @@ class SyncYomiSyncService(
             emptySet()
         }
         // KUN <--
-        val headersBuilder = baseHeaders(apiKey)
-            .add("X-Sync-Cursor", syncPreferences.syncCursor.get().toString())
-            .add("X-Sync-Full", full.toString())
-            .add("Content-Encoding", "gzip")
-        if (pendingDeleted.isNotEmpty()) {
-            headersBuilder.add("X-Sync-Deleted-Categories", pendingDeleted.joinToString(","))
-        }
         // KUN -->
-        if (pendingDeletedSourceCategories.isNotEmpty()) {
-            headersBuilder.add("X-Sync-Deleted-Source-Categories", pendingDeletedSourceCategories.joinToString(","))
-        }
+        val headersBuilder = mergeRequestHeaders(
+            base = baseHeaders(apiKey),
+            cursor = syncPreferences.syncCursor.get(),
+            full = full,
+            deletedCategories = pendingDeleted,
+            deletedSourceCategories = pendingDeletedSourceCategories,
+            knownFields = knownFields,
+        )
         // KUN <--
 
         // KUN -->
@@ -379,7 +410,9 @@ class SyncYomiSyncService(
         // promptly instead of stalling the whole sync start-up for ten minutes.
         val response = syncHttp.send(request, callTimeout = QUICK_TIMEOUT, bodyLimit = BODY_LIMIT_BYTES)
         return when (response.code) {
-            HttpStatus.SC_OK -> ServerCapabilities(v2 = true, items = CAPABILITY_ITEMS in capabilityFeatures(response.text()))
+            // KUN -->
+            HttpStatus.SC_OK -> capabilitiesOf(response.text())
+            // KUN <--
             HttpStatus.SC_NOT_FOUND -> ServerCapabilities(v2 = false, items = false)
             else -> throw SyncYomiException("Failed to probe server capabilities: ${response.code}", response.code)
         }
@@ -444,14 +477,28 @@ class SyncYomiSyncService(
     // SY <--
 
     // SY -->
-    override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult {
+    override suspend fun doSync(
+        syncData: SyncData,
+        full: Boolean,
+        itemsMode: Boolean,
+        // KUN -->
+        knownFields: String?,
+        // KUN <--
+    ): SyncResult {
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
 
         var v2 = false
         try {
             v2 = supportsV2()
             return if (v2) {
-                doSyncV2(syncData, full, itemsMode)
+                doSyncV2(
+                    syncData,
+                    full,
+                    itemsMode,
+                    // KUN -->
+                    knownFields,
+                    // KUN <--
+                )
             } else {
                 doSyncV1(syncData)
             }

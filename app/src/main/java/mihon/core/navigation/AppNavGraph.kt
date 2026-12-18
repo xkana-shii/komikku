@@ -81,6 +81,8 @@ import exh.recs.RecommendsScreen
 import exh.ui.batchadd.BatchAddScreen
 import exh.ui.metadata.MetadataViewScreen
 import exh.ui.smartsearch.SmartSearchScreen
+import komikun.titlefilter.ui.TitleFilterPatternsScreen
+import komikun.titlefilter.ui.TitleFilterSourceOverridesScreen
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.list.MigrationListScreen
 import mihon.feature.upcoming.UpcomingScreen
@@ -126,7 +128,15 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
 
     entry<GlobalSearchRoute> { route ->
-        GlobalSearchScreen(route.searchQuery, route.extensionFilter, /* SY --> */ route.categoryId /* SY <-- */)
+        GlobalSearchScreen(
+            route.searchQuery,
+            route.extensionFilter,
+            /* SY --> */ route.categoryId,
+            /* SY <-- */
+            // KUN -->
+            titleDerived = route.titleDerived,
+            // KUN <--
+        )
     }
 
     entry<UpcomingRoute> {
@@ -144,6 +154,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
                 filtersJson = route.filtersJson,
                 savedSearch = route.savedSearch,
                 smartSearchConfig = route.smartSearchTitle?.let { SmartSearchConfig(it, route.smartSearchMangaId) },
+                titleDerived = route.titleDerived,
                 // KUN <--
                 // KNS -->
                 initialGenre = route.initialGenre,
@@ -164,7 +175,14 @@ fun EntryProviderScope<NavKey>.appEntries() {
         MigrateSearchScreen(route.mangaId)
     }
     entry<MigrateSourceSearchRoute> { route ->
-        MigrateSourceSearchScreen(route.currentMangaId, route.sourceId, route.query)
+        // KUN -->
+        MigrateSourceSearchScreen(
+            route.currentMangaId,
+            route.sourceId,
+            route.query,
+            titleDerived = route.titleDerived,
+        )
+        // KUN <--
     }
     entry<MigrationConfigRoute> { route ->
         MigrationConfigScreen(route.mangaIds)
@@ -304,6 +322,12 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<SavedSearchesRoute> {
         SavedSearchesScreen()
+    }
+    entry<TitleFilterPatternsRoute> { route ->
+        TitleFilterPatternsScreen(sourceId = route.sourceId)
+    }
+    entry<TitleFilterSourceOverridesRoute> {
+        TitleFilterSourceOverridesScreen()
     }
     entry<SettingsDebugRoute> {
         SettingsDebugScreen()

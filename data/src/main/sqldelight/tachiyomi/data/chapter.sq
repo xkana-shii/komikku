@@ -1,5 +1,9 @@
+import tachiyomi.domain.chapter.model.ChapterStats;
+import tachiyomi.domain.chapter.model.ChapterThumbnail;
 import kotlin.Boolean;
 import kotlin.Int;
+import kotlin.String;
+import kotlin.collections.List;
 import kotlin.time.Instant;
 import kotlinx.serialization.json.JsonObject;
 
@@ -8,11 +12,19 @@ CREATE TABLE chapter(
     manga_id INTEGER NOT NULL,
     remote_url TEXT NOT NULL,
     remote_name TEXT NOT NULL,
-    remote_scanlator TEXT,
-    remote_chapter_number REAL NOT NULL,
+    remote_scanlators TEXT AS List<String> NOT NULL,
+    remote_volume TEXT,
+    remote_number TEXT,
     remote_date_upload INTEGER AS Instant,
     remote_order INTEGER NOT NULL,
     remote_memo BLOB AS JsonObject NOT NULL,
+    remote_language TEXT,
+    remote_content_access INTEGER NOT NULL,
+    remote_unlock_at INTEGER AS Instant,
+    remote_note TEXT,
+    remote_thumbnail TEXT AS ChapterThumbnail,
+    remote_stats TEXT AS ChapterStats NOT NULL,
+    remote_has_music INTEGER AS Boolean NOT NULL,
     user_read INTEGER AS Boolean NOT NULL,
     user_bookmark INTEGER AS Boolean NOT NULL,
     user_last_page_read INTEGER AS Int NOT NULL,
@@ -32,6 +44,14 @@ CREATE TABLE chapter(
 
 CREATE INDEX chapter_state_date_fetch_index ON chapter(state_date_fetch);
 CREATE INDEX chapter_unread_state_date_fetch_index ON chapter(state_date_fetch) WHERE user_read = 0;
+
+-- SY -->
+CREATE INDEX chapter_remote_url_index ON chapter(remote_url);
+-- KUN -->
+-- The fork's tachiyomix 1.7 chapter schema names this column `last_modified_at`.
+CREATE INDEX chapter_manga_id_last_modified_at_index ON chapter(manga_id, last_modified_at);
+-- KUN <--
+-- SY <--
 
 -- SY -->
 CREATE TRIGGER update_last_modified_at_chapters
@@ -65,9 +85,9 @@ END;
 
 getChapterById:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
+    id, manga_id, remote_url, remote_name, remote_scanlators, remote_volume, remote_number,
+    remote_date_upload, remote_order, remote_memo, remote_language, remote_content_access, remote_unlock_at,
+    remote_note, remote_thumbnail, remote_stats, remote_has_music, user_read, user_bookmark, user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
     -- KNS -->
     user_bookmark_color
     -- KNS <--
@@ -82,9 +102,9 @@ SELECT count(*) FROM chapter WHERE manga_id = :mangaId;
 
 getChaptersByMangaId:
 SELECT
-    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
-    C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
-    C.user_last_page_read, C.state_date_fetch, C.last_modified_at, C.version, C.is_syncing,
+    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlators, C.remote_volume, C.remote_number,
+    C.remote_date_upload, C.remote_order, C.remote_memo, C.remote_language, C.remote_content_access, C.remote_unlock_at,
+    C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music, C.user_read, C.user_bookmark, C.user_last_page_read, C.state_date_fetch, C.last_modified_at, C.version, C.is_syncing,
     -- KNS -->
     C.user_bookmark_color
     -- KNS <--
@@ -92,36 +112,85 @@ FROM chapter C
 -- KMK -->
 JOIN manga M ON C.manga_id = M.id
 -- KMK <--
-LEFT JOIN excluded_scanlator ES
-ON C.manga_id = ES.manga_id
-AND C.remote_scanlator = ES.scanlator
 WHERE C.manga_id = :mangaId
 AND (
     :applyFilter = 0
     -- KMK -->
     OR (
-        ES.scanlator IS NULL
+        EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = C.id
+            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+        )
         AND ((M.user_chapter_flags & :bookmarkUnmask) = 0 OR C.user_bookmark = 0)
         AND ((M.user_chapter_flags & :bookmarkMask) = 0 OR C.user_bookmark = 1)
     )
     -- KMK <--
 );
+getChaptersByMangaIds:
+-- The unique index's order, which getChaptersByMangaId returns too, so backups keep their chapter order
+SELECT
+    id, manga_id, remote_url, remote_name, remote_scanlators, remote_volume, remote_number,
+    remote_date_upload, remote_order, remote_memo, remote_language, remote_content_access, remote_unlock_at,
+    remote_note, remote_thumbnail, remote_stats, remote_has_music, user_read, user_bookmark, user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing
+FROM chapter
+WHERE manga_id IN :mangaIds
+ORDER BY manga_id, remote_url;
 
 getChapterSummaryByMangaId:
-SELECT count(*) AS total, max(remote_chapter_number) AS latestChapterNumber
+-- KUN -->
+-- Parses lettered chapter numbers the same way `merged.sq` and ChapterRecognition do: a trailing
+-- a-i without a decimal point counts as tenths (`10a` = 10.1), otherwise CAST to REAL; an
+-- unrecognized number is NULL and excluded by `max`.
+SELECT
+    count(*) AS total,
+    max(
+        CAST(
+            CASE
+                WHEN trim(remote_number) = '' THEN NULL
+                WHEN substr(trim(remote_number), -1) GLOB '[a-z]'
+                    AND substr(trim(remote_number), 1, length(trim(remote_number)) - 1) GLOB '[0-9]*'
+                    AND substr(trim(remote_number), 1, length(trim(remote_number)) - 1) NOT GLOB '*[^0-9.]*'
+                    AND substr(trim(remote_number), 1, length(trim(remote_number)) - 1) NOT GLOB '*.'
+                    AND length(trim(remote_number)) - length(replace(trim(remote_number), '.', '')) <= 1
+                THEN CAST(substr(trim(remote_number), 1, length(trim(remote_number)) - 1) AS REAL)
+                    + CASE
+                        WHEN substr(trim(remote_number), -1) BETWEEN 'a' AND 'i'
+                            AND instr(trim(remote_number), '.') = 0
+                        THEN (unicode(substr(trim(remote_number), -1)) - unicode('a') + 1) / 10.0
+                        ELSE 0.0
+                    END
+                WHEN trim(remote_number) NOT GLOB '*[^0-9.]*'
+                    AND trim(remote_number) GLOB '[0-9]*'
+                    AND trim(remote_number) NOT GLOB '*.'
+                    AND length(trim(remote_number)) - length(replace(trim(remote_number), '.', '')) <= 1
+                THEN CAST(trim(remote_number) AS REAL)
+                WHEN substr(trim(remote_number), 1, 1) = '-'
+                    AND substr(trim(remote_number), 2) NOT GLOB '*[^0-9.]*'
+                    AND substr(trim(remote_number), 2) GLOB '[0-9]*'
+                    AND substr(trim(remote_number), 2) NOT GLOB '*.'
+                    AND length(trim(remote_number)) - length(replace(trim(remote_number), '.', '')) <= 1
+                THEN CAST(trim(remote_number) AS REAL)
+                ELSE NULL
+            END
+        AS REAL)
+    ) AS latestChapterNumber
 FROM chapter
 WHERE manga_id = :mangaId;
+-- KUN <--
 
 getScanlatorsByMangaId:
-SELECT DISTINCT remote_scanlator
+SELECT DISTINCT remote_scanlators
 FROM chapter
 WHERE manga_id = :mangaId;
 
 getBookmarkedChaptersByMangaId:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
+    id, manga_id, remote_url, remote_name, remote_scanlators, remote_volume, remote_number,
+    remote_date_upload, remote_order, remote_memo, remote_language, remote_content_access, remote_unlock_at,
+    remote_note, remote_thumbnail, remote_stats, remote_has_music, user_read, user_bookmark, user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
     -- KNS -->
     user_bookmark_color
     -- KNS <--
@@ -132,21 +201,22 @@ AND user_bookmark;
 -- SY -->
 getChapterByUrl:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
+    id, manga_id, remote_url, remote_name, remote_scanlators, remote_volume, remote_number,
+    remote_date_upload, remote_order, remote_memo, remote_language, remote_content_access, remote_unlock_at,
+    remote_note, remote_thumbnail, remote_stats, remote_has_music, user_read, user_bookmark, user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
     -- KNS -->
     user_bookmark_color
     -- KNS <--
 FROM chapter
 WHERE remote_url = :chapterUrl;
+
 -- SY <--
 
 getChapterByUrlAndMangaId:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
+    id, manga_id, remote_url, remote_name, remote_scanlators, remote_volume, remote_number,
+    remote_date_upload, remote_order, remote_memo, remote_language, remote_content_access, remote_unlock_at,
+    remote_note, remote_thumbnail, remote_stats, remote_has_music, user_read, user_bookmark, user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
     -- KNS -->
     user_bookmark_color
     -- KNS <--
@@ -175,22 +245,47 @@ WITH refs AS (
 ),
 base AS (
     SELECT
-        C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator,
-        C.remote_chapter_number, C.remote_date_upload, C.remote_order, C.remote_memo,
+        C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlators, C.remote_volume, C.remote_number,
+        C.remote_date_upload, C.remote_order, C.remote_memo, C.remote_language, C.remote_content_access,
+        C.remote_unlock_at, C.remote_note, C.remote_thumbnail, C.remote_stats, C.remote_has_music,
         C.user_read, C.user_bookmark, C.user_last_page_read, C.state_date_fetch,
         C.last_modified_at, C.version, C.is_syncing,
         -- KNS -->
         C.user_bookmark_color,
         -- KNS <--
-        R.chapter_priority
+        R.chapter_priority,
+        -- KUN -->
+        CASE
+            WHEN trim(C.remote_number) = '' THEN NULL
+            WHEN substr(trim(C.remote_number), -1) GLOB '[a-z]'
+                AND substr(trim(C.remote_number), 1, length(trim(C.remote_number)) - 1) GLOB '[0-9]*'
+                AND substr(trim(C.remote_number), 1, length(trim(C.remote_number)) - 1) NOT GLOB '*[^0-9.]*'
+                AND substr(trim(C.remote_number), 1, length(trim(C.remote_number)) - 1) NOT GLOB '*.'
+                AND length(trim(C.remote_number)) - length(replace(trim(C.remote_number), '.', '')) <= 1
+            THEN CAST(substr(trim(C.remote_number), 1, length(trim(C.remote_number)) - 1) AS REAL)
+                + CASE
+                    WHEN substr(trim(C.remote_number), -1) BETWEEN 'a' AND 'i'
+                        AND instr(trim(C.remote_number), '.') = 0
+                    THEN (unicode(substr(trim(C.remote_number), -1)) - unicode('a') + 1) / 10.0
+                    ELSE 0.0
+                END
+            WHEN trim(C.remote_number) NOT GLOB '*[^0-9.]*'
+                AND trim(C.remote_number) GLOB '[0-9]*'
+                AND trim(C.remote_number) NOT GLOB '*.'
+                AND length(trim(C.remote_number)) - length(replace(trim(C.remote_number), '.', '')) <= 1
+            THEN CAST(trim(C.remote_number) AS REAL)
+            WHEN substr(trim(C.remote_number), 1, 1) = '-'
+                AND substr(trim(C.remote_number), 2) NOT GLOB '*[^0-9.]*'
+                AND substr(trim(C.remote_number), 2) GLOB '[0-9]*'
+                AND substr(trim(C.remote_number), 2) NOT GLOB '*.'
+                AND length(trim(C.remote_number)) - length(replace(trim(C.remote_number), '.', '')) <= 1
+            THEN CAST(trim(C.remote_number) AS REAL)
+            ELSE NULL
+        END AS chapter_number
+        -- KUN <--
     FROM chapter C
     JOIN refs R
     ON R.manga_id = C.manga_id
-    -- KNS --> a merge's excluded scanlators are stored on the merge entry itself, as before
-    LEFT JOIN excluded_scanlator ES
-    ON ES.manga_id = :mangaId
-    AND C.remote_scanlator = ES.scanlator
-    -- KNS <--
     -- KMK -->
     JOIN manga MA ON MA.id = :mangaId
     -- KMK <--
@@ -198,7 +293,15 @@ base AS (
         :applyFilter = 0
         -- KMK -->
         OR (
-            ES.scanlator IS NULL
+            EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = C.id
+                -- KNS --> a merge's excluded scanlators are stored on the merge entry itself, as before
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = :mangaId)
+                -- KNS <--
+            )
             AND ((MA.user_chapter_flags & :bookmarkUnmask) = 0 OR C.user_bookmark = 0)
             AND ((MA.user_chapter_flags & :bookmarkMask) = 0 OR C.user_bookmark = 1)
         )
@@ -206,8 +309,9 @@ base AS (
     )
 )
 SELECT
-    B.id, B.manga_id, B.remote_url, B.remote_name, B.remote_scanlator,
-    B.remote_chapter_number, B.remote_date_upload, B.remote_order, B.remote_memo,
+    B.id, B.manga_id, B.remote_url, B.remote_name, B.remote_scanlators, B.remote_volume, B.remote_number,
+    B.remote_date_upload, B.remote_order, B.remote_memo, B.remote_language, B.remote_content_access,
+    B.remote_unlock_at, B.remote_note, B.remote_thumbnail, B.remote_stats, B.remote_has_music,
     B.user_read, B.user_bookmark, B.user_last_page_read, B.state_date_fetch,
     B.last_modified_at, B.version, B.is_syncing,
     -- KNS -->
@@ -216,11 +320,11 @@ SELECT
 FROM base B
 WHERE :sortMode = 0
 OR (:sortMode = 1 AND (
-    B.remote_chapter_number < 0
+    B.chapter_number < 0
     OR NOT EXISTS (
         SELECT 1
         FROM base B2
-        WHERE B2.remote_chapter_number = B.remote_chapter_number
+        WHERE B2.chapter_number = B.chapter_number
         AND B2.manga_id != B.manga_id
         AND (
             B2.chapter_priority < B.chapter_priority
@@ -238,16 +342,16 @@ OR (:sortMode = 2 AND B.manga_id = (
 OR (:sortMode = 3 AND B.manga_id = (
     SELECT B2.manga_id
     FROM base B2
-    WHERE B2.remote_chapter_number >= 0
+    WHERE B2.chapter_number >= 0
     GROUP BY B2.manga_id
-    ORDER BY MAX(B2.remote_chapter_number) DESC, B2.manga_id
+    ORDER BY MAX(B2.chapter_number) DESC, B2.manga_id
     LIMIT 1
 ))
 -- chapter_priority first so PRIORITY mode comes back interleaved by source priority
 ORDER BY B.chapter_priority, B.manga_id, B.remote_order;
 
 getScanlatorsByMergeId:
-SELECT DISTINCT remote_scanlator
+SELECT DISTINCT remote_scanlators
 FROM (
     SELECT manga_id FROM merged_entry WHERE merge_id = ?
 ) AS M
@@ -296,17 +400,18 @@ WHERE is_syncing = 1;
 
 insert:
 INSERT INTO chapter(
-    manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, last_modified_at, version, is_syncing,
+    manga_id, remote_url, remote_name, remote_scanlators, remote_volume, remote_number,
+    remote_date_upload, remote_order, remote_memo, remote_language, remote_content_access, remote_unlock_at,
+    remote_note, remote_thumbnail, remote_stats, remote_has_music, user_read, user_bookmark, user_last_page_read, state_date_fetch,
+    last_modified_at, version, is_syncing,
     -- KNS -->
     user_bookmark_color
     -- KNS <--
 )
 VALUES (
-    :mangaId, :remoteUrl, :remoteName, :remoteScanlator, :remoteChapterNumber,
-    :remoteDateUpload, :remoteOrder, :remoteMemo, :userRead, :userBookmark,
-    :userLastPageRead, :stateDateFetch,
+    :mangaId, :remoteUrl, :remoteName, :remoteScanlators, :remoteVolume, :remoteNumber,
+    :remoteDateUpload, :remoteOrder, :remoteMemo, :remoteLanguage, :remoteContentAccess, :remoteUnlockAt,
+    :remoteNote, :remoteThumbnail, :remoteStats, :remoteHasMusic, :userRead, :userBookmark, :userLastPageRead, :stateDateFetch,
     -- KUN -->
     -- A sync restore inserts the payload's authoritative value, so its chapters must not look edited
     -- now: that would make the next delta re-upload the whole restored library. Every other insert
@@ -343,11 +448,19 @@ WHERE id = :chapterId;
 updateRemote:
 UPDATE chapter
 SET remote_name = :name,
-    remote_scanlator = coalesce(:scanlator, remote_scanlator),
-    remote_chapter_number = :chapterNumber,
+    remote_scanlators = :remoteScanlators,
+    remote_volume = :remoteVolume,
+    remote_number = :remoteNumber,
     remote_order = :sourceOrder,
     remote_date_upload = coalesce(:dateUpload, remote_date_upload),
-    remote_memo = :memo
+    remote_memo = :memo,
+    remote_language = :remoteLanguage,
+    remote_content_access = :remoteContentAccess,
+    remote_unlock_at = :remoteUnlockAt,
+    remote_note = :remoteNote,
+    remote_thumbnail = :remoteThumbnail,
+    remote_stats = :remoteStats,
+    remote_has_music = :remoteHasMusic
 WHERE id = :chapterId;
 
 updateFromBackup:
@@ -367,8 +480,16 @@ SET user_read = coalesce(:read, user_read),
     -- scanlator. dateFetch is gated instead: an ordinary restore of an older backup must not move
     -- the Updates feed chronology backwards, so the caller passes it only for sync restores.
     remote_name = :name,
-    remote_scanlator = :scanlator,
-    remote_chapter_number = :chapterNumber,
+    remote_scanlators = :remoteScanlators,
+    remote_volume = :remoteVolume,
+    remote_number = :remoteNumber,
+    remote_language = :remoteLanguage,
+    remote_content_access = :remoteContentAccess,
+    remote_unlock_at = :remoteUnlockAt,
+    remote_note = :remoteNote,
+    remote_thumbnail = :remoteThumbnail,
+    remote_stats = :remoteStats,
+    remote_has_music = :remoteHasMusic,
     state_date_fetch = coalesce(:dateFetch, state_date_fetch),
     -- KUN <--
     -- SY -->

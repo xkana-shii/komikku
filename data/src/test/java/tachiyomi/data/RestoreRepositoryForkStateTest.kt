@@ -19,6 +19,7 @@ import tachiyomi.data.track.TrackRepositoryImpl
 import tachiyomi.domain.backup.model.RestoredForkState
 import tachiyomi.domain.backup.model.RestoredManga
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.toMangaUpdate
 import kotlin.time.Instant
@@ -52,7 +53,7 @@ class RestoreRepositoryForkStateTest {
 
     @Test
     fun `a winning sync payload replaces the fork state, including clearing the override`() = runBlocking<Unit> {
-        insertManga(version = 1, blacklist = "url:/local", priority = "Local", override = 1)
+        insertManga(version = 1, blacklist = """["url:/local"]""", priority = """["Local"]""", override = 1)
 
         restore(
             isSync = true,
@@ -68,7 +69,7 @@ class RestoreRepositoryForkStateTest {
 
     @Test
     fun `a stale sync payload only adds blacklist entries and keeps local rules and override`() = runBlocking<Unit> {
-        insertManga(version = 6, lastModifiedAt = 20, blacklist = "url:/local", priority = "Local", override = 0)
+        insertManga(version = 6, lastModifiedAt = 20, blacklist = """["url:/local"]""", priority = """["Local"]""", override = 0)
 
         restore(
             isSync = true,
@@ -85,7 +86,7 @@ class RestoreRepositoryForkStateTest {
 
     @Test
     fun `an empty sync payload clears only when strictly newer`() = runBlocking<Unit> {
-        insertManga(version = 1, blacklist = "url:/local", priority = "Local")
+        insertManga(version = 1, blacklist = """["url:/local"]""", priority = """["Local"]""")
 
         restore(isSync = true, version = 1, state = state())
         mangaRepository.getMangaById(1).blacklistedChapters shouldBe listOf("url:/local")
@@ -97,7 +98,7 @@ class RestoreRepositoryForkStateTest {
 
     @Test
     fun `an ordinary restore adds blacklist entries and applies the rules it carries`() = runBlocking<Unit> {
-        insertManga(version = 9, blacklist = "url:/local", priority = "Local")
+        insertManga(version = 9, blacklist = """["url:/local"]""", priority = """["Local"]""")
 
         restore(
             isSync = false,
@@ -113,7 +114,7 @@ class RestoreRepositoryForkStateTest {
 
     @Test
     fun `a payload without fork state leaves everything untouched`() = runBlocking<Unit> {
-        insertManga(version = 1, blacklist = "url:/local", priority = "Local", override = 1)
+        insertManga(version = 1, blacklist = """["url:/local"]""", priority = """["Local"]""", override = 1)
 
         restore(isSync = true, version = 2, state = null)
 
@@ -231,7 +232,7 @@ class RestoreRepositoryForkStateTest {
     private fun chapter(url: String, bookmark: Boolean, color: Int, version: Long) = Chapter.create().copy(
         url = url,
         name = url,
-        chapterNumber = 1.0,
+        number = "1",
         bookmark = bookmark,
         bookmarkColor = color,
         version = version,
@@ -251,13 +252,13 @@ class RestoreRepositoryForkStateTest {
             """
             INSERT INTO manga(
                 id, source_id, remote_url, remote_title, remote_status, remote_update_strategy,
-                remote_memo, user_notes, user_reader_flags, user_chapter_flags,
+                remote_memo, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized, last_modified_at, version, is_syncing,
                 user_favorite_at, favorite_modified_at,
                 user_blacklisted_chapters, user_scanlator_priority, user_smart_merge_override
             ) VALUES (
                 1, 1, '/manga/1', 'Title', 0, 0,
-                X'7B7D', '', 0, 0,
+                X'7B7D', '[]', '[]', '[]', '{}', '{}', '', 0, 0,
                 0, 1, $lastModifiedAt, $version, 0,
                 1000, 500,
                 '$blacklist', '$priority', ${override ?: "NULL"}
@@ -272,10 +273,10 @@ class RestoreRepositoryForkStateTest {
             null,
             """
             INSERT INTO chapter(
-                manga_id, remote_url, remote_name, remote_chapter_number, remote_order, remote_memo,
+                manga_id, remote_url, remote_name, remote_number, remote_order, remote_memo, remote_scanlators, remote_content_access, remote_stats, remote_has_music,
                 user_read, user_bookmark, user_last_page_read, state_date_fetch, last_modified_at,
                 version, user_bookmark_color
-            ) VALUES (1, '$url', '$url', 1.0, 0, X'7B7D', 0, ${if (bookmark) 1 else 0}, 0, 1, 10, $version, $color)
+            ) VALUES (1, '$url', '$url', '1', 0, X'7B7D', '[]', 0, '{}', 0, 0, ${if (bookmark) 1 else 0}, 0, 1, 10, $version, $color)
             """.trimIndent(),
             0,
         ).await()

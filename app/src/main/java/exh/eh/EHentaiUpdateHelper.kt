@@ -21,6 +21,8 @@ import tachiyomi.domain.chapter.interactor.GetChapterByUrl
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.RemoveHistory
@@ -281,8 +283,15 @@ class EHentaiUpdateHelper(
                         },
                         dateFetch = chapter.dateFetch,
                         dateUpload = chapter.dateUpload,
-                        chapterNumber = -1.0,
-                        scanlator = null,
+                        volume = null,
+                        number = null,
+                        scanlators = emptyList(),
+                        language = null,
+                        contentAccess = ContentAccess.Open,
+                        note = null,
+                        thumbnail = null,
+                        stats = ChapterStats(),
+                        hasMusic = false,
                         sourceOrder = -1,
                         lastModifiedAt = 0,
                         version = 0,
@@ -296,19 +305,19 @@ class EHentaiUpdateHelper(
                 val newChapters = mutableListOf<Chapter>()
                 chapters.mapIndexed { index, chapter ->
                     val name = "v${index + 1}: " + chapter.name.substringAfter(" ")
-                    val chapterNumber = index + 1.0
+                    val chapterNumber = (index + 1).toString()
                     val sourceOrder = chapters.lastIndex - index.toLong()
                     when (chapter.id) {
                         -1L -> newChapters.add(
                             chapter.copy(
                                 name = name,
-                                chapterNumber = chapterNumber,
+                                number = chapterNumber,
                                 sourceOrder = sourceOrder,
                             ),
                         )
                         else -> {
                             val newName = name.takeUnless { chapter.name == it }
-                            val newChapterNumber = chapterNumber.takeUnless { chapter.chapterNumber == it }
+                            val newChapterNumber = chapterNumber.takeUnless { chapter.number == it }
                             val newSourceOrder = sourceOrder.takeUnless { chapter.sourceOrder == it }
                             // Only write when a field actually changed, so an unchanged chapter is not
                             // stamped as locally modified (which would churn the sync delta).
@@ -317,8 +326,15 @@ class EHentaiUpdateHelper(
                                     ChapterRemoteUpdate(
                                         id = chapter.id,
                                         name = newName ?: chapter.name,
-                                        scanlator = chapter.scanlator,
-                                        chapterNumber = newChapterNumber ?: chapter.chapterNumber,
+                                        volume = chapter.volume,
+                                        number = newChapterNumber ?: chapter.number,
+                                        scanlators = chapter.scanlators,
+                                        language = chapter.language,
+                                        contentAccess = chapter.contentAccess,
+                                        note = chapter.note,
+                                        thumbnail = chapter.thumbnail,
+                                        stats = chapter.stats,
+                                        hasMusic = chapter.hasMusic,
                                         dateUpload = chapter.dateUpload,
                                         sourceOrder = newSourceOrder ?: chapter.sourceOrder,
                                         memo = chapter.memo,

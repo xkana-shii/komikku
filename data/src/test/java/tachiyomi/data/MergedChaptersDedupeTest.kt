@@ -86,6 +86,50 @@ class MergedChaptersDedupeTest {
         }
     }
 
+    @Test
+    fun `lettered chapter numbers do not dedupe against the plain number`() {
+        runBlocking {
+            val driver = seededDriver(
+                MergeSettings.CHAPTER_SORT_PRIORITY,
+                listOf(
+                    Triple(1L, "/a10", "10"),
+                    Triple(2L, "/b10a", "10a"),
+                ),
+            )
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+
+                // 10a is 10.1 (letter a adds a tenth), so it is not the same chapter as 10.
+                chapters(database, MergeSettings.CHAPTER_SORT_PRIORITY) shouldContainExactly listOf("/a10", "/b10a")
+                libraryTotal(driver) shouldBe 2L
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `lettered and decimal chapter numbers dedupe as the same number`() {
+        runBlocking {
+            val driver = seededDriver(
+                MergeSettings.CHAPTER_SORT_PRIORITY,
+                listOf(
+                    Triple(1L, "/a10a", "10a"),
+                    Triple(2L, "/b10point1", "10.1"),
+                ),
+            )
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+
+                // Both are 10.1, so the higher priority child's chapter wins the dedupe.
+                chapters(database, MergeSettings.CHAPTER_SORT_PRIORITY) shouldContainExactly listOf("/a10a")
+                libraryTotal(driver) shouldBe 1L
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
     private suspend fun chapters(database: Database, sortMode: Int): List<String> = database.chapterQueries
         .getDedupedMergedChapters(
             mangaId = MERGE_ID,
@@ -101,7 +145,15 @@ class MergedChaptersDedupeTest {
     private suspend fun libraryTotal(driver: SqlDriver): Long =
         driver.scalarLong("SELECT totalCount FROM libraryView WHERE id = $MERGE_ID") ?: -1L
 
-    private suspend fun seededDriver(sortMode: Int): SqlDriver {
+    private suspend fun seededDriver(
+        sortMode: Int,
+        chapters: List<Triple<Long, String, String>> = listOf(
+            Triple(1L, "/a1", "1"),
+            Triple(1L, "/a2", "2"),
+            Triple(2L, "/b1", "1"),
+            Triple(2L, "/b3", "3"),
+        ),
+    ): SqlDriver {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also {
             Database.Schema.create(it).await()
         }
@@ -115,10 +167,9 @@ class MergedChaptersDedupeTest {
         driver.insertMerge(mergeId = MERGE_ID, sortMode = sortMode)
         driver.insertReference(mergeId = MERGE_ID, mangaId = 1L, priority = 1)
         driver.insertReference(mergeId = MERGE_ID, mangaId = 2L, priority = 2)
-        driver.insertChapter(mangaId = 1L, url = "/a1", number = "1")
-        driver.insertChapter(mangaId = 1L, url = "/a2", number = "2")
-        driver.insertChapter(mangaId = 2L, url = "/b1", number = "1")
-        driver.insertChapter(mangaId = 2L, url = "/b3", number = "3")
+        chapters.forEach { (mangaId, url, number) ->
+            driver.insertChapter(mangaId = mangaId, url = url, number = number)
+        }
         return driver
     }
 
@@ -138,14 +189,12 @@ class MergedChaptersDedupeTest {
                 remote_memo, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized, remote_cover,
                 state_cover_last_modified, last_modified_at, version, is_syncing,
-                user_favorite_at, favorite_modified_at
-            ) VALUES (
+                user_favorite_at, favorite_modified_at, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                 $id, $sourceId, '$url', 'Title', 0, 0,
                 '{}', '', 0, 0,
                 0, 1, NULL,
                 123, 1, 1, 0,
-                1000, 500
-            )
+                1000, 500, '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
         )
     }
@@ -175,14 +224,12 @@ class MergedChaptersDedupeTest {
         execute(
             """
             INSERT INTO chapter(
-                manga_id, remote_url, remote_name, remote_chapter_number, remote_order,
+                manga_id, remote_url, remote_name, remote_number, remote_order,
                 remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch,
-                last_modified_at, version, is_syncing
-            ) VALUES (
-                $mangaId, '$url', '$url', $number, 0,
+                last_modified_at, version, is_syncing, remote_scanlators, remote_content_access, remote_stats, remote_has_music) VALUES (
+                $mangaId, '$url', '$url', '$number', 0,
                 X'7B7D', 0, 0, 0, 1000,
-                10, 1, 0
-            )
+                10, 1, 0, '[]', 0, '{}', 0)
             """.trimIndent(),
         )
     }

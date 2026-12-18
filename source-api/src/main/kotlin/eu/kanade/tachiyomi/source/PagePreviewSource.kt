@@ -29,7 +29,12 @@ data class PagePreviewPage(
 data class PagePreviewInfo(
     val index: Int,
     val imageUrl: String,
+    // a stable identifier for this page preview
     val cacheKey: String = imageUrl,
+    // url of chapter this page is in, not needed if it's a one-shot or uses the latest chapter
+    val chapterUrl: String? = null,
+    // The 1-based page number within [chapterUrl]
+    val chapterPage: Int? = null,
     @Transient
     private val _progress: MutableStateFlow<Int>? = null,
 ) : ProgressListener {
@@ -38,6 +43,7 @@ data class PagePreviewInfo(
     constructor(index: Int, imageUrl: String) : this(index = index, imageUrl = imageUrl, _progress = null)
     // KUN <--
     constructor(index: Int, imageUrl: String, cacheKey: String) : this(index, imageUrl, cacheKey, null)
+    constructor(index: Int, imageUrl: String, cacheKey: String, chapterUrl: String, chapterPage: Int) : this(index, imageUrl, cacheKey, chapterUrl, chapterPage, null)
 
     @Transient
     val progress = _progress?.asStateFlow()

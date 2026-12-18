@@ -82,7 +82,7 @@ class MangaUpdatesApi(
             .use {
                 if (it.code == 200) {
                     track.status = status
-                    track.last_chapter_read = 1.0
+                    track.last_chapter_read = if (hasReadChapters) 1.0 else 0.0
                 }
             }
         // KUN <--

@@ -419,8 +419,8 @@ class ChapterRecognitionTest {
     @Test
     fun `Numbers from the source are kept`() {
         val chapters = listOf(
-            Chapter.create().copy(name = "Vol.1 Chapter 3", chapterNumber = 7.0),
-            Chapter.create().copy(name = "Chapter 2", chapterNumber = -1.0),
+            Chapter.create().copy(name = "Vol.1 Chapter 3", number = "7"),
+            Chapter.create().copy(name = "Chapter 2", number = Chapter.NAN),
         )
 
         ChapterRecognition.parseChapterNumbers("", chapters) shouldBe
@@ -430,18 +430,18 @@ class ChapterRecognitionTest {
     // KNS -->
     @Test
     fun `A date is no chapter number`() {
-        ChapterRecognition.parseChapterNumber("", "March 6th") shouldBe -1.0
-        ChapterRecognition.parseChapterNumber("", "March 6th Notice") shouldBe -1.0
-        ChapterRecognition.parseChapterNumber("", "Season Comeback 6/15") shouldBe -1.0
-        ChapterRecognition.parseChapterNumber("", "6 June update") shouldBe -1.0
+        parseChapterNumber("", "March 6th") shouldBe -1.0
+        parseChapterNumber("", "March 6th Notice") shouldBe -1.0
+        parseChapterNumber("", "Season Comeback 6/15") shouldBe -1.0
+        parseChapterNumber("", "6 June update") shouldBe -1.0
     }
 
     @Test
     fun `A chapter named after a date keeps its chapter number`() {
-        ChapterRecognition.parseChapterNumber("", "Ch. 6") shouldBe 6.0
-        ChapterRecognition.parseChapterNumber("", "Chapter 6: Beginning") shouldBe 6.0
-        ChapterRecognition.parseChapterNumber("", "Chapter 7: March 6th") shouldBe 7.0
-        ChapterRecognition.parseChapterNumber("", "Chapter 10.5") shouldBe 10.5
+        parseChapterNumber("", "Ch. 6") shouldBe 6.0
+        parseChapterNumber("", "Chapter 6: Beginning") shouldBe 6.0
+        parseChapterNumber("", "Chapter 7: March 6th") shouldBe 7.0
+        parseChapterNumber("", "Chapter 10.5") shouldBe 10.5
     }
 
     @Test
@@ -460,7 +460,13 @@ class ChapterRecognitionTest {
      * Asserts the numbers recognized for chapters with the given names, listed from the most to the least recent.
      */
     private fun assertNumbers(mangaTitle: String, vararg expected: Pair<String, ChapterNumbering>) {
-        val chapters = expected.map { (name, _) -> Chapter.create().copy(name = name, chapterNumber = -1.0) }
+        val chapters = expected.map { (name, _) -> Chapter.create().copy(name = name, number = Chapter.NAN) }
         ChapterRecognition.parseChapterNumbers(mangaTitle, chapters) shouldBe expected.map { it.second }
     }
+
+    // KNS -->
+    private fun parseChapterNumber(mangaTitle: String, name: String): Double =
+        ChapterRecognition.parseChapterNumbers(mangaTitle, listOf(Chapter.create().copy(name = name)))
+            .single().chapter?.let(ChapterRecognition::toDouble) ?: -1.0
+    // KNS <--
 }

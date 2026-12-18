@@ -14,6 +14,8 @@ import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.data.updates.UpdatesRepositoryImpl
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import kotlin.time.Instant
 
@@ -85,7 +87,7 @@ class MangaUserOverridesTest {
                 // The accessors fall back to the source values.
                 manga.title shouldBe "Source title"
                 manga.genre shouldBe listOf("Source genre")
-                manga.status shouldBe 0L
+                manga.status shouldBe MangaStatus.Unknown
                 // Fields the clear did not touch keep their override.
                 manga.userAuthor shouldBe "Edited author"
             } finally {
@@ -154,8 +156,19 @@ class MangaUserOverridesTest {
                         artist = "New source artist",
                         description = "New source description",
                         genre = listOf("New genre"),
-                        status = 1L,
+                        status = MangaStatus.Ongoing,
                         thumbnailUrl = "https://source.example/new.jpg",
+                        altTitles = emptyList(),
+                        banner = null,
+                        language = null,
+                        originalLanguage = null,
+                        contentRating = null,
+                        rating = null,
+                        preferredReadingMode = null,
+                        externalLinks = emptyList(),
+                        extraInfo = emptyList(),
+                        trackers = emptyMap(),
+                        stats = MangaStats(),
                         updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
                         memo = kotlinx.serialization.json.JsonObject(emptyMap()),
                         initialized = true,
@@ -208,13 +221,16 @@ class MangaUserOverridesTest {
                 remote_status, remote_update_strategy, remote_memo, user_notes,
                 user_reader_flags, user_chapter_flags, state_chapter_fetch_interval,
                 state_initialized, remote_cover, state_cover_last_modified,
-                last_modified_at, version, is_syncing, user_favorite_at, favorite_modified_at
+                last_modified_at, version, is_syncing, user_favorite_at, favorite_modified_at,
+                remote_alt_titles, remote_external_links, remote_extra_info,
+                remote_trackers, remote_stats
             ) VALUES (
-                1, 1, '/manga/1', 'Source title', 'Source author', 'Source genre',
+                1, 1, '/manga/1', 'Source title', 'Source author', '["Source genre"]',
                 0, 0, '{}', '',
                 0, 0, 0,
                 1, 'https://source.example/cover.jpg', 123,
-                10, 1, 0, 1000, 500
+                10, 1, 0, 1000, 500,
+                '[]', '[]', '[]', '{}', '{}'
             )
             """.trimIndent(),
             0,
@@ -226,15 +242,17 @@ class MangaUserOverridesTest {
             null,
             """
             INSERT INTO chapter(
-                id, manga_id, remote_url, remote_name, remote_chapter_number,
+                id, manga_id, remote_url, remote_name, remote_scanlators, remote_number,
                 remote_order, remote_memo, user_read, user_bookmark,
                 user_last_page_read, state_date_fetch,
-                remote_date_upload, last_modified_at, version, is_syncing
+                remote_date_upload, last_modified_at, version, is_syncing,
+                remote_content_access, remote_stats, remote_has_music
             ) VALUES (
-                1, 1, '/manga/1/1', 'Chapter 1', 1.0,
+                1, 1, '/manga/1/1', 'Chapter 1', '[]', '1',
                 1, '{}', 0, 0,
                 0, 2000,
-                2000, 10, 1, 0
+                2000, 10, 1, 0,
+                0, '{}', 0
             )
             """.trimIndent(),
             0,

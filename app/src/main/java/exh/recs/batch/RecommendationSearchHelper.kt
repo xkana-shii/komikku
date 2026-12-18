@@ -40,6 +40,7 @@ import tachiyomi.domain.track.model.Track
 import java.io.Serializable
 import java.util.Collections
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -91,9 +92,9 @@ class RecommendationSearchHelper(
         try {
             // Take wake + wifi locks
             ignore { wakeLock?.release() }
-            wakeLock = ignore { context.createPartialWakeLock("tsy:RecommendationSearchWakelock") }
+            wakeLock = ignore { context.createPartialWakeLock("tsy:RecommendationSearchWakelock").apply { acquire(WAKE_LOCK_TIMEOUT) } }
             ignore { wifiLock?.release() }
-            wifiLock = ignore { context.createWifiLock("tsy:RecommendationSearchWifiLock") }
+            wifiLock = ignore { context.createWifiLock("tsy:RecommendationSearchWifiLock").apply { acquire() } }
 
             // Map of results grouped by recommendation source
             val resultsMap = Collections.synchronizedMap(mutableMapOf<String, SearchResults>())
@@ -140,7 +141,11 @@ class RecommendationSearchHelper(
                                 )
                             }.results.addAll(mangas)
                         } catch (_: NoResultsException) {
-                        } catch (e: Exception) {
+                            // KMK -->
+                            // Throwable, not Exception: an Error from an extension (TODO(), a class missing from the
+                            // app) would end the whole search and crash the app
+                        } catch (e: Throwable) {
+                            // KMK <--
                             logger()?.e("Error while fetching recommendations for $recSourceId", e)
                         }
                     }
@@ -226,6 +231,10 @@ class RecommendationSearchHelper(
             // Fallback to smart search otherwise
             smartSearchEngine.smartSearch(libraryManga, manga.title) != null
         }
+    }
+
+    companion object {
+        private val WAKE_LOCK_TIMEOUT = 15.minutes.inWholeMilliseconds
     }
 }
 

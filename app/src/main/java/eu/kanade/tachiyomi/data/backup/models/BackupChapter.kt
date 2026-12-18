@@ -9,6 +9,10 @@ import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
 import mihon.core.common.extensions.toJsonObject
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.model.ChapterThumbnail
+import tachiyomi.domain.chapter.model.ContentAccess
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import kotlin.time.Instant
 
 @Serializable
@@ -41,13 +45,44 @@ class BackupChapter(
     /** Legacy Fillermark of old-fork backups; only read, converted into a blacklist entry. */
     @ProtoNumber(15) var fillermark: Boolean = false,
     // KNS <--
+    // KNS --> Komi-kun numbers these 14-25; 14 and 15 are this fork's shipped fields, so they move to the reserved block
+    @ProtoNumber(10100) var volume: String? = null,
+    @ProtoNumber(10101) var number: String? = null,
+    @ProtoNumber(10102) var scanlators: List<String> = emptyList(),
+    @ProtoNumber(10103) var language: String? = null,
+    @ProtoNumber(10104) var contentAccess: Int = 0,
+    @ProtoNumber(10105) var note: String? = null,
+    @ProtoNumber(10106) var unlockAt: Long? = null,
+    @ProtoNumber(10107) var thumbnailUrl: String? = null,
+    @ProtoNumber(10108) var thumbnailAspectRatio: Double = 1.0,
+    @ProtoNumber(10109) var views: Long? = null,
+    @ProtoNumber(10110) var likes: Long? = null,
+    @ProtoNumber(10111) var hasMusic: Boolean = false,
+    // KNS <--
 ) {
     fun toChapterImpl(): Chapter {
         return Chapter.create().copy(
             url = this@BackupChapter.url,
             name = this@BackupChapter.name,
-            chapterNumber = this@BackupChapter.chapterNumber.toDouble(),
-            scanlator = this@BackupChapter.scanlator,
+            volume = this@BackupChapter.volume?.takeIf(Chapter.numberPattern::matches),
+            number = this@BackupChapter.number?.takeIf(Chapter.numberPattern::matches)
+                ?: ChapterRecognition.fromDouble(this@BackupChapter.chapterNumber.toDouble()),
+            scanlators = this@BackupChapter.scanlators.ifEmpty { listOfNotNull(this@BackupChapter.scanlator) }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct(),
+            language = this@BackupChapter.language,
+            contentAccess = ContentAccess.of(
+                this@BackupChapter.contentAccess,
+                this@BackupChapter.unlockAt?.let(Instant::fromEpochMilliseconds),
+            ),
+            note = this@BackupChapter.note,
+            thumbnail = ChapterThumbnail.of(this@BackupChapter.thumbnailUrl, this@BackupChapter.thumbnailAspectRatio),
+            stats = ChapterStats(
+                views = this@BackupChapter.views?.takeIf { it >= 0 },
+                likes = this@BackupChapter.likes?.takeIf { it >= 0 },
+            ),
+            hasMusic = this@BackupChapter.hasMusic,
             read = this@BackupChapter.read,
             bookmark = this@BackupChapter.bookmark,
             // Only untrusted source of this value, and a truncating narrow can land negative
@@ -70,6 +105,18 @@ fun Chapter.toBackupChapter() = BackupChapter(
     name = name,
     chapterNumber = chapterNumber.toFloat(),
     scanlator = scanlator,
+    volume = volume,
+    number = number,
+    scanlators = scanlators,
+    language = language,
+    contentAccess = contentAccess.code,
+    unlockAt = (contentAccess as? ContentAccess.Scheduled)?.unlockAt?.toEpochMilliseconds(),
+    note = note,
+    thumbnailUrl = thumbnail?.url,
+    thumbnailAspectRatio = thumbnail?.aspectRatio ?: 1.0,
+    views = stats.views,
+    likes = stats.likes,
+    hasMusic = hasMusic,
     read = read,
     bookmark = bookmark,
     lastPageRead = lastPageRead.toLong(),

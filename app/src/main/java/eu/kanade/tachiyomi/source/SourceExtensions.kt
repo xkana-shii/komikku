@@ -5,12 +5,15 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.browse.components.languageMark
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.online.HttpSource
+import exh.log.xLogE
 import exh.source.EH_PACKAGE
 import exh.source.LOCAL_SOURCE_PACKAGE
 import exh.source.isEhBasedSource
 import mihon.app.di.appGraph
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
@@ -76,7 +79,7 @@ private fun getMergedSourcesString(
                 // KMK -->
                 source.isLocalOrStub() -> source.toString()
                 // KMK <--
-                source.lang !in enabledLangs ->
+                source.legacyLang !in enabledLangs ->
                     // KMK -->
                     // KNS -->
                     "${source.name} (${languageMark(source.lang, showFlags)})"
@@ -109,7 +112,7 @@ fun Source.isLocalOrStub(): Boolean = isLocal() || this is StubSource
  * no such [toString], and the default one changes on every launch, which would move its downloads.
  */
 val Source.displayName: String
-    get() = if (this is HttpSource || isLocalOrStub()) toString() else "$name (${lang.uppercase()})"
+    get() = if (this is HttpSource || isLocalOrStub()) toString() else "$name (${legacyLang.uppercase()})"
 
 // KMK -->
 suspend fun Source.isIncognitoModeEnabled(incognitoExtensions: Set<String>? = null): Boolean {
@@ -119,5 +122,37 @@ suspend fun Source.isIncognitoModeEnabled(incognitoExtensions: Set<String>? = nu
         else -> Injekt.get<ExtensionManager>().getExtensionPackage(id)
     }
     return extensionPackage in (incognitoExtensions ?: Injekt.get<SourcePreferences>().incognitoExtensions.get())
+}
+// KMK <--
+
+// KMK -->
+/**
+ * The source's filters, or none when the extension fails to build them, which would otherwise crash browsing the
+ * source. Throwable, not Exception, so an Error (TODO(), a class missing from the app) is caught too.
+ */
+fun Source.getFilterListOrEmpty(): FilterList = try {
+    getFilterList()
+} catch (e: Throwable) {
+    xLogE("Failed to get the filters of $name ($lang, $id)", e)
+    FilterList()
+}
+
+/**
+ * The source's [HttpSource.baseUrl], or null when the extension fails to give it, which would otherwise crash the
+ * screen reading it. Throwable, not Exception, so an Error (TODO(), a class missing from the app) is caught too.
+ */
+fun HttpSource.baseUrlOrNull(): String? = try {
+    baseUrl
+} catch (e: Throwable) {
+    xLogE("Failed to get the URL of $name ($lang, $id)", e)
+    null
+}
+
+/** The source's [HttpSource.getHomeUrl], or null when the extension fails to give it, like [baseUrlOrNull]. */
+fun HttpSource.getHomeUrlOrNull(): String? = try {
+    getHomeUrl()
+} catch (e: Throwable) {
+    xLogE("Failed to get the home page URL of $name ($lang, $id)", e)
+    null
 }
 // KMK <--

@@ -55,7 +55,16 @@ fun sourcesTab(
             AppBar.Action(
                 title = stringResource(MR.strings.action_global_search),
                 icon = MaterialSymbols.Rounded.TravelExplore,
-                onClick = { navigator.push(GlobalSearchRoute(smartSearchConfig?.origTitle ?: "")) },
+                onClick = {
+                    // KUN -->
+                    navigator.push(
+                        GlobalSearchRoute(
+                            smartSearchConfig?.origTitle ?: "",
+                            titleDerived = smartSearchConfig != null,
+                        ),
+                    )
+                    // KUN <--
+                },
             ),
             // KMK -->
             AppBar.Action(

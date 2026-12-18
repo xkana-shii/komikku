@@ -12,6 +12,8 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.browse.source.SourcesScreen
+import exh.log.xLogE
+import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,9 @@ class SmartSearchViewModel(
     @Assisted private val config: SmartSearchConfig,
     private val networkToLocalManga: NetworkToLocalManga,
     private val sourceManager: SourceManager,
+    // KUN -->
+    private val titleFilterPreferences: TitleFilterPreferences,
+    // KUN <--
 ) : ViewModel() {
 
     @AssistedFactory
@@ -38,7 +43,12 @@ class SmartSearchViewModel(
 
     val state: StateFlow<SmartSearchViewModel.SearchResults?>
         field = MutableStateFlow<SmartSearchViewModel.SearchResults?>(null)
-    private val smartSearchEngine = SmartSourceSearchEngine(null)
+    // KUN -->
+    private val smartSearchEngine = SmartSourceSearchEngine(
+        null,
+        titleFilter = { sourceId, title -> titleFilterPreferences.filter(title, sourceId) },
+    )
+    // KUN <--
 
     /** Null until the source has been resolved. */
     val source: StateFlow<Source?>
@@ -57,10 +67,23 @@ class SmartSearchViewModel(
                 } else {
                     SearchResults.NotFound
                 }
-            } catch (e: Exception) {
+                // KMK -->
+                // Throwable, not Exception: an Error from the extension's search (TODO(), a class missing from the app)
+                // would crash the app
+            } catch (e: Throwable) {
+                // KMK <--
                 if (e is CancellationException) {
                     throw e
                 } else {
+                    // KMK -->
+                    // Only a generic error is shown, so log an Error's stack trace
+                    if (e is Error) {
+                        this@SmartSearchViewModel.xLogE(
+                            "Smart search failed in ${source.name} (${source.lang}, ${source.id})",
+                            e,
+                        )
+                    }
+                    // KMK <--
                     SearchResults.Error
                 }
             }

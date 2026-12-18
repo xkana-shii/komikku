@@ -11,4 +11,5 @@ data class BackupSource(
     @EncodeDefault
     @ProtoNumber(2) var sourceId: Long = 0,
     // SY <--
+    @ProtoNumber(3) var language: String = "",
 )

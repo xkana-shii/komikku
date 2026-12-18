@@ -30,6 +30,7 @@ import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.DuplicateKey
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
@@ -153,7 +154,7 @@ class MangaRepositoryImpl(
     // KNS <--
 
     override suspend fun getUpcomingManga(
-        statuses: Set<Long>,
+        statuses: Set<MangaStatus>,
         excludedCategories: List<Long>,
         includedCategories: List<Long>,
     ): Flow<List<Manga>> {
@@ -181,6 +182,16 @@ class MangaRepositoryImpl(
             false
         }
     }
+
+    // KUN -->
+    override suspend fun raiseVersions(categorized: Boolean, tracked: Boolean, customized: Boolean) {
+        database.transaction {
+            if (categorized) database.mangaQueries.raiseVersionOfCategorized()
+            if (tracked) database.mangaQueries.raiseVersionOfTracked()
+            if (customized) database.mangaQueries.raiseVersionOfCustomized()
+        }
+    }
+    // KUN <--
 
     override suspend fun deleteNonLibraryManga(sourceIds: List<Long>, keepReadManga: Boolean) {
         database.mangaQueries.deleteNonLibraryManga(sourceIds, keepReadManga.toLong())
@@ -285,6 +296,17 @@ class MangaRepositoryImpl(
                 coverLastModified = update.coverLastModified,
                 updateStrategy = update.updateStrategy,
                 memo = update.memo,
+                remoteAltTitles = update.altTitles,
+                remoteBanner = update.banner,
+                remoteLanguage = update.language,
+                remoteContentRating = update.contentRating,
+                remoteRating = update.rating,
+                remoteReadingMode = update.preferredReadingMode?.code?.toLong(),
+                remoteOriginalLanguage = update.originalLanguage,
+                remoteExternalLinks = update.externalLinks,
+                remoteExtraInfo = update.extraInfo,
+                remoteTrackers = update.trackers,
+                remoteStats = update.stats,
                 mangaId = update.id,
             )
             true
@@ -329,7 +351,7 @@ class MangaRepositoryImpl(
                     remoteCover = it.ogThumbnailUrl,
                     remoteDescription = it.ogDescription,
                     remoteGenre = it.ogGenre,
-                    remoteStatus = it.ogStatus,
+                    remoteStatus = MangaStatus.fromCode(it.ogStatus.toInt()),
                     // SY <--
                     userFavoriteAt = if (it.favorite) it.dateAdded else null,
                     stateChapterLastUpdate = it.lastUpdate,
@@ -341,6 +363,17 @@ class MangaRepositoryImpl(
                     stateCoverLastModified = it.coverLastModified,
                     remoteUpdateStrategy = it.updateStrategy,
                     remoteMemo = it.memo,
+                    remoteAltTitles = it.altTitles,
+                    remoteBanner = it.banner,
+                    remoteLanguage = it.language,
+                    remoteContentRating = it.contentRating,
+                    remoteRating = it.rating,
+                    remoteReadingMode = it.preferredReadingMode?.code?.toLong(),
+                    remoteOriginalLanguage = it.originalLanguage,
+                    remoteExternalLinks = it.externalLinks,
+                    remoteExtraInfo = it.extraInfo,
+                    remoteTrackers = it.trackers,
+                    remoteStats = it.stats,
                     // SY -->
                     updateTitle = it.ogTitle.isNotBlank(),
                     updateCover = !it.ogThumbnailUrl.isNullOrBlank(),

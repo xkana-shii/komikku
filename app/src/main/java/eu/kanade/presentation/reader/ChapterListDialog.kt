@@ -120,6 +120,10 @@ fun ChapterListDialog(
                     readProgress = null,
                     scanlator = chapterItem.chapter.scanlator,
                     sourceName = null,
+                    // KUN -->
+                    thumbnail = null,
+                    thumbnailRatio = 1f,
+                    // KUN <--
                     read = chapterItem.chapter.read,
                     bookmark = chapterItem.chapter.bookmark,
                     selected = false,

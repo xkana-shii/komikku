@@ -180,14 +180,12 @@ class RestoreRepositoryMangaFieldsTest {
                 remote_description, remote_status, remote_update_strategy, remote_memo,
                 user_notes, user_reader_flags, user_chapter_flags, state_chapter_fetch_interval,
                 state_initialized, remote_cover, state_cover_last_modified, last_modified_at,
-                version, is_syncing, user_favorite_at, favorite_modified_at
-            ) VALUES (
+                version, is_syncing, user_favorite_at, favorite_modified_at, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                 1, 1, '/manga/1', 'Title', '$LOCAL_AUTHOR', '$LOCAL_ARTIST',
                 '$LOCAL_DESCRIPTION', 0, 0, '{}',
                 '', 0, 0, 0,
                 1, '$LOCAL_COVER', 123, 10,
-                1, 0, 1000, 500
-            )
+                1, 0, 1000, 500, '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
             0,
         ).await()

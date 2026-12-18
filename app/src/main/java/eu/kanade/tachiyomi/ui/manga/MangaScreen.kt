@@ -44,6 +44,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import dev.zacsweers.metrox.viewmodel.metroViewModel
+import eu.kanade.domain.manga.model.PagePreview
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
@@ -91,6 +92,7 @@ import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
+import exh.log.xLogE
 import exh.pagepreview.PagePreviewScreen
 import exh.recs.RecommendsArgs
 import exh.recs.RecommendsRoute
@@ -401,7 +403,11 @@ fun MangaDetailContent(
         // KNS <--
         onRefresh = viewModel::fetchAllFromSource,
         onContinueReading = { continueReading(context, viewModel.getNextUnreadChapter()) },
-        onSearch = { query, global -> performSearch(navigator, resultEventBus, query, global) },
+        // KUN -->
+        onSearch = { query, global, titleDerived ->
+            performSearch(navigator, resultEventBus, query, global, titleDerived = titleDerived)
+        },
+        // KUN <--
         // KMK -->
         // Search the library instead of the source: the same request `performSearch` sends when the
         // previous route is Home.
@@ -463,8 +469,8 @@ fun MangaDetailContent(
                 smartSearchConfig,
             )
         },
-        onOpenPagePreview = { page ->
-            openPagePreview(context, successState.chapters.minByOrNull { it.chapter.sourceOrder }?.chapter, page)
+        onOpenPagePreview = {
+            openPagePreview(context, successState.chapters, it)
         },
         onMorePreviewsClicked = { openMorePagePreviews(navigator, successState.manga) },
         // SY <--
@@ -636,7 +642,12 @@ fun MangaDetailContent(
                 duplicates = dialog.duplicates,
                 onDismissRequest = onDismissRequest,
                 onConfirm = { viewModel.toggleFavorite(onRemoved = {}, checkDuplicate = false) },
-                onOpenManga = { navigator.push(MangaRoute(it.id)) },
+                // KUN -->
+                onOpenManga = {
+                    onDismissRequest()
+                    navigator.push(MangaRoute(it.id))
+                },
+                // KUN <--
                 onMigrate = { viewModel.showMigrateDialog(it) },
                 // KMK -->
                 targetManga = dialog.manga,
@@ -669,6 +680,7 @@ fun MangaDetailContent(
             // KNS <--
             onSortModeChanged = viewModel::setSorting,
             onDisplayModeChanged = viewModel::setDisplayMode,
+            onChapterThumbnailChanged = viewModel::setChapterThumbnail,
             onSetAsDefault = viewModel::setCurrentSettingsAsDefault,
             onResetToDefault = viewModel::resetToDefaultSettings,
             scanlatorFilterActive = successState.scanlatorFilterActive,
@@ -779,7 +791,14 @@ fun MangaDetailContent(
                 }
             EditMergedSettingsDialog(
                 viewModel = mergedVM,
-                onMangaClick = { navigator.push(MangaRoute(it.mangaId ?: return@EditMergedSettingsDialog)) },
+                // KUN -->
+                onMangaClick = {
+                    val mangaId = it.mangaId ?: return@EditMergedSettingsDialog
+                    mergedVM.markStale()
+                    viewModel.dismissDialog()
+                    navigator.push(MangaRoute(mangaId))
+                },
+                // KUN <--
                 onDismissRequest = viewModel::dismissDialog,
                 // KUN -->
                 // Opening an entry from the settings sheet is upstream's `onMangaClick` now;
@@ -840,7 +859,14 @@ private fun getMangaUrl(manga_: Manga?, source_: Source?): String? {
 
     return try {
         source.getMangaUrl(manga.toSManga())
-    } catch (_: Exception) {
+        // KMK -->
+        // Throwable, not Exception: an Error from the extension (TODO(), a class missing from the app) would crash
+        // the app when opening the title, sharing it or opening it in WebView
+    } catch (e: Throwable) {
+        if (e is Error) {
+            source.xLogE("Failed to get the URL of ${manga.title} from ${source.name} (${source.lang}, ${source.id})", e)
+        }
+        // KMK <--
         null
     }
 }
@@ -875,9 +901,14 @@ private fun performSearch(
     resultEventBus: ResultEventBus,
     query: String,
     global: Boolean,
+    // KUN -->
+    titleDerived: Boolean = false,
+    // KUN <--
 ) {
     if (global) {
-        navigator.push(GlobalSearchRoute(query))
+        // KUN -->
+        navigator.push(GlobalSearchRoute(query, titleDerived = titleDerived))
+        // KUN <--
         return
     }
 
@@ -888,13 +919,21 @@ private fun performSearch(
             resultEventBus.sendResult<TabEvent>(TabEvent.Library(query = query))
         }
         is BrowseSourceRoute -> {
+            // KNS --> keep the fork's stack handling (pop back to the previous route)
             navigator.popTo { it == previous }
-            resultEventBus.sendResult(BrowseSearchEvent(query))
+            // KNS <--
+            // KUN -->
+            resultEventBus.sendResult(BrowseSearchEvent(query, titleDerived = titleDerived))
+            // KUN <--
         }
         // SY -->
         is SourceFeedRoute -> {
+            // KNS -->
             navigator.popTo { it == previous }
-            navigator.push(BrowseSourceRoute(previous.sourceId, query))
+            // KNS <--
+            // KUN -->
+            navigator.push(BrowseSourceRoute(previous.sourceId, query, titleDerived = titleDerived))
+            // KUN <--
         }
         // SY <--
     }
@@ -938,9 +977,11 @@ private fun performGenreSearch(
  */
 @Suppress("LocalVariableName")
 private fun copyMangaUrl(context: Context, manga_: Manga?, source_: Source?) {
-    val manga = manga_ ?: return
-    val source = source_ as? HttpSource ?: return
-    val url = source.getMangaUrl(manga.toSManga())
+    // KMK -->
+    // Through getMangaUrl, which catches the extension's failure (an Error such as TODO(), a class missing from
+    // the app) that would crash the app here
+    val url = getMangaUrl(manga_, source_) ?: return
+    // KMK <--
     context.copyToClipboard(url, url)
 }
 
@@ -1035,8 +1076,15 @@ private fun openMorePagePreviews(navigator: Navigator, manga: Manga) {
     navigator.push(PagePreviewRoute(manga.id))
 }
 
-private fun openPagePreview(context: Context, chapter: Chapter?, page: Int) {
-    chapter ?: return
+private fun openPagePreview(context: Context, chapters: List<ChapterList.Item>, preview: PagePreview) {
+    val chapter =
+        preview.chapterUrl
+            ?.let { chapterUrl ->
+                chapters.find { it.chapter.url == chapterUrl }?.chapter
+            }
+            ?: chapters.minByOrNull { it.chapter.sourceOrder }?.chapter
+            ?: return
+    val page = (preview.chapterPage ?: preview.index) - 1
     context.startActivity(ReaderActivity.newIntent(context, chapter.mangaId, chapter.id, page))
 }
 // SY <--

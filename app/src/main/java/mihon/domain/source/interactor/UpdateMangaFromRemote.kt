@@ -12,8 +12,11 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.domain.manga.model.toDomain
 import mihon.domain.source.models.RemoteMangaUpdate
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
@@ -21,6 +24,7 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
@@ -126,33 +130,39 @@ class UpdateMangaFromRemote(
                     fetchChapters = updateChapters,
                 )
             }
-            val remoteManga = if (updateDetails) {
-                update.manga
-            } else {
-                manga.toSManga().apply { memo = update.manga.memo }
-            }
-            awaitUpdateFromSource(manga, remoteManga, manualFetch)
-            // SY -->
-            val newChapters = if (source is MergedSource) {
-                source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
-                // KMK -->
-                // KUN --> upstream 27cee4dfc3 renamed `fetchChapters` to `updateChapters`
-            } else if (!updateChapters && update.chapters.isEmpty()) {
-                // KUN <--
-                // Chapters weren't fetched, so these are the manga's DB chapters, not the source's: none means
-                // the manga hasn't fetched any yet, not that the source has none. Syncing them would only throw
-                // NoChaptersException after the details above were saved.
-                emptyList()
-                // KMK <--
-            } else {
-                // SY <--
-                syncChaptersWithSource.await(
-                    rawSourceChapters = update.chapters,
-                    manga = manga,
-                    source = source,
-                    manualFetch = manualFetch,
-                    fetchWindow = fetchWindow,
-                )
+            val newChapters = coroutineScope {
+                val sourceChapters = async { update.chapters() }
+                val fetchedManga = update.manga()
+                val remoteManga = if (updateDetails) {
+                    fetchedManga
+                } else {
+                    manga.toSManga().apply { memo = fetchedManga.memo }
+                }
+                val language = (remoteManga.language?.takeIf { it.isNotEmpty() } ?: source.language).lowercase()
+                awaitUpdateFromSource(manga, remoteManga, language, manualFetch)
+                val fetchedChapters = sourceChapters.await()
+                // SY -->
+                if (source is MergedSource) {
+                    source.fetchChaptersAndSync(manga.copy(language = language), downloadChapters = manualFetch)
+                    // KMK -->
+                    // KUN --> upstream 27cee4dfc3 renamed `fetchChapters` to `updateChapters`
+                } else if (!updateChapters && fetchedChapters.isEmpty()) {
+                    // KUN <--
+                    // Chapters weren't fetched, so these are the manga's DB chapters, not the source's: none means
+                    // the manga hasn't fetched any yet, not that the source has none. Syncing them would only throw
+                    // NoChaptersException after the details above were saved.
+                    emptyList()
+                    // KMK <--
+                } else {
+                    // SY <--
+                    syncChaptersWithSource.await(
+                        rawSourceChapters = fetchedChapters,
+                        manga = manga.copy(language = language),
+                        source = source,
+                        manualFetch = manualFetch,
+                        fetchWindow = fetchWindow,
+                    )
+                }
             }
             // KNS -->
             // After the source update, so the tracker metadata is what the entry ends up with. Best effort and
@@ -165,7 +175,11 @@ class UpdateMangaFromRemote(
             // KNS <--
             val updatedManga = mangaRepository.getMangaById(manga.id)
             Result.success(RemoteMangaUpdate(manga = updatedManga, newChapters = newChapters))
-        } catch (e: Exception) {
+            // KMK -->
+            // Throwable, not Exception: an Error from the extension (TODO(), a class missing from the app) would escape
+            // the Result and crash the callers that only read it, such as adding a title to the library from browse
+        } catch (e: Throwable) {
+            // KMK <--
             logcat(LogPriority.ERROR, e)
             Result.failure(e)
         }
@@ -180,6 +194,7 @@ class UpdateMangaFromRemote(
     private suspend fun awaitUpdateFromSource(
         localManga: Manga,
         remoteManga: SManga,
+        language: String,
         manualFetch: Boolean,
     ): Boolean {
         val remoteTitle = try {
@@ -225,9 +240,20 @@ class UpdateMangaFromRemote(
                 author = remoteManga.author,
                 artist = remoteManga.artist,
                 description = remoteManga.description,
-                genre = remoteManga.getGenres(),
+                genre = remoteManga.genres.ifEmpty { null },
                 thumbnailUrl = thumbnailUrl,
-                status = remoteManga.status.toLong(),
+                altTitles = remoteManga.altTitles,
+                banner = remoteManga.banner?.takeIf { it.isNotEmpty() },
+                language = language,
+                contentRating = remoteManga.contentRating?.toDomain(),
+                rating = remoteManga.rating?.toDomain(),
+                preferredReadingMode = remoteManga.readingMode?.toDomain(),
+                originalLanguage = remoteManga.originalLanguage?.ifEmpty { null }?.lowercase(),
+                externalLinks = remoteManga.externalLinks.toDomain(),
+                extraInfo = remoteManga.extraInfo.toDomain(),
+                trackers = remoteManga.trackers.toDomain(),
+                stats = remoteManga.stats.toDomain(),
+                status = MangaStatus.fromCode(remoteManga.status),
                 updateStrategy = remoteManga.update_strategy,
                 initialized = true,
                 memo = remoteManga.memo,

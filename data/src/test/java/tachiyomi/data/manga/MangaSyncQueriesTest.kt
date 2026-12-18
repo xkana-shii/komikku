@@ -198,6 +198,87 @@ class MangaSyncQueriesTest {
         }
     }
 
+    // KUN -->
+    @Test
+    fun `raising the versions of categorized manga puts exactly those in the next delta`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = MangaRepositoryImpl(database)
+                driver.insertManga(id = 1, inLibrary = true)
+                driver.insertManga(id = 2, inLibrary = true)
+                driver.execute("INSERT INTO category(id, name, `order`, flags) VALUES (1, 'A', 0, 0)")
+                driver.execute("INSERT INTO manga_category(manga_id, category_id) VALUES (1, 1)")
+                driver.execute("UPDATE manga SET last_modified_at = 100")
+                val categorizedAt = driver.versionOf(database, 1)
+                val otherAt = driver.versionOf(database, 2)
+                database.mangaQueries.getMangasModifiedSince(101, MangaMapper::mapManga).awaitAsList().shouldBeEmpty()
+
+                repository.raiseVersions(categorized = true, tracked = false, customized = false)
+
+                driver.versionOf(database, 1) shouldBe categorizedAt + 1
+                driver.versionOf(database, 2) shouldBe otherAt
+                database.mangaQueries.getMangasModifiedSince(101, MangaMapper::mapManga).awaitAsList()
+                    .map { it.id } shouldContainExactly listOf(1L)
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `raising the versions of tracked and customized manga leaves the others alone`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = MangaRepositoryImpl(database)
+                driver.insertManga(id = 1, inLibrary = true)
+                driver.insertManga(id = 2, inLibrary = true)
+                driver.insertManga(id = 3, inLibrary = true)
+                driver.execute(
+                    """
+                    INSERT INTO manga_track (
+                        id, manga_id, tracker_id, remote_id, remote_url, library_id, title,
+                        last_chapter_read, total_chapters, status, score, start_date, finish_date, private
+                    ) VALUES (1, 1, 1, 7, '', NULL, 't', 0, 0, 0, 0, NULL, NULL, 0)
+                    """.trimIndent(),
+                )
+                driver.execute("UPDATE manga SET user_title = 'Mine' WHERE id = 2")
+                val before = listOf(1L, 2L, 3L).map { driver.versionOf(database, it) }
+
+                repository.raiseVersions(categorized = false, tracked = true, customized = true)
+
+                val after = listOf(1L, 2L, 3L).map { driver.versionOf(database, it) }
+                after shouldBe listOf(before[0] + 1, before[1] + 1, before[2])
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `raising no versions changes nothing`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = MangaRepositoryImpl(database)
+                driver.insertManga(id = 1, inLibrary = true)
+                driver.execute("UPDATE manga SET user_title = 'Mine' WHERE id = 1")
+                val before = driver.versionOf(database, 1)
+
+                repository.raiseVersions(categorized = false, tracked = false, customized = false)
+
+                driver.versionOf(database, 1) shouldBe before
+            } finally {
+                driver.close()
+            }
+        }
+    }
+    // KUN <--
+
     private suspend fun newDriver(): SqlDriver {
         return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also {
             Database.Schema.create(it).await()
@@ -215,8 +296,10 @@ class MangaSyncQueriesTest {
             INSERT INTO manga (
                 id, source_id, remote_url, remote_title, remote_status, remote_update_strategy, remote_memo,
                 user_favorite_at, user_notes, user_reader_flags, user_chapter_flags,
-                state_chapter_fetch_interval, state_initialized
-            ) VALUES ($id, 1, '/m$id', 'm$id', 0, 0, X'7B7D', $favoriteAt, '', 0, 0, 0, 0)
+                state_chapter_fetch_interval, state_initialized,
+                remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats
+            ) VALUES ($id, 1, '/m$id', 'm$id', 0, 0, X'7B7D', $favoriteAt, '', 0, 0, 0, 0,
+                '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
         )
     }

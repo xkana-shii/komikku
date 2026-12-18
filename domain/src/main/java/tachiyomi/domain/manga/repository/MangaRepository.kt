@@ -5,6 +5,7 @@ import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.DuplicateKey
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
@@ -47,12 +48,17 @@ interface MangaRepository {
     // KNS <--
 
     suspend fun getUpcomingManga(
-        statuses: Set<Long>,
+        statuses: Set<MangaStatus>,
         excludedCategories: List<Long>,
         includedCategories: List<Long>,
     ): Flow<List<Manga>>
 
     suspend fun resetViewerFlags(): Boolean
+
+    // KUN -->
+    /** Makes the next sync upload, as the newer copy, every manga that holds one of these parts. */
+    suspend fun raiseVersions(categorized: Boolean, tracked: Boolean, customized: Boolean)
+    // KUN <--
 
     suspend fun deleteNonLibraryManga(sourceIds: List<Long>, keepReadManga: Boolean)
 

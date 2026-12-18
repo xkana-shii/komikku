@@ -229,14 +229,12 @@ class RestoreRepositoryFavoriteModifiedAtTest {
                 remote_memo, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized, remote_cover,
                 state_cover_last_modified, last_modified_at, version, is_syncing,
-                user_favorite_at, favorite_modified_at
-            ) VALUES (
+                user_favorite_at, favorite_modified_at, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                 1, 1, '/manga/1', 'Title', 0, 0,
                 '{}', '', 0, 0,
                 0, 1, 'https://example.com/cover.jpg',
                 123, 10, 1, 0,
-                ${if (favorite) "1000" else "NULL"}, ${favoriteModifiedAt ?: "NULL"}
-            )
+                ${if (favorite) "1000" else "NULL"}, ${favoriteModifiedAt ?: "NULL"}, '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
             0,
         ).await()

@@ -26,19 +26,21 @@ object DatabaseBindings {
     fun providesDatabase(driver: SqlDriver): Database {
         return Database(
             driver = driver,
-            chapterAdapter = Chapter.Adapter(
-                remote_date_uploadAdapter = InstantColumnAdapter,
-                remote_memoAdapter = MemoColumnAdapter,
-                user_last_page_readAdapter = IntColumnAdapter,
-                state_date_fetchAdapter = InstantColumnAdapter,
-            ),
             historyAdapter = History.Adapter(
                 read_atAdapter = InstantColumnAdapter,
             ),
             mangaAdapter = Manga.Adapter(
                 remote_genreAdapter = StringListColumnAdapter,
+                remote_statusAdapter = MangaStatusColumnAdapter,
                 remote_update_strategyAdapter = UpdateStrategyColumnAdapter,
                 remote_memoAdapter = MemoColumnAdapter,
+                remote_alt_titlesAdapter = StringListColumnAdapter,
+                remote_content_ratingAdapter = ContentRatingColumnAdapter,
+                remote_ratingAdapter = MangaRatingColumnAdapter,
+                remote_external_linksAdapter = ExternalLinksColumnAdapter,
+                remote_extra_infoAdapter = ExtraInfoColumnAdapter,
+                remote_trackersAdapter = MangaTrackersColumnAdapter,
+                remote_statsAdapter = MangaStatsColumnAdapter,
                 user_favorite_atAdapter = InstantColumnAdapter,
                 // SY -->
                 user_genreAdapter = StringListColumnAdapter,
@@ -51,6 +53,16 @@ object DatabaseBindings {
                 user_scanlator_priorityAdapter = StringListColumnAdapter,
                 user_scanlator_range_rulesAdapter = StringListColumnAdapter,
                 // KNS <--
+            ),
+            chapterAdapter = Chapter.Adapter(
+                remote_scanlatorsAdapter = StringListColumnAdapter,
+                remote_unlock_atAdapter = InstantColumnAdapter,
+                remote_thumbnailAdapter = ChapterThumbnailColumnAdapter,
+                remote_statsAdapter = ChapterStatsColumnAdapter,
+                remote_date_uploadAdapter = InstantColumnAdapter,
+                remote_memoAdapter = MemoColumnAdapter,
+                user_last_page_readAdapter = IntColumnAdapter,
+                state_date_fetchAdapter = InstantColumnAdapter,
             ),
             manga_trackAdapter = Manga_track.Adapter(
                 start_dateAdapter = InstantColumnAdapter,

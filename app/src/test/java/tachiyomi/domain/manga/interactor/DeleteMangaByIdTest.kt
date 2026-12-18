@@ -96,14 +96,12 @@ class DeleteMangaByIdTest {
                     remote_memo, user_notes, user_reader_flags, user_chapter_flags,
                     state_chapter_fetch_interval, state_initialized, remote_cover,
                     state_cover_last_modified, last_modified_at, version, is_syncing,
-                    user_favorite_at, favorite_modified_at
-                ) VALUES (
+                    user_favorite_at, favorite_modified_at, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                     $id, $sourceId, '$url', 'Title', 0, 0,
                     '{}', '', 0, 0,
                     0, 1, NULL,
                     123, 10, 1, 0,
-                    NULL, NULL
-                )
+                    NULL, NULL, '[]', '[]', '[]', '{}', '{}')
                 """.trimIndent(),
                 0,
             ).await()

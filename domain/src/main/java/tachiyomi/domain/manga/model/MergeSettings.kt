@@ -7,6 +7,7 @@ data class MergeSettings(
     val mangaId: Long,
     val chapterSortMode: Int,
     val infoMangaId: Long?,
+    val copyReadState: Boolean,
 ) {
     companion object {
         // KUN -->

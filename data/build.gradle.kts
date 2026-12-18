@@ -17,6 +17,7 @@ android {
             create("Database") {
                 packageName.set("tachiyomi.data")
                 dialect(libs.sqldelight.dialects.sql)
+                module(libs.sqldelight.sqliteJsonModule)
                 schemaOutputDirectory.set(project.file("./src/main/sqldelight"))
                 generateAsync.set(true)
             }

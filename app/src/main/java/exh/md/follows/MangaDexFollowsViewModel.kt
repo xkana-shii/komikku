@@ -19,11 +19,10 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.ExhPreferences
-import exh.source.getMainSource
+import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -78,12 +77,18 @@ class MangaDexFollowsViewModel(
     insertFeedSavedSearch: InsertFeedSavedSearch,
     reorderSavedSearch: ReorderSavedSearch,
     getExhSavedSearch: GetExhSavedSearch,
+    // KUN -->
+    titleFilterPreferences: TitleFilterPreferences,
+    // KUN <--
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : BrowseSourceViewModel(
     sourceId = sourceId,
     listingQuery = null,
     filtersJson = null,
     savedSearch = null,
+    // KUN -->
+    titleDerived = false,
+    // KUN <--
     appScope = appScope,
     sourceManager = sourceManager,
     sourcePreferences = sourcePreferences,
@@ -112,6 +117,9 @@ class MangaDexFollowsViewModel(
     insertFeedSavedSearch = insertFeedSavedSearch,
     reorderSavedSearch = reorderSavedSearch,
     getExhSavedSearch = getExhSavedSearch,
+    // KUN -->
+    titleFilterPreferences = titleFilterPreferences,
+    // KUN <--
 ) {
 
     @AssistedFactory
@@ -122,7 +130,7 @@ class MangaDexFollowsViewModel(
     }
 
     override fun createSourcePagingSource(source: Source, query: String, filters: FilterList): SourcePagingSource {
-        return MangaDexFollowsPagingSource(source.getMainSource() as MangaDex)
+        return MangaDexFollowsPagingSource(/* KMK --> */ source /* KMK <-- */)
     }
 
     override fun Flow<Manga>.combineMetadata(metadata: RaisedSearchMetadata?): Flow<Pair<Manga, RaisedSearchMetadata?>> {

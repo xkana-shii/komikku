@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.ChapterVisibility
 import tachiyomi.domain.chapter.service.chapterUrlBlacklistKey
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -55,8 +56,8 @@ class UpdatesVisibilityFilterTest {
         mangaId = 1,
         url = "/$id",
         name = "Chapter $number",
-        chapterNumber = number,
-        scanlator = scanlator,
+        number = ChapterRecognition.fromDouble(number),
+        scanlators = listOfNotNull(scanlator),
     )
 
     private fun update(mangaId: Long, chapterId: Long) = UpdatesWithRelations(

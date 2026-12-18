@@ -189,7 +189,11 @@ abstract class BaseTracker(
             track.toDomainTrack(idRequired = false)?.let {
                 upsertTrack.await(it)
             }
-        } catch (e: Exception) {
+            // KMK -->
+            // Throwable, not Exception: Komga and Suwayomi update through the extension (its client, its headers),
+            // where an Error (TODO(), a class missing from the app) would crash the app when editing the track
+        } catch (e: Throwable) {
+            // KMK <--
             logcat(LogPriority.ERROR, e) { "Failed to update remote track data id=$id" }
             withContext(Dispatchers.Main) {
                 context.toast(e.message)

@@ -154,8 +154,10 @@ import mihon.core.navigation.SourceFeedRoute
 import mihon.core.navigation.TrackInfoDialogRoute
 import mihon.core.navigation.WhatsNewRoute
 import mihon.core.navigation.appEntries
+import mihon.core.navigation.predictiveBackPop
 import mihon.core.navigation.rememberNavigator
 import mihon.core.navigation.rememberOverlaySheetSceneStrategy
+import mihon.core.navigation.rememberPredictiveBackNavEntryDecorator
 import mihon.core.navigation.rememberTwoPaneSettingsSceneStrategy
 import mihon.data.cache.ChapterCache
 import mihon.domain.database.repository.DatabaseRepository
@@ -453,13 +455,12 @@ class MainActivity : BaseActivity() {
                             sceneStrategies = listOf(twoPaneStrategy, overlaySheetSceneStrategy),
                             transitionSpec = { materialSharedAxisX(forward = true, slideDistance = slideDistance) },
                             popTransitionSpec = { materialSharedAxisX(forward = false, slideDistance = slideDistance) },
-                            predictivePopTransitionSpec = {
-                                materialSharedAxisX(forward = false, slideDistance = slideDistance)
-                            },
+                            predictivePopTransitionSpec = { predictiveBackPop() },
                             entryDecorators = listOf(
                                 rememberSaveableStateHolderNavEntryDecorator(),
                                 rememberViewModelStoreNavEntryDecorator(),
                                 resultEventBusNavEntryDecorator,
+                                rememberPredictiveBackNavEntryDecorator(navigator),
                             ),
                             entryProvider = entryProvider {
                                 appEntries()
@@ -873,7 +874,7 @@ class MainActivity : BaseActivity() {
                     it is ModelDownloadState.Completed || it is ModelDownloadState.Failed
                 }
             }
-            if (terminal is ModelDownloadState.Failed) context.toast(KUNMR.strings.ocr_not_ready)
+            if (terminal is ModelDownloadState.Failed) context.toast(KMR.strings.ocr_not_ready)
             // The selected release is installed now, so a queue that `ResumeOcrQueue` declined for
             // want of it must not wait for the next launch: kick the run. Nothing runs on a queue
             // without runnable work — `doWork` re-applies every gate before it touches anything.

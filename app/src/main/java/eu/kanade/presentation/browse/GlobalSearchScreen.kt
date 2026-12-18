@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchViewModel
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -154,7 +155,7 @@ internal fun GlobalSearchContent(
                             } ?: ""
                             ),
                     // KMK <--
-                    subtitle = LocaleHelper.getLocalizedDisplayName(source.lang),
+                    subtitle = LocaleHelper.getLocalizedDisplayName(source.legacyLang),
                     onClick = { onClickSource(source) },
                     modifier = Modifier.animateItem(),
                 ) {

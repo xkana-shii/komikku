@@ -4,6 +4,7 @@ package eu.kanade.tachiyomi.data.backup.restore.restorers
 import app.cash.sqldelight.async.coroutines.await
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import eu.kanade.tachiyomi.data.backup.create.creators.SavedSearchBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import io.kotest.matchers.shouldBe
@@ -136,6 +137,74 @@ class SavedSearchRestorerTest {
         savedSearchRestorer.restoreSavedSearches(payload)
 
         savedSearchRepository.getBySourceId(1L).size shouldBe 1
+    }
+
+    @Test
+    fun `the backup's search order is applied on restore`() = withHarness {
+        savedSearchRestorer.restoreSavedSearches(
+            listOf(
+                BackupSavedSearch(name = "A", source = 1L, order = 2),
+                BackupSavedSearch(name = "B", source = 1L, order = 0),
+                BackupSavedSearch(name = "C", source = 1L, order = 1),
+            ),
+        )
+
+        savedSearchRepository.getBySourceId(1L).map { it.name } shouldBe listOf("B", "C", "A")
+    }
+
+    @Test
+    fun `a backup older than the order field restores in its listed order`() = withHarness {
+        savedSearchRestorer.restoreSavedSearches(
+            listOf(
+                BackupSavedSearch(name = "B", source = 1L),
+                BackupSavedSearch(name = "A", source = 1L),
+                BackupSavedSearch(name = "C", source = 1L),
+            ),
+        )
+
+        savedSearchRepository.getBySourceId(1L).map { it.name } shouldBe listOf("B", "A", "C")
+    }
+
+    @Test
+    fun `restoring over existing searches rearranges them into the backup's order`() = withHarness {
+        listOf("A", "B", "C").forEach { savedSearchRepository.upsert(1L, it, null, null) }
+
+        savedSearchRestorer.restoreSavedSearches(
+            listOf(
+                BackupSavedSearch(name = "C", source = 1L, order = 0),
+                BackupSavedSearch(name = "A", source = 1L, order = 1),
+                BackupSavedSearch(name = "B", source = 1L, order = 2),
+            ),
+        )
+
+        savedSearchRepository.getBySourceId(1L).map { it.name } shouldBe listOf("C", "A", "B")
+    }
+
+    @Test
+    fun `a partial delta does not reorder unrelated saved searches`() = withHarness {
+        listOf("A", "B", "C").forEach { savedSearchRepository.upsert(1L, it, null, null) }
+
+        // A v2 delta carries only the searches that changed; its position among the listed ones must
+        // not move the others. Old code renumbered the payload first, turning [A, B, C] into [B, A, C].
+        savedSearchRestorer.restoreSavedSearches(
+            listOf(BackupSavedSearch(name = "B", query = "updated", source = 1L, order = 1)),
+            orderIsComplete = false,
+        )
+
+        val row = savedSearchRepository.getBySourceId(1L).single { it.name == "B" }
+        row.query shouldBe "updated"
+        savedSearchRepository.getBySourceId(1L).map { it.name } shouldBe listOf("A", "B", "C")
+    }
+
+    @Test
+    fun `the saved search backup carries the stored order`() = withHarness {
+        val ids = listOf("A", "B", "C").map { savedSearchRepository.upsert(1L, it, null, null) }
+        savedSearchRepository.updateAllOrders(ids.reversed(), 1L)
+
+        val backup = SavedSearchBackupCreator(savedSearchRepository)()
+
+        backup.map { it.name } shouldBe listOf("C", "B", "A")
+        backup.map { it.order } shouldBe listOf(0L, 1L, 2L)
     }
 }
 // KUN <--

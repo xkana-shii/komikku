@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.ChapterVisibility
 import tachiyomi.domain.chapter.service.chapterUrlBlacklistKey
 import tachiyomi.domain.history.model.HistoryWithRelations
@@ -123,7 +124,7 @@ class HistoryVisibleCountsTest {
     }
 
     private fun chapter(id: Long, read: Boolean, number: Double = id.toDouble(), scanlator: String? = null) =
-        Chapter.create().copy(id = id, mangaId = 1, url = "/$id", chapterNumber = number, read = read, scanlator = scanlator)
+        Chapter.create().copy(id = id, mangaId = 1, url = "/$id", number = ChapterRecognition.fromDouble(number), read = read, scanlators = listOfNotNull(scanlator))
 
     private fun entry(mangaId: Long, total: Long, read: Long) = HistoryWithRelations(
         id = mangaId,

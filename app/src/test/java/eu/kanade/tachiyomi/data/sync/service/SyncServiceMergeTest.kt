@@ -5,6 +5,7 @@ import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -25,7 +26,8 @@ class SyncServiceMergeTest {
 
     private val service = object : SyncService(mockk(), Json, syncPreferences) {
         // KUN --> this fork's sync protocol needs the full/delta flag and returns a SyncResult
-        override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult = error("not used by this test")
+        override suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean, knownFields: String?): SyncResult =
+            error("not used by this test")
         // KUN <--
 
         fun merge(local: Backup, remote: Backup) = mergeSyncData(SyncData(backup = local), SyncData(backup = remote))
@@ -98,5 +100,24 @@ class SyncServiceMergeTest {
         val remote = manga(favorite = false, version = 3, favoriteModifiedAt = 100)
 
         mergedManga(local, remote).favorite shouldBe false
+    }
+
+    @Test
+    fun `a merged saved search keeps the local reorder while remote-only searches insert`() {
+        // The local device moved Reading to position 2; the older remote snapshot still has it at 1
+        // with different content. Local order/content must survive, while a search only the remote
+        // carries is inserted with the order the remote sent.
+        val local = BackupSavedSearch(name = "Reading", query = "local", filterList = "[]", source = 7L, order = 2)
+        val remote = BackupSavedSearch(name = "Reading", query = "remote", filterList = "[]", source = 7L, order = 1)
+        val remoteOnly = BackupSavedSearch(name = "Remote only", query = "new", filterList = "[]", source = 7L, order = 4)
+
+        val merged = service.merge(
+            local = Backup(backupSavedSearches = listOf(local)),
+            remote = Backup(backupSavedSearches = listOf(remote, remoteOnly)),
+        ).backup!!.backupSavedSearches
+
+        merged.size shouldBe 2
+        merged.single { it.name == "Reading" } shouldBe local
+        merged.single { it.name == "Remote only" } shouldBe remoteOnly
     }
 }

@@ -56,10 +56,13 @@ internal fun MigrateMangaDialog(
     val scope = rememberCoroutineScope()
 
     val viewModel = metroViewModel<MigrateDialogViewModel>()
-    LaunchedEffect(current, target) {
+    // KUN -->
+    LaunchedEffect(current.id, target.id) {
         viewModel.init(current, target)
     }
-    val state by viewModel.state.collectAsState()
+    val rawState by viewModel.state.collectAsState()
+    val state = rawState.visibleFor(current, target) ?: return
+    // KUN <--
 
     if (state.isMigrated) return
 
@@ -94,10 +97,7 @@ internal fun MigrateMangaDialog(
             ) {
                 TextButton(
                     onClick = {
-                        // KMK -->
-                        // Allow `migrate` mangas when using `Bulk-favorite`
-                        // onDismissRequest()
-                        // KMK <--
+                        onDismissRequest()
                         onClickTitle()
                     },
                 ) {
@@ -109,8 +109,11 @@ internal fun MigrateMangaDialog(
                 TextButton(
                     onClick = {
                         scope.launch(Dispatchers.IO) {
-                            viewModel.migrateManga(replace = false)
-                            withContext(Dispatchers.Main) { onComplete() }
+                            // KUN -->
+                            if (viewModel.migrateManga(current, target, replace = false)) {
+                                withContext(Dispatchers.Main) { onComplete() }
+                            }
+                            // KUN <--
                         }
                     },
                 ) {
@@ -119,8 +122,11 @@ internal fun MigrateMangaDialog(
                 TextButton(
                     onClick = {
                         scope.launch(Dispatchers.IO) {
-                            viewModel.migrateManga(replace = true)
-                            withContext(Dispatchers.Main) { onComplete() }
+                            // KUN -->
+                            if (viewModel.migrateManga(current, target, replace = true)) {
+                                withContext(Dispatchers.Main) { onComplete() }
+                            }
+                            // KUN <--
                         }
                     },
                 ) {
@@ -183,23 +189,31 @@ class MigrateDialogViewModel(
         }
     }
 
-    suspend fun migrateManga(replace: Boolean) {
+    // KUN -->
+    suspend fun migrateManga(current: Manga, target: Manga, replace: Boolean): Boolean {
         val currentState = state.value
-        val current = currentState.current ?: return
-        val target = currentState.target ?: return
+        if (!currentState.matches(current, target)) return false
         // KMK -->
         // sourcePreference.migrationFlags().set(currentState.selectedFlags)
         // KMK <--
-        state.update { it.copy(isMigrating = true) }
+        state.update { if (it.matches(current, target)) it.copy(isMigrating = true) else it }
         try {
             migrateManga(current, target, replace, /* KMK --> */ currentState.selectedFlags /* KMK <-- */)
-            state.update { it.copy(isMigrating = false, isMigrated = true) }
+            val stillCurrent = state.value.matches(current, target)
+            if (stillCurrent) {
+                state.update { it.copy(isMigrating = false, isMigrated = true) }
+            }
+            return stillCurrent
             // KMK -->
         } catch (_: Throwable) {
-            state.update { it.copy(isMigrating = false, isMigrated = false) }
+            if (state.value.matches(current, target)) {
+                state.update { it.copy(isMigrating = false, isMigrated = false) }
+            }
+            return false
             // KMK <--
         }
     }
+    // KUN <--
 
     data class State(
         val current: Manga? = null,
@@ -208,5 +222,15 @@ class MigrateDialogViewModel(
         val selectedFlags: Set<MigrationFlag> = emptySet(),
         val isMigrating: Boolean = false,
         val isMigrated: Boolean = false,
-    )
+    ) {
+        // KUN -->
+        fun matches(current: Manga, target: Manga): Boolean {
+            return this.current?.id == current.id && this.target?.id == target.id
+        }
+
+        fun visibleFor(current: Manga, target: Manga): State? {
+            return takeIf { it.matches(current, target) }
+        }
+        // KUN <--
+    }
 }

@@ -16,7 +16,7 @@ val backupFeedMapper =
             source = source,
             global = global,
             savedSearch = if (savedSearch != null && name != null) {
-                backupSavedSearchMapper(savedSearch, source, name, query, filtersJson)
+                backupSavedSearchMapper(savedSearch, source, name, query, filtersJson, 0)
             } else {
                 null
             },

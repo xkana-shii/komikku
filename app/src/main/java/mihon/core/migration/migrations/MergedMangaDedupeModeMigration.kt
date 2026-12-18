@@ -35,6 +35,7 @@ class MergedMangaDedupeModeMigration(
                 mergeId = mergeId,
                 chapterSortMode = (settings.chapterSortMode - 1).coerceAtLeast(0),
                 infoMangaId = settings.infoMangaId,
+                copyReadState = settings.copyReadState,
             )
         }
         // KUN <--

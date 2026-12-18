@@ -1,0 +1,46 @@
+// KUN -->
+package mihon.core.migration.migrations
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.source.online.all.Hitomi
+import exh.source.HITOMI_OLD_ID
+import mihon.core.migration.Migration
+import mihon.core.migration.MigrationContext
+import tachiyomi.core.common.preference.getAndSet
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.source.repository.SourceMigrationRepository
+
+/**
+ * Moves the library of the pre-delegation in-app Hitomi source to the delegated Hitomi source
+ * (the first delegated id, the same id the backup restore migration uses). Unlike the E-Hentai and
+ * NHentai migrations, the old and new source can both already hold the same gallery: the merge
+ * operation canonicalises the URL and folds the colliding rows, their children, user fields, merge
+ * entries and saved searches instead of failing on `UNIQUE(source_id, remote_url)`.
+ */
+@Inject
+@ContributesIntoSet(AppScope::class)
+class DelegateHitomiMigration(
+    private val sourceMigrationRepository: SourceMigrationRepository,
+    private val sourcePreferences: SourcePreferences,
+) : Migration {
+    // KNS --> Komi-kun's 90; this fork already shipped MoveAutoScrollSettingsMigration at 90
+    override val version: Float = 91f
+    // KNS <--
+
+    override suspend fun invoke(migrationContext: MigrationContext): Boolean = withIOContext {
+        val delegatedId = Hitomi.HITOMI_SOURCE_IDS.first()
+        sourceMigrationRepository.migrateHitomiSource(newId = delegatedId, oldId = HITOMI_OLD_ID)
+
+        val oldId = HITOMI_OLD_ID.toString()
+        if (oldId in sourcePreferences.pinnedSources.get()) {
+            sourcePreferences.pinnedSources.getAndSet { pinned ->
+                pinned.minus(oldId).plus(delegatedId.toString())
+            }
+        }
+        return@withIOContext true
+    }
+}
+// KUN <--

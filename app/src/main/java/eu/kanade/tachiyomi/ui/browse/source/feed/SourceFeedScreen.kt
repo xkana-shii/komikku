@@ -26,6 +26,7 @@ import eu.kanade.presentation.browse.components.SourceFeedDeleteDialog
 import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.baseUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.browse.SourceFilterDialog
@@ -137,13 +138,19 @@ fun SourceFeedScreen(sourceId: Long) {
                 navigateUp = { navigator.pop() },
                 onWebViewClick = {
                     val httpSource = source as HttpSource
-                    navigator.push(
-                        WebViewRoute(
-                            url = httpSource.baseUrl,
-                            initialTitle = httpSource.name,
-                            sourceId = httpSource.id,
-                        ),
-                    )
+                    // KMK -->
+                    // An extension that fails to give its URL would crash the app
+                    val url = httpSource.baseUrlOrNull()
+                    if (url != null) {
+                        // KMK <--
+                        navigator.push(
+                            WebViewRoute(
+                                url = url,
+                                initialTitle = httpSource.name,
+                                sourceId = httpSource.id,
+                            ),
+                        )
+                    }
                 }.takeIf { source is HttpSource },
                 onToggleIncognito = viewModel::toggleIncognitoMode,
                 onSourceSettingClick = {

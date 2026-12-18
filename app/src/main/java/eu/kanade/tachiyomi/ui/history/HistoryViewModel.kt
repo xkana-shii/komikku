@@ -16,8 +16,12 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.sync.SyncStateBumper
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.presentation.history.HistoryUiModel
+import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.lang.toLocalDate
+import eu.kanade.tachiyomi.util.removeCovers
+import komikun.entryfixes.DuplicateEntryFixes
+import komikun.entryfixes.DuplicateRemovalContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -91,6 +95,7 @@ class HistoryViewModel(
     // KMK <--
     // KUN -->
     private val syncStateBumper: SyncStateBumper,
+    private val coverCache: CoverCache,
     // KUN <--
 ) : ViewModel() {
 
@@ -390,6 +395,42 @@ class HistoryViewModel(
     fun showMigrateDialog(target: Manga, current: Manga) {
         dialog.update { Dialog.Migrate(target = target, current = current) }
     }
+
+    // KUN -->
+    fun removeDuplicateFromLibrary(manga: Manga) {
+        viewModelScope.launch {
+            val currentDialog = dialog.value as? Dialog.DuplicateManga ?: return@launch
+            val result = DuplicateEntryFixes.removeDuplicate(
+                duplicates = currentDialog.duplicates,
+                target = currentDialog.manga,
+                candidate = manga,
+                unfavorite = { candidate ->
+                    if (updateManga.awaitUpdateFavorite(candidate.id, false)) {
+                        candidate.removeCovers(coverCache)
+                        true
+                    } else {
+                        false
+                    }
+                },
+            )
+            if (!result.removed) return@launch
+            val stillCurrent = dialog.value as? Dialog.DuplicateManga ?: return@launch
+            if (stillCurrent.manga.id != currentDialog.manga.id) return@launch
+            val remaining = DuplicateEntryFixes.withoutDuplicate(stillCurrent.duplicates, stillCurrent.manga, manga)
+            when (DuplicateEntryFixes.continuation(remaining, bulk = false)) {
+                DuplicateRemovalContinuation.Stay -> dialog.update {
+                    if (it is Dialog.DuplicateManga && it.manga.id == currentDialog.manga.id) {
+                        it.copy(duplicates = remaining)
+                    } else {
+                        it
+                    }
+                }
+                DuplicateRemovalContinuation.Dismiss -> dialog.update { null }
+                is DuplicateRemovalContinuation.ContinueBulk -> dialog.update { null }
+            }
+        }
+    }
+    // KUN <--
 
     private fun showChangeCategoryDialog(manga: Manga) {
         viewModelScope.launch {

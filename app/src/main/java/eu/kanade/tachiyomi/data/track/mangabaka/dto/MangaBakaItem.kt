@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 private val TITLE_PRIORITIES = listOf("en", "ja-Latn", "ja", "ko-Latn", "ko", "zh-Latn", "zh")
+private val COMPLETED_STATUSES = setOf("completed", "cancelled")
 
 @Serializable
 data class MangaBakaItemResult(
@@ -78,6 +79,11 @@ data class MangaBakaItem(
             ?: titles?.firstOrNull()?.title
             ?: "ID: $id - Could not find name! (report on the MangaBaka Discord)"
     }
+
+    // KNS --> the finished series' chapter count (0 while it is still releasing), from the lenient count readers above
+    val finishedChapterCount: Long
+        get() = if (status in COMPLETED_STATUSES) chapterCount() ?: 0 else 0
+    // KNS <--
 }
 
 // KNS -->

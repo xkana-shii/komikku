@@ -21,6 +21,8 @@ import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.util.removeCovers
+import komikun.entryfixes.DuplicateEntryFixes
+import komikun.entryfixes.DuplicateRemovalContinuation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
@@ -479,11 +481,77 @@ class BulkFavoriteViewModel(
         setDialog(Dialog.Migrate(target = manga, current = duplicate))
     }
 
-    private fun setDialog(dialog: Dialog?) {
+    // KUN -->
+    fun removeDuplicateFromLibrary(manga: Manga) {
+        viewModelScope.launch {
+            val currentDialog = state.value.dialog ?: return@launch
+            when (currentDialog) {
+                is Dialog.AddDuplicateManga -> removeDuplicateFromSingleDialog(currentDialog, manga)
+                is Dialog.BulkAllowDuplicate -> removeDuplicateFromBulkDialog(currentDialog, manga)
+                else -> {}
+            }
+        }
+    }
+
+    private suspend fun removeDuplicateFromSingleDialog(dialog: Dialog.AddDuplicateManga, manga: Manga) {
+        val result = DuplicateEntryFixes.removeDuplicate(
+            duplicates = dialog.duplicates,
+            target = dialog.manga,
+            candidate = manga,
+            unfavorite = { candidate -> unfavoriteDuplicate(candidate) },
+        )
+        if (!result.removed) return
+        val current = state.value.dialog as? Dialog.AddDuplicateManga ?: return
+        if (current.manga.id != dialog.manga.id) return
+        val remaining = DuplicateEntryFixes.withoutDuplicate(current.duplicates, current.manga, manga)
+        when (DuplicateEntryFixes.continuation(remaining, bulk = false)) {
+            DuplicateRemovalContinuation.Stay -> setDialog(current.copy(duplicates = remaining))
+            DuplicateRemovalContinuation.Dismiss -> dismissDialog()
+            is DuplicateRemovalContinuation.ContinueBulk -> dismissDialog()
+        }
+    }
+
+    private suspend fun removeDuplicateFromBulkDialog(dialog: Dialog.BulkAllowDuplicate, manga: Manga) {
+        val result = DuplicateEntryFixes.removeDuplicate(
+            duplicates = dialog.duplicates,
+            target = dialog.manga,
+            candidate = manga,
+            unfavorite = { candidate -> unfavoriteDuplicate(candidate) },
+        )
+        if (!result.removed) return
+        val current = state.value.dialog as? Dialog.BulkAllowDuplicate ?: return
+        if (current.manga.id != dialog.manga.id || current.currentIdx != dialog.currentIdx) return
+        val remaining = DuplicateEntryFixes.withoutDuplicate(current.duplicates, current.manga, manga)
+        when (
+            val continuation = DuplicateEntryFixes.continuation(
+                remaining = remaining,
+                bulk = true,
+                currentIdx = current.currentIdx,
+            )
+        ) {
+            DuplicateRemovalContinuation.Stay -> setDialog(current.copy(duplicates = remaining))
+            is DuplicateRemovalContinuation.ContinueBulk -> {
+                dismissDialog()
+                addFavorite(continuation.nextStartIndex)
+            }
+            DuplicateRemovalContinuation.Dismiss -> dismissDialog()
+        }
+    }
+
+    private suspend fun unfavoriteDuplicate(manga: Manga): Boolean {
+        if (!updateManga.awaitUpdateFavorite(manga.id, false)) return false
+        manga.removeCovers(coverCache)
+        return true
+    }
+    // KUN <--
+
+    // KUN -->
+    internal fun setDialog(dialog: Dialog?) {
         state.update {
             it.copy(dialog = dialog)
         }
     }
+    // KUN <--
 
     internal fun dismissDialog() {
         state.update {

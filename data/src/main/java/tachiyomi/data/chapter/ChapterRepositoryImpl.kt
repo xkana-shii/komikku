@@ -18,8 +18,11 @@ import tachiyomi.data.chapter.ChapterMapper.mapChapter
 import tachiyomi.data.subscribeToList
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
+import tachiyomi.domain.chapter.model.ChapterStats
 import tachiyomi.domain.chapter.model.ChapterSummary
+import tachiyomi.domain.chapter.model.ChapterThumbnail
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
 
@@ -41,11 +44,19 @@ class ChapterRepositoryImpl(
                         mangaId = chapter.mangaId,
                         remoteUrl = chapter.url,
                         remoteName = chapter.name,
-                        remoteScanlator = chapter.scanlator,
-                        remoteChapterNumber = chapter.chapterNumber,
+                        remoteScanlators = chapter.scanlators,
+                        remoteVolume = chapter.volume,
+                        remoteNumber = chapter.number,
                         remoteDateUpload = chapter.dateUpload,
                         remoteOrder = chapter.sourceOrder,
                         remoteMemo = chapter.memo,
+                        remoteLanguage = chapter.language,
+                        remoteContentAccess = chapter.contentAccess.code.toLong(),
+                        remoteUnlockAt = (chapter.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                        remoteNote = chapter.note,
+                        remoteThumbnail = chapter.thumbnail,
+                        remoteStats = chapter.stats,
+                        remoteHasMusic = chapter.hasMusic,
                         userRead = chapter.read,
                         userBookmark = chapter.bookmark,
                         userLastPageRead = chapter.lastPageRead,
@@ -82,8 +93,16 @@ class ChapterRepositoryImpl(
             chapterUpdates.forEach { chapterUpdate ->
                 database.chapterQueries.updateRemote(
                     name = chapterUpdate.name,
-                    scanlator = chapterUpdate.scanlator,
-                    chapterNumber = chapterUpdate.chapterNumber,
+                    remoteScanlators = chapterUpdate.scanlators,
+                    remoteVolume = chapterUpdate.volume,
+                    remoteNumber = chapterUpdate.number,
+                    remoteLanguage = chapterUpdate.language,
+                    remoteContentAccess = chapterUpdate.contentAccess.code.toLong(),
+                    remoteUnlockAt = (chapterUpdate.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                    remoteNote = chapterUpdate.note,
+                    remoteThumbnail = chapterUpdate.thumbnail,
+                    remoteStats = chapterUpdate.stats,
+                    remoteHasMusic = chapterUpdate.hasMusic,
                     sourceOrder = chapterUpdate.sourceOrder,
                     dateUpload = chapterUpdate.dateUpload,
                     chapterId = chapterUpdate.id,
@@ -130,11 +149,19 @@ class ChapterRepositoryImpl(
                         mangaId = chapter.mangaId,
                         remoteUrl = chapter.url,
                         remoteName = chapter.name,
-                        remoteScanlator = chapter.scanlator,
-                        remoteChapterNumber = chapter.chapterNumber,
+                        remoteScanlators = chapter.scanlators,
+                        remoteVolume = chapter.volume,
+                        remoteNumber = chapter.number,
                         remoteDateUpload = chapter.dateUpload,
                         remoteOrder = chapter.sourceOrder,
                         remoteMemo = chapter.memo,
+                        remoteLanguage = chapter.language,
+                        remoteContentAccess = chapter.contentAccess.code.toLong(),
+                        remoteUnlockAt = (chapter.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                        remoteNote = chapter.note,
+                        remoteThumbnail = chapter.thumbnail,
+                        remoteStats = chapter.stats,
+                        remoteHasMusic = chapter.hasMusic,
                         userRead = chapter.read,
                         userBookmark = chapter.bookmark,
                         userLastPageRead = chapter.lastPageRead,
@@ -151,12 +178,19 @@ class ChapterRepositoryImpl(
                     // KUN <--
                     chapter.copy(id = lastInsertId)
                 }
-
             updated.forEach { chapterUpdate ->
                 database.chapterQueries.updateRemote(
                     name = chapterUpdate.name,
-                    scanlator = chapterUpdate.scanlator,
-                    chapterNumber = chapterUpdate.chapterNumber,
+                    remoteScanlators = chapterUpdate.scanlators,
+                    remoteVolume = chapterUpdate.volume,
+                    remoteNumber = chapterUpdate.number,
+                    remoteLanguage = chapterUpdate.language,
+                    remoteContentAccess = chapterUpdate.contentAccess.code.toLong(),
+                    remoteUnlockAt = (chapterUpdate.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                    remoteNote = chapterUpdate.note,
+                    remoteThumbnail = chapterUpdate.thumbnail,
+                    remoteStats = chapterUpdate.stats,
+                    remoteHasMusic = chapterUpdate.hasMusic,
                     sourceOrder = chapterUpdate.sourceOrder,
                     dateUpload = chapterUpdate.dateUpload,
                     chapterId = chapterUpdate.id,
@@ -228,14 +262,17 @@ class ChapterRepositoryImpl(
 
     override suspend fun getScanlatorsByMangaId(mangaId: Long): List<String> {
         return database.chapterQueries
-            .getScanlatorsByMangaId(mangaId) { it.orEmpty() }
+            .getScanlatorsByMangaId(mangaId)
             .awaitAsList()
+            .flatMap { it.ifEmpty { listOf("") } }
+            .distinct()
     }
 
     override fun getScanlatorsByMangaIdAsFlow(mangaId: Long): Flow<List<String>> {
         return database.chapterQueries
-            .getScanlatorsByMangaId(mangaId) { it.orEmpty() }
+            .getScanlatorsByMangaId(mangaId)
             .subscribeToList()
+            .map { scanlators -> scanlators.flatMap { it.ifEmpty { listOf("") } }.distinct() }
     }
 
     // KNS -->
@@ -334,14 +371,17 @@ class ChapterRepositoryImpl(
 
     override suspend fun getScanlatorsByMergeId(mangaId: Long): List<String> {
         return database.chapterQueries
-            .getScanlatorsByMergeId(mangaId) { it.orEmpty() }
+            .getScanlatorsByMergeId(mangaId)
             .awaitAsList()
+            .flatMap { it.ifEmpty { listOf("") } }
+            .distinct()
     }
 
     override fun getScanlatorsByMergeIdAsFlow(mangaId: Long): Flow<List<String>> {
         return database.chapterQueries
-            .getScanlatorsByMergeId(mangaId) { it.orEmpty() }
+            .getScanlatorsByMergeId(mangaId)
             .subscribeToList()
+            .map { scanlators -> scanlators.flatMap { it.ifEmpty { listOf("") } }.distinct() }
     }
     // SY <--
 }

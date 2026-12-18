@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Test
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUpdate
 import kotlin.time.Instant
 
@@ -68,7 +70,18 @@ class ScanlatorSettingsPersistenceTest {
                 artist = "Refreshed artist",
                 description = "Refreshed description",
                 genre = listOf("Action"),
-                status = 1,
+                status = MangaStatus.Ongoing,
+                altTitles = emptyList(),
+                banner = null,
+                language = null,
+                originalLanguage = null,
+                contentRating = null,
+                rating = null,
+                preferredReadingMode = null,
+                externalLinks = emptyList(),
+                extraInfo = emptyList(),
+                trackers = emptyMap(),
+                stats = MangaStats(),
                 thumbnailUrl = "https://new.example/cover.jpg",
                 updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
                 memo = JsonObject(emptyMap()),
@@ -102,13 +115,14 @@ class ScanlatorSettingsPersistenceTest {
                 remote_memo, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized, remote_cover,
                 state_cover_last_modified, last_modified_at, version, is_syncing,
-                user_favorite_at, favorite_modified_at
+                user_favorite_at, favorite_modified_at,
+                remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats
             ) VALUES (
                 1, 1, '/manga/1', 'Title', 0, 0,
                 '{}', '', 0, 0,
                 0, 1, 'https://old.example/cover.jpg',
                 123, 0, 1, $isSyncing,
-                1000, 500
+                1000, 500, '[]', '[]', '[]', '{}', '{}'
             )
             """.trimIndent(),
             0,

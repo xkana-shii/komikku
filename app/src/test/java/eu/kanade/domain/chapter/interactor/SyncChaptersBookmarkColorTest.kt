@@ -14,6 +14,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
@@ -31,12 +32,12 @@ class SyncChaptersBookmarkColorTest {
             mangaId = 1,
             url = "/old-5",
             name = "Chapter 5",
-            chapterNumber = 5.0,
+            number = ChapterRecognition.fromDouble(5.0),
             bookmark = true,
             bookmarkColor = 4,
             dateFetch = Instant.fromEpochMilliseconds(1),
         )
-        val plain = removed.copy(id = 11, url = "/old-6", name = "Chapter 6", chapterNumber = 6.0, bookmarkColor = 0)
+        val plain = removed.copy(id = 11, url = "/old-6", name = "Chapter 6", number = ChapterRecognition.fromDouble(6.0), bookmarkColor = 0)
         val repository = mockk<ChapterRepository>(relaxed = true)
         coEvery { repository.getChapterByMangaId(1, any()) } returns listOf(removed, plain)
         val added = slot<List<Chapter>>()
@@ -56,6 +57,8 @@ class SyncChaptersBookmarkColorTest {
             libraryPreferences = LibraryPreferences(store),
             syncPreferences = SyncPreferences(store),
             downloadPreferences = DownloadPreferences(store),
+            mangaMergeRepository = mockk(relaxed = true),
+            upsertHistory = mockk(relaxed = true),
         )
 
         sync.await(

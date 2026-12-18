@@ -42,6 +42,7 @@ import tachiyomi.domain.category.interactor.PruneCategoryReferences
 import tachiyomi.domain.category.repository.CategoryRepository
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.repository.HistoryRepository
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.repository.SavedSearchRepository
 import tachiyomi.domain.source.repository.SourceCategoryRepository
 import tachiyomi.domain.source.service.SourceManager
@@ -78,6 +79,10 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     @Inject private lateinit var historyRepository: HistoryRepository
 
     @Inject private lateinit var categoryRepository: CategoryRepository
+
+    // KUN -->
+    @Inject private lateinit var mangaRepository: MangaRepository
+    // KUN <--
 
     @Inject private lateinit var syncPreferences: SyncPreferences
 
@@ -135,6 +140,9 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 chapterRepository = chapterRepository,
                 historyRepository = historyRepository,
                 categoryRepository = categoryRepository,
+                // KUN -->
+                mangaRepository = mangaRepository,
+                // KUN <--
                 syncPreferences = syncPreferences,
                 getCategories = getCategories,
                 // KUN -->

@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.chapterUrlBlacklistKey
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -101,9 +102,9 @@ class LibraryVisibleCountsTest {
             mangaId = mangaId,
             url = "/$id",
             name = "Chapter $number",
-            chapterNumber = number,
+            number = ChapterRecognition.fromDouble(number),
             read = read,
-            scanlator = scanlator,
+            scanlators = listOfNotNull(scanlator),
         )
 }
 // KNS <--

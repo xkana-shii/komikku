@@ -74,6 +74,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.ReorderableLazyListState
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import tachiyomi.domain.source.model.Source
+import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -463,11 +464,11 @@ class MigrationConfigViewModel(
             // SY -->
             .filterNot { it.id == MERGED_SOURCE_ID }
             // SY <--
-            .filter { it.lang in languages }
+            .filter { it.legacyLang in languages }
             .map {
                 val source = Source(
                     id = it.id,
-                    lang = it.lang,
+                    lang = it.legacyLang,
                     name = it.name,
                     supportsLatest = false,
                     isStub = false,

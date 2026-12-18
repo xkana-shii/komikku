@@ -2,6 +2,9 @@ package tachiyomi.data.chapter
 
 import kotlinx.serialization.json.JsonObject
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.model.ChapterThumbnail
+import tachiyomi.domain.chapter.model.ContentAccess
 import kotlin.time.Instant
 
 object ChapterMapper {
@@ -10,11 +13,19 @@ object ChapterMapper {
         mangaId: Long,
         remoteUrl: String,
         remoteName: String,
-        remoteScanlator: String?,
-        remoteChapterNumber: Double,
+        remoteScanlators: List<String>,
+        remoteVolume: String?,
+        remoteNumber: String?,
         remoteDateUpload: Instant?,
         remoteOrder: Long,
         remoteMemo: JsonObject,
+        remoteLanguage: String?,
+        remoteContentAccess: Long,
+        remoteUnlockAt: Instant?,
+        remoteNote: String?,
+        remoteThumbnail: ChapterThumbnail?,
+        remoteStats: ChapterStats,
+        remoteHasMusic: Boolean,
         userRead: Boolean,
         userBookmark: Boolean,
         userLastPageRead: Int,
@@ -37,8 +48,15 @@ object ChapterMapper {
         url = remoteUrl,
         name = remoteName,
         dateUpload = remoteDateUpload,
-        chapterNumber = remoteChapterNumber,
-        scanlator = remoteScanlator,
+        volume = remoteVolume,
+        number = remoteNumber,
+        scanlators = remoteScanlators,
+        language = remoteLanguage,
+        contentAccess = ContentAccess.of(remoteContentAccess.toInt(), remoteUnlockAt),
+        note = remoteNote,
+        thumbnail = remoteThumbnail,
+        stats = remoteStats,
+        hasMusic = remoteHasMusic,
         lastModifiedAt = lastModifiedAt,
         version = version,
         memo = remoteMemo,

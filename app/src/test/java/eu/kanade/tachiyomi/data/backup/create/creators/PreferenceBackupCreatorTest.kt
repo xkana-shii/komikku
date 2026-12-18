@@ -4,6 +4,10 @@ package eu.kanade.tachiyomi.data.backup.create.creators
 import eu.kanade.domain.source.service.SourcePreferences
 import io.mockk.every
 import io.mockk.mockk
+import komikun.titlefilter.TitleFilterConfig
+import komikun.titlefilter.TitleFilterPattern
+import komikun.titlefilter.TitleFilterPatternType
+import komikun.titlefilter.TitleFilterPreferences
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -67,6 +71,53 @@ class PreferenceBackupCreatorTest {
         assertFalse(includedKey in keys)
         assertFalse(excludedKey in keys)
         assertFalse(inclusionWinsKey in keys)
+    }
+
+    /**
+     * The real [InMemoryPreferenceStore] exposes its [Preference] wrappers from `getAll()`, while the
+     * Android store exposes raw values; unwrap them so the creator sees the same values it does in
+     * production.
+     */
+    private fun creatorWithRealStore(store: PreferenceStore): PreferenceBackupCreator {
+        val rawValueStore = object : PreferenceStore by store {
+            override fun getAll(): Map<String, *> = store.getAll().mapValues { (_, value) ->
+                if (value is Preference<*>) value.get() else value
+            }
+        }
+        return PreferenceBackupCreator(mockk<SourceManager>(relaxed = true), rawValueStore)
+    }
+
+    @Test
+    fun `title filter global and per-source preferences are included in app backups`() {
+        val store = InMemoryPreferenceStore()
+        val preferences = TitleFilterPreferences(store)
+        preferences.setGlobalConfig(
+            TitleFilterConfig(
+                stripLeadingBrackets = true,
+                stripTrailingBrackets = true,
+                patterns = listOf(TitleFilterPattern(TitleFilterPatternType.PREFIX, "[x]")),
+            ),
+        )
+        preferences.setSourceOverrideEnabled(42L, true)
+        preferences.setSourceConfig(42L, TitleFilterConfig(stripTrailingBrackets = true))
+        val expectedKeys = setOf(
+            TitleFilterPreferences.KEY_STRIP_LEADING_BRACKETS,
+            TitleFilterPreferences.KEY_STRIP_TRAILING_BRACKETS,
+            TitleFilterPreferences.KEY_PATTERNS,
+            TitleFilterPreferences.sourceEnabledKey(42L),
+            TitleFilterPreferences.sourceConfigKey(42L),
+        )
+        val creator = creatorWithRealStore(store)
+
+        listOf(false, true).forEach { includePrivate ->
+            val keys = creator.createApp(includePrivatePreferences = includePrivate).map { it.key }
+
+            assertEquals(expectedKeys, keys.toSet())
+            keys.forEach { key ->
+                assertFalse(Preference.isPrivate(key))
+                assertFalse(Preference.isAppState(key))
+            }
+        }
     }
 }
 // KUN <--

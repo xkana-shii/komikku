@@ -2,6 +2,7 @@ package tachiyomi.domain.chapter.model
 
 import kotlinx.serialization.json.JsonObject
 import mihon.core.common.extensions.EMPTY
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import kotlin.time.Instant
 
 data class Chapter(
@@ -15,8 +16,15 @@ data class Chapter(
     val url: String,
     val name: String,
     val dateUpload: Instant?,
-    val chapterNumber: Double,
-    val scanlator: String?,
+    val volume: String?,
+    val number: String?,
+    val scanlators: List<String>,
+    val language: String?,
+    val contentAccess: ContentAccess,
+    val note: String?,
+    val thumbnail: ChapterThumbnail?,
+    val stats: ChapterStats,
+    val hasMusic: Boolean,
     val lastModifiedAt: Long,
     val version: Long,
     val memo: JsonObject,
@@ -25,6 +33,12 @@ data class Chapter(
     val bookmarkColor: Int = BookmarkColor.DEFAULT_ID,
     // KNS <--
 ) {
+    /** [number] as a double, -1 when unknown, for code that doesn't handle [number] yet. */
+    val chapterNumber: Double = number.toChapterNumber()
+
+    val scanlator: String?
+        get() = scanlators.toScanlator()
+
     val isRecognizedNumber: Boolean
         get() = chapterNumber >= 0f
 
@@ -33,8 +47,15 @@ data class Chapter(
             name = other.name,
             url = other.url,
             dateUpload = other.dateUpload,
-            chapterNumber = other.chapterNumber,
-            scanlator = other.scanlator?.trim().orEmpty(),
+            volume = other.volume,
+            number = other.number,
+            scanlators = other.scanlators,
+            language = other.language,
+            contentAccess = other.contentAccess,
+            note = other.note,
+            thumbnail = other.thumbnail,
+            stats = other.stats,
+            hasMusic = other.hasMusic,
         )
     }
 
@@ -46,6 +67,9 @@ data class Chapter(
          */
         const val BOOKMARK_COLOR_UNKNOWN = -1
         // KNS <--
+        const val NAN = "nan"
+
+        val numberPattern = Regex("""-?\d+(?:\.\d+)?[a-z]?""")
 
         fun create() = Chapter(
             id = -1,
@@ -58,11 +82,24 @@ data class Chapter(
             url = "",
             name = "",
             dateUpload = null,
-            chapterNumber = -1.0,
-            scanlator = "",
+            volume = NAN,
+            number = NAN,
+            scanlators = emptyList(),
+            language = null,
+            contentAccess = ContentAccess.Open,
+            note = null,
+            thumbnail = null,
+            stats = ChapterStats(),
+            hasMusic = false,
             lastModifiedAt = 0,
             version = 1,
             memo = JsonObject.EMPTY,
         )
     }
 }
+
+fun String?.toChapterNumber(): Double {
+    return this?.takeIf(Chapter.numberPattern::matches)?.let(ChapterRecognition::toDouble) ?: -1.0
+}
+
+fun List<String>.toScanlator(): String? = joinToString().ifEmpty { null }

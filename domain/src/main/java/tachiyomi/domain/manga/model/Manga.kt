@@ -36,6 +36,17 @@ data class Manga(
     val ogGenre: List<String>?,
     val ogStatus: Long,
     // SY <--
+    val altTitles: List<String> = emptyList(),
+    val banner: String? = null,
+    val language: String? = null,
+    val originalLanguage: String? = null,
+    val contentRating: ContentRating? = null,
+    val rating: MangaRating? = null,
+    val preferredReadingMode: PreferredReadingMode? = null,
+    val externalLinks: List<ExternalLink> = emptyList(),
+    val extraInfo: List<ExtraInfo> = emptyList(),
+    val trackers: Map<MangaTracker, String> = emptyMap(),
+    val stats: MangaStats = MangaStats(),
     val updateStrategy: UpdateStrategy,
     val initialized: Boolean,
     val lastModifiedAt: Long,
@@ -83,15 +94,15 @@ data class Manga(
     val genre: List<String>?
         get() = userGenre ?: ogGenre
 
-    val status: Long
-        get() = userStatus ?: ogStatus
+    val status: MangaStatus
+        get() = MangaStatus.fromCode((userStatus ?: ogStatus).toInt())
     // SY <--
 
     val expectedNextUpdate: Instant?
         get() = nextUpdate
             /* KMK -->
             Always predict release date even for Completed entries
-            .takeIf { status != SManga.COMPLETED.toLong() }?
+            .takeIf { status != MangaStatus.Completed }?
              KMK <-- */
 
     val sorting: Long
@@ -99,6 +110,9 @@ data class Manga(
 
     val displayMode: Long
         get() = chapterFlags and CHAPTER_DISPLAY_MASK
+
+    val showChapterThumbnail: Boolean
+        get() = chapterFlags and CHAPTER_THUMBNAIL_MASK != 0L
 
     val unreadFilterRaw: Long
         get() = chapterFlags and CHAPTER_UNREAD_MASK
@@ -157,6 +171,8 @@ data class Manga(
         const val CHAPTER_DISPLAY_NUMBER = 0x00100000L
         const val CHAPTER_DISPLAY_MASK = 0x00100000L
 
+        const val CHAPTER_THUMBNAIL_MASK = 0x00200000L
+
         /**
          * [dateAdded] of an entry added to the library before the time it was added was recorded.
          */
@@ -168,6 +184,7 @@ data class Manga(
             // Sy -->
             ogTitle = "",
             // SY <--
+            altTitles = emptyList(),
             source = -1L,
             favorite = false,
             lastUpdate = null,
@@ -185,6 +202,16 @@ data class Manga(
             ogGenre = null,
             ogStatus = 0L,
             // SY <--
+            banner = null,
+            language = null,
+            originalLanguage = null,
+            contentRating = null,
+            rating = null,
+            preferredReadingMode = null,
+            externalLinks = emptyList(),
+            extraInfo = emptyList(),
+            trackers = emptyMap(),
+            stats = MangaStats(),
             updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
             initialized = false,
             lastModifiedAt = 0L,

@@ -192,14 +192,12 @@ class SyncForcePushTest {
                 remote_memo, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized, remote_cover,
                 state_cover_last_modified, last_modified_at, version, is_syncing,
-                user_favorite_at, favorite_modified_at
-            ) VALUES (
+                user_favorite_at, favorite_modified_at, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                 $id, 1, '/manga/$id', 'Title $id', 0, 0,
                 '{}', '', 0, 0,
                 0, 1, 'https://example.com/cover.jpg',
                 123, 0, $version, 0,
-                ${userFavoriteAt ?: "NULL"}, ${favoriteModifiedAt ?: "NULL"}
-            )
+                ${userFavoriteAt ?: "NULL"}, ${favoriteModifiedAt ?: "NULL"}, '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
             0,
         ).await()
@@ -210,14 +208,12 @@ class SyncForcePushTest {
             null,
             """
             INSERT INTO chapter(
-                id, manga_id, remote_url, remote_name, remote_chapter_number, remote_order,
+                id, manga_id, remote_url, remote_name, remote_number, remote_order,
                 remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch,
-                last_modified_at, version, is_syncing
-            ) VALUES (
+                last_modified_at, version, is_syncing, remote_scanlators, remote_content_access, remote_stats, remote_has_music) VALUES (
                 $id, $mangaId, '/manga/$mangaId/chapter/$id', 'Chapter $id', 0, 0,
                 '{}', 0, 0, 0, 0,
-                0, 1, 0
-            )
+                0, 1, 0, '[]', 0, '{}', 0)
             """.trimIndent(),
             0,
         ).await()

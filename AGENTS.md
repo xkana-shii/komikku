@@ -266,12 +266,12 @@ columns) and keep SyncYomi's `version`/`is_syncing`/`last_modified_at` columns a
 4. `./gradlew :data:generateSqlDelightInterface :data:verifyDebugDatabaseMigration` and add a migration
    test in `data/src/test/java/tachiyomi/data/` (see `MigrationTest`, `FreshKomikkuInstallMigrationTest`).
 
-The schema version is the highest migration number + 1 (currently 73; `58.sqm` recreates
+The schema version is the highest migration number + 1 (currently 77; `58.sqm` recreates
 `updatesView` with the bookmark color, `59.sqm` updates merged-entry views, and `60.sqm` moves
 edited manga details onto the row; `57.sqm` holds the KNS columns). `61.sqm`–`63.sqm` are Komi-kun
 #80's `59`–`61` renumbered after this fork's shipped 59/60: `61` adds `library_removal` and its
 tombstone triggers, `62` recreates the merge-deduped views, `63` splits `merged` into `merge` +
-`merged_entry`; `64` is Komi-kun #101's `62` renumbered (nulls non-positive history read dates); `65`–`67` are Komi-kun #108–#110's `63`–`65` renumbered (`65` and `66` add the history queue columns `pending_deletion` and `removed_at_ms`, `67` moves the queue into the `pending_history_deletion` table). `68`–`71` are Komi-kun #120's `67`–`70` renumbered: `68` normalises `chapter.remote_scanlator` to the empty string, `69` adds `extension_store.icon_url`, `70` dedupes `saved_search` and adds `search_order` plus a unique (source, name) index, `71` adds the `source_category` tables and triggers. `72` is Komi-kun #123's `71` renumbered: it folds SY metadata (`search_metadata`/`search_tags`/`search_titles`) into `manga.remote_memo` under `tachiyomi.sy.metadata` and drops those tables; `OldForkDatabaseConverter` runs the same fold for an old personal-fork database. 72 also first deletes rows whose parent is missing (added after release: the driver's post-upgrade `foreign_key_check` rolled 72 back on old orphans, and a database that completed 72 had none). Source categories and saved searches are database-backed (the fork's earlier preference-based KNS versions were replaced, with `SourceCategoriesToDatabaseMigration` moving existing categories over). A migration that recreates a view copies it from `view/*.sq` so fresh and upgraded
+`merged_entry`; `64` is Komi-kun #101's `62` renumbered (nulls non-positive history read dates); `65`–`67` are Komi-kun #108–#110's `63`–`65` renumbered (`65` and `66` add the history queue columns `pending_deletion` and `removed_at_ms`, `67` moves the queue into the `pending_history_deletion` table). `68`–`71` are Komi-kun #120's `67`–`70` renumbered: `68` normalises `chapter.remote_scanlator` to the empty string, `69` adds `extension_store.icon_url`, `70` dedupes `saved_search` and adds `search_order` plus a unique (source, name) index, `71` adds the `source_category` tables and triggers. `73`–`76` are Komi-kun #124's `72`–`75` renumbered: `73` is the tachiyomix 1.7 data model (`chapter.remote_scanlators` list, volume, number, language, content access, thumbnail, stats and music columns, and the manga's alt titles, banner, language, content rating, rating, reading mode, external links, extra info, trackers and stats), rebuilt with the fork's columns and its final triggers and views; `74` adds `merge.copy_read_state`, `75` two chapter indexes, `76` the Hitomi canonical-gallery cleanup. `72` is Komi-kun #123's `71` renumbered: it folds SY metadata (`search_metadata`/`search_tags`/`search_titles`) into `manga.remote_memo` under `tachiyomi.sy.metadata` and drops those tables; `OldForkDatabaseConverter` runs the same fold for an old personal-fork database. 72 also first deletes rows whose parent is missing (added after release: the driver's post-upgrade `foreign_key_check` rolled 72 back on old orphans, and a database that completed 72 had none). Source categories and saved searches are database-backed (the fork's earlier preference-based KNS versions were replaced, with `SourceCategoriesToDatabaseMigration` moving existing categories over). A migration that recreates a view copies it from `view/*.sq` so fresh and upgraded
 databases match; keep the fork's columns (bookmark color, edited details) in those views. The previous personal `main` used an unrelated migration lineage up to version 57; such a
 database is converted on first open by `tachiyomi.data.compat.OldForkDatabaseConverter` (hooked in
 `mihon/app/di/OldForkDatabaseGate.kt`). Any new table or column needs no converter change unless an
@@ -336,7 +336,11 @@ guarded by `BackupProtoNumberTest`:
 - `BackupManga`: `scanlatorPriority` `614`, `blacklistedChapters` `615`, `scanlatorRangeRules` `616`,
   `smartScanlatorMergeOverride` `618`, `scanlatorSettingsPresent` `620` (`613`, `617`, `619` are not used here).
 - `BackupChapter`: `bookmarkColor` `14`, `fillermark` `15` (read only). They sit inside Mihon's range; check
-  every Mihon backup-model change for a collision.
+  every Mihon backup-model change for a collision. Mihon's tachiyomix 1.7 chapter fields (`volume`, `number`,
+  `scanlators`, `language`, `contentAccess`, `note`, `unlockAt`, `thumbnailUrl`, `thumbnailAspectRatio`,
+  `views`, `likes`, `hasMusic`) would take `14-25` upstream, so this fork writes them at `10100-10111`
+  (the reserved `BackupChapter` block) instead; backups of this fork and of Mihon/Komi-kun therefore do not
+  carry each other's tachiyomix chapter details.
 - New KNS fields use `20000-20999` (same per-model hundreds as the komi-kun block), never `10000-10999`.
 
 Rules:

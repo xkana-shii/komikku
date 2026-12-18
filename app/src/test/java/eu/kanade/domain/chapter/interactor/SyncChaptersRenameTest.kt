@@ -16,6 +16,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
@@ -47,7 +48,7 @@ class SyncChaptersRenameTest {
 
     private suspend fun sync(triggerRename: Boolean): Pair<DownloadManager, Boolean> {
         val manga = Manga.create().copy(id = 1, source = 2, ogTitle = "Title", url = "/m")
-        val existing = Chapter.create().copy(id = 10, mangaId = 1, url = "/c5", name = "Chapter 5", chapterNumber = 5.0)
+        val existing = Chapter.create().copy(id = 10, mangaId = 1, url = "/c5", name = "Chapter 5", number = ChapterRecognition.fromDouble(5.0))
         val repository = mockk<ChapterRepository>(relaxed = true)
         coEvery { repository.getChapterByMangaId(1, any()) } returns listOf(existing)
         var renamedInDb = false
@@ -75,6 +76,8 @@ class SyncChaptersRenameTest {
             libraryPreferences = LibraryPreferences(store),
             syncPreferences = SyncPreferences(store),
             downloadPreferences = downloadPreferences,
+            mangaMergeRepository = mockk(relaxed = true),
+            upsertHistory = mockk(relaxed = true),
         ).await(
             rawSourceChapters = listOf(
                 SChapter.create().apply {

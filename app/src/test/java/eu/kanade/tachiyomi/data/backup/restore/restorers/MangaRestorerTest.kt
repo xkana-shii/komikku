@@ -4,12 +4,15 @@ package eu.kanade.tachiyomi.data.backup.restore.restorers
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupMergeSettings
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedEntry
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchMetadata
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTag
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTitle
+import eu.kanade.tachiyomi.source.online.all.Hitomi
 import exh.metadata.metadata.syMetadata
 import exh.metadata.metadata.withSyMetadata
+import exh.source.HITOMI_OLD_ID
 import exh.source.MERGED_SOURCE_ID
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -30,18 +33,24 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.manga.interactor.FetchInterval
 import tachiyomi.domain.manga.model.MergeSettings
+import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.service.SourceManager
 
 class MangaRestorerTest {
 
     private val restoreRepository: RestoreRepository = mockk(relaxed = true)
     private val getCategories: GetCategories = mockk()
     private val fetchInterval: FetchInterval = mockk(relaxed = true)
+    private val sourceManager: SourceManager = mockk {
+        coEvery { getOrStub(any()) } returns StubSource(1L, "en", "Source")
+    }
 
     private fun createRestorer(isSync: Boolean = true): MangaRestorer {
         val restorer = MangaRestorer(
             restoreRepository = restoreRepository,
             getCategories = getCategories,
             fetchInterval = fetchInterval,
+            sourceManager = sourceManager,
         )
         restorer.isSync = isSync
         return restorer
@@ -84,6 +93,45 @@ class MangaRestorerTest {
 
         val captured = entriesSlot.captured.single()
         assertEquals(listOf(10L, 20L), captured.categoryIds)
+    }
+
+    @Test
+    fun `restore forwards replaces categories only for an answer that lists none`() = runTest {
+        val restorer = createRestorer(isSync = true)
+        coEvery { getCategories.await() } returns emptyList()
+        val entriesSlot = slot<List<RestoredManga>>()
+        coEvery {
+            restoreRepository.restoreManga(
+                capture(entriesSlot),
+                isSync = true,
+                restoreCategories = true,
+                update = any(),
+            )
+        } returns Unit
+
+        val empty = BackupManga(url = "/test/1", title = "Test Manga", categories = emptyList())
+        restorer.restore(
+            backupMangas = listOf(empty),
+            backupCategories = emptyList(),
+            replacesCategories = true,
+        )
+        assertEquals(true, entriesSlot.captured.single().replacesCategories)
+
+        restorer.restore(
+            backupMangas = listOf(empty),
+            backupCategories = emptyList(),
+            replacesCategories = false,
+        )
+        assertEquals(false, entriesSlot.captured.single().replacesCategories)
+
+        val withCategory = BackupManga(url = "/test/2", title = "Test Manga", categories = listOf(0L))
+        restorer.restore(
+            backupMangas = listOf(withCategory),
+            backupCategories = emptyList(),
+            replacesCategories = true,
+        )
+        // An answer that names a category must never be taken to say the manga has none.
+        assertEquals(false, entriesSlot.captured.single().replacesCategories)
     }
 
     @Test
@@ -472,6 +520,62 @@ class MangaRestorerTest {
         val restored = entriesSlot.captured.single()
         assertEquals(listOf("/child/a", "/child/b"), restored.mergedEntries.map { it.mangaUrl })
         assertEquals(listOf(SOURCE, SOURCE), restored.mergedEntries.map { it.mangaSourceId })
+    }
+
+    @Test
+    fun `hitomi merge references and settings restore canonical urls and the delegated source`() = runTest {
+        val restorer = createRestorer(isSync = false)
+        coEvery { getCategories.await() } returns emptyList()
+
+        val entriesSlot = slot<List<RestoredManga>>()
+        coEvery {
+            restoreRepository.restoreManga(
+                capture(entriesSlot),
+                isSync = false,
+                restoreCategories = true,
+                update = any(),
+            )
+        } returns Unit
+
+        val delegated = Hitomi.HITOMI_SOURCE_IDS.first()
+        restorer.restore(
+            backupMangas = listOf(
+                BackupManga(
+                    url = "/merge/hitomi",
+                    title = "Hitomi merge",
+                    mergedEntries = listOf(
+                        BackupMergedEntry(
+                            mangaUrl = "/manga/some-slug-123.html",
+                            mangaSourceId = HITOMI_OLD_ID,
+                            chapterPriority = 1,
+                            isInfoManga = true,
+                        ),
+                    ),
+                ),
+                BackupManga(
+                    url = "/merge/hitomi-settings",
+                    title = "Hitomi merge settings",
+                    mergeSettings = BackupMergeSettings(
+                        chapterSortMode = MergeSettings.CHAPTER_SORT_PRIORITY,
+                        infoMangaUrl = "/manga/legacy-slug-456.html",
+                        infoMangaSourceId = HITOMI_OLD_ID,
+                    ),
+                ),
+            ),
+            backupCategories = emptyList(),
+        )
+
+        val restored = entriesSlot.captured
+        val ref = restored[0].mergedEntries.single()
+        assertEquals("https://hitomi.la/galleries/123.html", ref.mangaUrl)
+        assertEquals(delegated, ref.mangaSourceId)
+        val settings = restored[0].mergeSettings!!
+        assertEquals("https://hitomi.la/galleries/123.html", settings.infoMangaUrl)
+        assertEquals(delegated, settings.infoMangaSourceId)
+
+        val newSettings = restored[1].mergeSettings!!
+        assertEquals("https://hitomi.la/galleries/456.html", newSettings.infoMangaUrl)
+        assertEquals(delegated, newSettings.infoMangaSourceId)
     }
 
     private fun preSplitMerge() = BackupManga(

@@ -98,6 +98,8 @@ import exh.source.isEhBasedManga
 import exh.source.mangaDexSourceIds
 import exh.util.nullIfEmpty
 import exh.util.trimOrNull
+import komikun.entryfixes.DuplicateEntryFixes
+import komikun.entryfixes.DuplicateRemovalContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -186,6 +188,7 @@ import tachiyomi.domain.manga.interactor.SetMangaUserInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
@@ -734,7 +737,7 @@ class MangaViewModel(
             val source = loadedState.source
 
             // SY -->
-            if (source.getMainSource() is PagePreviewSource) {
+            if (uiPreferences.previewsRowCount.get() > 0 && source.getMainSource() is PagePreviewSource) {
                 if (loadedState.chapters.isNotEmpty()) {
                     getPagePreviews(manga, source)
                 }
@@ -885,7 +888,11 @@ class MangaViewModel(
             // SY <--
         } catch (_: CancellationException) {
             // ignore
-        } catch (e: Exception) {
+            // KMK -->
+            // Throwable, not Exception: getOrThrow() rethrows an Error from the extension (TODO(), a class missing from
+            // the app), which would crash the app instead of showing in the snackbar
+        } catch (e: Throwable) {
+            // KMK <--
             val message = if (e is NoChaptersException) {
                 context.stringResource(MR.strings.no_chapters_error)
             } else {
@@ -964,7 +971,18 @@ class MangaViewModel(
                         thumbnailUrl = newThumbnailUrl,
                         description = newDesc,
                         genre = tags,
-                        status = status ?: manga.ogStatus,
+                        status = MangaStatus.fromCode((status ?: manga.ogStatus).toInt()),
+                        altTitles = manga.altTitles,
+                        banner = manga.banner,
+                        language = manga.language,
+                        originalLanguage = manga.originalLanguage,
+                        contentRating = manga.contentRating,
+                        rating = manga.rating,
+                        preferredReadingMode = manga.preferredReadingMode,
+                        externalLinks = manga.externalLinks,
+                        extraInfo = manga.extraInfo,
+                        trackers = manga.trackers,
+                        stats = manga.stats,
                         updateStrategy = manga.updateStrategy,
                         memo = manga.memo,
                         initialized = manga.initialized,
@@ -1984,6 +2002,16 @@ class MangaViewModel(
         }
     }
 
+    fun setChapterThumbnail(enabled: Boolean) {
+        val manga = successState?.manga ?: return
+        appScope.launch {
+            setMangaChapterFlags.awaitSetChapterThumbnail(
+                manga = manga,
+                flag = if (enabled) Manga.CHAPTER_THUMBNAIL_MASK else 0L,
+            )
+        }
+    }
+
     /**
      * Sets the sorting method and requests an UI update.
      * @param sort the sorting mode.
@@ -2193,6 +2221,42 @@ class MangaViewModel(
         dialog.value = Dialog.Migrate(target = manga, current = duplicate)
     }
 
+    // KUN -->
+    fun removeDuplicateFromLibrary(manga: Manga) {
+        viewModelScope.launch {
+            val currentDialog = dialog.value as? Dialog.DuplicateManga ?: return@launch
+            val result = DuplicateEntryFixes.removeDuplicate(
+                duplicates = currentDialog.duplicates,
+                target = currentDialog.manga,
+                candidate = manga,
+                unfavorite = { candidate ->
+                    if (updateManga.awaitUpdateFavorite(candidate.id, false)) {
+                        candidate.removeCovers(coverCache)
+                        true
+                    } else {
+                        false
+                    }
+                },
+            )
+            if (!result.removed) return@launch
+            val stillCurrent = dialog.value as? Dialog.DuplicateManga ?: return@launch
+            if (stillCurrent.manga.id != currentDialog.manga.id) return@launch
+            val remaining = DuplicateEntryFixes.withoutDuplicate(stillCurrent.duplicates, stillCurrent.manga, manga)
+            when (DuplicateEntryFixes.continuation(remaining, bulk = false)) {
+                DuplicateRemovalContinuation.Stay -> dialog.value = stillCurrent.copy(duplicates = remaining)
+                DuplicateRemovalContinuation.Dismiss -> dialog.value = null
+                is DuplicateRemovalContinuation.ContinueBulk -> dialog.value = null
+            }
+        }
+    }
+    // KUN <--
+
+    fun setExcludedScanlators(excludedScanlators: Set<String>) {
+        viewModelScope.launch {
+            setExcludedScanlators.await(mangaId, excludedScanlators)
+        }
+    }
+
     // SY -->
     fun showEditMangaInfoDialog() {
         val manga = successState?.manga ?: return
@@ -2315,6 +2379,11 @@ class MangaViewModel(
                     // safe-guard some edge-cases where chapters are duplicated some how on a merged entry
                     .distinctBy { it.id }
                 // KMK <--
+            }
+
+            val chapterThumbnailRatio by lazy {
+                val ratios = chapters.mapNotNull { it.chapter.thumbnail?.aspectRatio }.sorted()
+                ratios.getOrNull(ratios.size / 2)?.coerceIn(0.5, 2.0)?.toFloat() ?: 1f
             }
 
             val isAnySelected by lazy {

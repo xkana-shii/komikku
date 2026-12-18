@@ -498,7 +498,9 @@ class Downloader(
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
                 }
                 // Don't trust index from source
-                val reIndexedPages = pages.mapIndexed { index, page -> Page(index, page.url, page.imageUrl, page.uri) }
+                val reIndexedPages = pages.mapIndexed { index, page ->
+                    Page(index, page.url, page.imageUrl, page.musicKey)
+                }
                 download.pages = reIndexedPages
                 reIndexedPages
             }
@@ -582,7 +584,7 @@ class Downloader(
         }
 
         val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
-        val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
+        val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.index + 1)
 
         // Try to find the image file
         val imageFile = tmpDir.listFiles()?.firstOrNull {
@@ -597,8 +599,7 @@ class Downloader(
                     ?: downloadImage(page, download.source, tmpDir, filename, dataSaver)
             }
 
-            // When the page is ready, set page path, progress (just in case) and status
-            page.uri = file.uri
+            // When the page is ready, set progress (just in case) and status
             page.progress = 100
             page.status = Page.State.Ready
         } catch (e: Throwable) {

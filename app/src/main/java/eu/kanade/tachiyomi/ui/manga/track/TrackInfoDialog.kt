@@ -82,6 +82,8 @@ import exh.metadata.metadata.raiseMetadata
 import exh.metadata.metadata.syMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
+import komikun.titlefilter.TitleFilterPreferences
+import komikun.titlefilter.TrackerSearchQueryFilter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -439,6 +441,9 @@ class TrackInfoDialogHomeViewModel(
                     initialQuery = item.track?.title ?: mangaTitle,
                     currentUrl = item.track?.remoteUrl,
                     serviceId = item.tracker.id,
+                    // KUN -->
+                    sourceId = sourceId,
+                    // KUN <--
                 ),
             )
         }
@@ -1029,6 +1034,9 @@ data class TrackerSearchRoute(
     val initialQuery: String,
     val currentUrl: String?,
     val serviceId: Long,
+    // KUN -->
+    val sourceId: Long? = null,
+    // KUN <--
 ) : NavKey
 
 @Composable
@@ -1037,6 +1045,9 @@ fun TrackerSearchScreen(
     initialQuery: String,
     currentUrl: String?,
     serviceId: Long,
+    // KUN -->
+    sourceId: Long? = null,
+    // KUN <--
 ) {
     val navigator = LocalNavigator.current
     val viewModel = assistedMetroViewModel<TrackerSearchViewModel, TrackerSearchViewModel.Factory> {
@@ -1045,6 +1056,9 @@ fun TrackerSearchScreen(
             currentUrl = currentUrl,
             initialQuery = initialQuery,
             trackerId = serviceId,
+            // KUN -->
+            sourceId = sourceId,
+            // KUN <--
         )
     }
 
@@ -1074,8 +1088,14 @@ class TrackerSearchViewModel(
     @Assisted private val currentUrl: String?,
     @Assisted initialQuery: String,
     @Assisted private val trackerId: Long,
+    // KUN -->
+    @Assisted private val sourceId: Long?,
+    // KUN <--
     @AppCoroutineScope private val appScope: CoroutineScope,
     trackerManager: TrackerManager,
+    // KUN -->
+    private val titleFilterPreferences: TitleFilterPreferences,
+    // KUN <--
 ) : ViewModel() {
 
     val state: StateFlow<TrackerSearchViewModel.State>
@@ -1090,6 +1110,9 @@ class TrackerSearchViewModel(
             currentUrl: String?,
             initialQuery: String,
             trackerId: Long,
+            // KUN -->
+            sourceId: Long?,
+            // KUN <--
         ): TrackerSearchViewModel
     }
 
@@ -1115,7 +1138,8 @@ class TrackerSearchViewModel(
             val result = withContext(Dispatchers.IO) {
                 try {
                     // KUN -->
-                    val results = tracker.search(query.sanitize()).distinctBy { it.remote_id }
+                    val filteredQuery = TrackerSearchQueryFilter.filter(query, titleFilterPreferences, sourceId)
+                    val results = tracker.search(filteredQuery.sanitize()).distinctBy { it.remote_id }
                     // KUN <--
                     Result.success(results)
                 } catch (e: Throwable) {
@@ -1276,7 +1300,6 @@ fun TrackInfoDialog(
     CompositionLocalProvider(LocalNavigator provides sheetNavigator) {
         AdaptiveSheet(
             onDismissRequest = onDismissRequest,
-            enableSwipeDismiss = !sheetNavigator.canPop,
         ) {
             NavigatorDisplay(
                 navigator = sheetNavigator,
@@ -1297,7 +1320,15 @@ fun TrackInfoDialog(
                         TrackerRemoveScreen(route.mangaId, route.track, route.serviceId)
                     }
                     entry<TrackerSearchRoute> { route ->
-                        TrackerSearchScreen(route.mangaId, route.initialQuery, route.currentUrl, route.serviceId)
+                        // KUN -->
+                        TrackerSearchScreen(
+                            route.mangaId,
+                            route.initialQuery,
+                            route.currentUrl,
+                            route.serviceId,
+                            route.sourceId,
+                        )
+                        // KUN <--
                     }
                     entry<TrackChapterSelectorRoute> { route ->
                         TrackChapterSelectorScreen(route.track, route.serviceId)

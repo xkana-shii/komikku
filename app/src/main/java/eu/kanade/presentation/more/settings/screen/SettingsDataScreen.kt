@@ -81,6 +81,7 @@ import mihon.data.cache.ChapterCache
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import mihon.icons.materialsymbols.rounded.QrCodeScanner
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -389,7 +390,9 @@ data object SettingsDataScreen : SearchableSettings {
                         scope.launch {
                             try {
                                 val deletedFiles = chapterCache.clear()
-                                context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
+                                context.toast(
+                                    context.pluralStringResource(MR.plurals.cache_deleted, deletedFiles, deletedFiles),
+                                )
                                 cacheReadableSizeSema++
                             } catch (e: Exception) {
                                 if (e is CancellationException) throw e
@@ -408,7 +411,13 @@ data object SettingsDataScreen : SearchableSettings {
                             try {
                                 val deletedFiles = pagePreviewCache.clear()
                                 withUIContext {
-                                    context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
+                                    context.toast(
+                                        context.pluralStringResource(
+                                            MR.plurals.cache_deleted,
+                                            deletedFiles,
+                                            deletedFiles,
+                                        ),
+                                    )
                                     pagePreviewReadableSizeSema++
                                 }
                             } catch (e: Throwable) {

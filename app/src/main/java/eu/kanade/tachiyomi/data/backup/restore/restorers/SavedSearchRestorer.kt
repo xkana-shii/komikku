@@ -11,7 +11,17 @@ import tachiyomi.domain.source.repository.SavedSearchRepository
 class SavedSearchRestorer(
     private val savedSearchRepository: SavedSearchRepository,
 ) {
-    suspend fun restoreSavedSearches(backupSavedSearches: List<BackupSavedSearch>) {
+    suspend fun restoreSavedSearches(
+        backupSavedSearches: List<BackupSavedSearch>,
+        // KUN -->
+        /**
+         * Whether the payload lists the whole saved-search order of every source it covers, as a
+         * full backup or a full sync answer does. A SyncYomi v2 delta only carries the searches
+         * that changed, so applying its `order` values would renumber unrelated searches.
+         */
+        orderIsComplete: Boolean = true,
+        // KUN <--
+    ) {
         if (backupSavedSearches.isEmpty()) return
 
         val currentSavedSearches = savedSearchRepository.getAll()
@@ -20,7 +30,7 @@ class SavedSearchRestorer(
         val currentSavedSearchesMap = currentSavedSearches.associateBy { it.source to it.name }
         val toInsert = mutableListOf<SavedSearch>()
 
-        backupSavedSearches
+        val incomingSavedSearches = backupSavedSearches
             .map {
                 // KMK -->
                 EXHMigrations.migrateBackupSavedSearch(it)
@@ -36,7 +46,9 @@ class SavedSearchRestorer(
             // semantics, before merging with the current DB.
             .associateBy { it.source to it.name }
             .values
-            // KUN <--
+        // KUN <--
+
+        incomingSavedSearches
             .forEach { backupSavedSearch ->
                 val key = backupSavedSearch.source to backupSavedSearch.name
                 val existing = currentSavedSearchesMap[key]
@@ -60,6 +72,7 @@ class SavedSearchRestorer(
                             name = backupSavedSearch.name,
                             query = query,
                             filtersJson = filtersJson,
+                            searchOrder = backupSavedSearch.order,
                         ),
                     )
                 }
@@ -67,6 +80,19 @@ class SavedSearchRestorer(
 
         if (toInsert.isNotEmpty()) {
             savedSearchRepository.insertAll(toInsert)
+        }
+
+        // The upsert keeps the order of searches that already exist, so arrange them in the backup's order afterwards.
+        if (orderIsComplete) {
+            incomingSavedSearches
+                .groupBy { it.source }
+                .forEach { (source, searches) ->
+                    val idsByName = savedSearchRepository.getBySourceId(source).associateBy { it.name }
+                    val orderedIds = searches
+                        .sortedBy { it.order }
+                        .mapNotNull { idsByName[it.name]?.id }
+                    savedSearchRepository.updateAllOrders(orderedIds, source)
+                }
         }
         // KUN <--
     }

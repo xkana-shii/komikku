@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.browse.source.feed
 
+import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
@@ -25,22 +26,26 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.browse.SourceFeedUI
 import eu.kanade.presentation.browse.sameConfiguration
+import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.getFilterListOrEmpty
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.ui.browse.feed.FeedRequestConfiguration
 import eu.kanade.tachiyomi.ui.browse.feed.LatestFeedResults
 import eu.kanade.tachiyomi.ui.browse.feed.MaxFeedItems
+import eu.kanade.tachiyomi.util.system.toast
+import exh.log.xLogE
 import exh.source.EH_PACKAGE
 import exh.source.LOCAL_SOURCE_PACKAGE
 import exh.source.getMainSource
 import exh.source.isEhBasedSource
-import exh.source.mangaDexSourceIds
 import exh.util.nullIfBlank
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -81,6 +86,8 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 import tachiyomi.domain.manga.model.Manga as DomainManga
@@ -135,7 +142,10 @@ class SourceFeedViewModel(
     private val source: Source? get() = mutableState.value.source
     // SY <--
 
-    val sourceIsMangaDex = sourceId in mangaDexSourceIds
+    // KMK -->
+    // Komikku's MangaDex, which the follows need, not the extension's own source kept when building it failed
+    val sourceIsMangaDex get() = source?.getMainSource<MangaDex>() != null
+    // KMK <--
 
     // KUN -->
     private val coroutineDispatcher = Dispatchers.IO.limitedParallelism(5)
@@ -156,7 +166,7 @@ class SourceFeedViewModel(
             val source = sourceManager.getOrStub(sourceId)
             mutableState.update { it.copy(source = source) }
 
-            setFilters(source.getFilterList())
+            setFilters(/* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */)
 
             // KMK -->
             reloadSavedSearches()
@@ -232,7 +242,7 @@ class SourceFeedViewModel(
     }
 
     fun resetFilters() {
-        setFilters(source?.getFilterList() ?: FilterList())
+        setFilters(source?.getFilterListOrEmpty() ?: FilterList())
         reloadSavedSearches()
     }
     // KMK <--
@@ -373,14 +383,14 @@ class SourceFeedViewModel(
 
     private suspend fun loadSearches(): List<EXHSavedSearch> {
         val source = source ?: return emptyList()
-        return getExhSavedSearch.await(source.id, source::getFilterList)
+        return getExhSavedSearch.await(source.id, /* KMK --> */ source::getFilterListOrEmpty /* KMK <-- */)
             .toList()
     }
 
     fun onFilter(onBrowseClick: (query: String?, filters: String?) -> Unit) {
         viewModelScope.launchIO {
             val source = source ?: return@launchIO
-            val allDefault = mutableState.value.filters == source.getFilterList()
+            val allDefault = mutableState.value.filters == /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
             dismissDialog()
             if (allDefault) {
                 onBrowseClick(
@@ -409,7 +419,7 @@ class SourceFeedViewModel(
             // KUN -->
             val source = source ?: return@launchIO
             // KUN <--
-            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getFilterList) ?: loadedSearch
+            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getFilterListOrEmpty) ?: loadedSearch
             // KMK <--
 
             if (search.filterList == null && mutableState.value.filters.isNotEmpty()) {
@@ -419,7 +429,8 @@ class SourceFeedViewModel(
                 return@launchIO
             }
 
-            val allDefault = search.filterList != null && search.filterList == source.getFilterList()
+            val allDefault = search.filterList != null &&
+                search.filterList == /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
             dismissDialog()
 
             if (!allDefault) {
@@ -501,14 +512,31 @@ class SourceFeedViewModel(
     fun onSavedSearchReorder(orderedIds: List<Long>) {
         viewModelScope.launch {
             reorderSavedSearch.changeOrder(sourceId, orderedIds)
+            mutableState.update { state ->
+                val byId = state.savedSearches.associateBy { it.id }
+                state.copy(savedSearches = orderedIds.mapNotNull { byId[it] })
+            }
         }
     }
 
     fun onMangaDexRandom(onRandomFound: (String) -> Unit) {
         viewModelScope.launchIO {
             val source = source ?: return@launchIO
-            val random = source.getMainSource<MangaDex>()?.fetchRandomMangaUrl()
-                ?: return@launchIO
+            // KMK -->
+            // Nothing caught a failure here (offline, an error from MangaDex, an Error from the extension), which
+            // crashed the app
+            val random = try {
+                source.getMainSource<MangaDex>()?.fetchRandomMangaUrl()
+            } catch (e: Throwable) {
+                // Rethrows only this coroutine's own cancellation: a CancellationException from the extension (its
+                // own timeout) is a failure like any other
+                ensureActive()
+                this@SourceFeedViewModel.xLogE("Failed to get a random title from ${source.name}", e)
+                val context = Injekt.get<Application>()
+                withUIContext { context.toast(with(context) { e.formattedMessage }) }
+                null
+            } ?: return@launchIO
+            // KMK <--
             onRandomFound(random)
         }
     }

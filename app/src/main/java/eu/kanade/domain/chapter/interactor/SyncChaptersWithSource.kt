@@ -26,8 +26,11 @@ import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.history.interactor.UpsertHistory
+import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.source.local.isLocal
 import java.util.TreeSet
 import kotlin.time.Clock
@@ -45,6 +48,8 @@ class SyncChaptersWithSource(
     private val libraryPreferences: LibraryPreferences,
     // SY -->
     private val syncPreferences: SyncPreferences,
+    private val mangaMergeRepository: MangaMergeRepository,
+    private val upsertHistory: UpsertHistory,
     // SY <--
     // KNS -->
     private val downloadPreferences: DownloadPreferences,
@@ -80,7 +85,11 @@ class SyncChaptersWithSource(
                 Chapter.create()
                     .copyFromSChapter(sChapter)
                     .copy(name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) })
-                    .copy(mangaId = manga.id, sourceOrder = i.toLong())
+                    .copy(
+                        mangaId = manga.id,
+                        sourceOrder = i.toLong(),
+                        language = sChapter.language?.ifEmpty { null }?.lowercase() ?: manga.language,
+                    )
             }
 
         val dbChapters = chapterRepository.getChapterByMangaId(manga.id)
@@ -110,7 +119,11 @@ class SyncChaptersWithSource(
         // Recognize chapter numbers, from the whole list since names alone don't always tell.
         val recognizedChapters = preparedChapters
             .zip(ChapterRecognition.parseChapterNumbers(manga.title, preparedChapters)) { chapter, numbering ->
-                chapter.copy(chapterNumber = numbering.chapter?.let(ChapterRecognition::toDouble) ?: -1.0)
+                // Only "nan" is recognized; a null number or volume stays unnumbered
+                chapter.copy(
+                    volume = chapter.volume?.let { numbering.volume },
+                    number = chapter.number?.let { numbering.chapter },
+                )
             }
 
         // KNS -->
@@ -155,8 +168,15 @@ class SyncChaptersWithSource(
                         ChapterRemoteUpdate(
                             id = dbChapter.id,
                             name = chapter.name,
-                            chapterNumber = chapter.chapterNumber,
-                            scanlator = chapter.scanlator,
+                            volume = chapter.volume,
+                            number = chapter.number,
+                            scanlators = chapter.scanlators,
+                            language = chapter.language,
+                            contentAccess = chapter.contentAccess,
+                            note = chapter.note,
+                            thumbnail = chapter.thumbnail,
+                            stats = chapter.stats,
+                            hasMusic = chapter.hasMusic,
                             sourceOrder = chapter.sourceOrder,
                             dateUpload = chapter.dateUpload,
                             memo = chapter.memo,
@@ -250,12 +270,31 @@ class SyncChaptersWithSource(
             chapter
         }
 
+        // SY --> (carry read state over from another entry's read chapter)
+        val mergeReadStates = mangaMergeRepository.getMergeSettingsByEntry(manga.id)
+            ?.takeIf { it.copyReadState }
+            ?.let { settings ->
+                mangaMergeRepository.getMergeReadStates(settings.mangaId).associateBy { it.chapterNumber }
+            }
+            .orEmpty()
+        val inheritedReadUrls = mutableSetOf<String>()
+        var chaptersToAdd = toAdd.map { chapter ->
+            if (chapter.read || !chapter.isRecognizedNumber || chapter.chapterNumber !in mergeReadStates) {
+                chapter
+            } else {
+                inheritedReadUrls.add(chapter.url)
+                changedOrDuplicateReadUrls.add(chapter.url)
+                chapter.copy(read = true)
+            }
+        }
+        // SY <--
+
         // --> EXH (carry over reading progress)
         val toAddWithProgress = if (manga.isEhBasedManga()) {
-            val hasNewChapters = toAdd.any { it.url !in changedOrDuplicateReadUrls }
+            val hasNewChapters = chaptersToAdd.any { it.url !in changedOrDuplicateReadUrls }
             val max = dbChapters.maxOfOrNull { it.lastPageRead }
             if (hasNewChapters && max != null && max > 0) {
-                toAdd.map {
+                chaptersToAdd.map {
                     if (it.url !in changedOrDuplicateReadUrls) {
                         it.copy(lastPageRead = max)
                     } else {
@@ -263,10 +302,10 @@ class SyncChaptersWithSource(
                     }
                 }
             } else {
-                toAdd
+                chaptersToAdd
             }
         } else {
-            toAdd
+            chaptersToAdd
         }
         // <-- EXH
 
@@ -284,13 +323,32 @@ class SyncChaptersWithSource(
         )
         // SY -->
         syncPreferences.forgetDeletedChapters(added.map(tombstoneKey))
+        if (inheritedReadUrls.isNotEmpty()) {
+            val inheritedHistory = added.mapNotNull { chapter ->
+                if (chapter.url in inheritedReadUrls) {
+                    mergeReadStates[chapter.chapterNumber]?.readAt?.let { readAt ->
+                        HistoryUpdate(
+                            chapterId = chapter.id,
+                            readAt = readAt,
+                            sessionReadDuration = 0,
+                        )
+                    }
+                } else {
+                    null
+                }
+            }
+            if (inheritedHistory.isNotEmpty()) {
+                upsertHistory.awaitAll(inheritedHistory)
+            }
+        }
         // SY <--
         val excludedScanlators = getExcludedScanlators.await(manga.id).toHashSet()
+        fun Chapter.isExcluded() = scanlators.isNotEmpty() && scanlators.all { it in excludedScanlators }
 
         // A first fetch lists the back catalogue, and chapters coming back under a deleted number were out already
         val foundRelease = dbChapters.isNotEmpty() &&
             toAdd.any { chapter ->
-                chapter.scanlator !in excludedScanlators &&
+                !chapter.isExcluded() &&
                     !(chapter.isRecognizedNumber && chapter.chapterNumber in deletedChapterNumbers)
             }
 
@@ -298,6 +356,6 @@ class SyncChaptersWithSource(
         // Note that last_update actually represents last time the chapter list changed at all
         updateManga.awaitUpdateFetchIntervalAndLastUpdate(manga, timeZone, now, fetchWindow, foundRelease)
 
-        return added.filterNot { it.url in changedOrDuplicateReadUrls || it.scanlator in excludedScanlators }
+        return added.filterNot { it.url in changedOrDuplicateReadUrls || it.isExcluded() }
     }
 }

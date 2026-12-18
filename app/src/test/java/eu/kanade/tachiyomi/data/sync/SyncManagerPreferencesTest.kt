@@ -5,6 +5,7 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
+import komikun.titlefilter.TitleFilterPreferences
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -146,6 +147,35 @@ class SyncManagerPreferencesTest {
         )
 
         assertEquals(listOf("sync_library_entries"), stripped.map { it.key })
+    }
+
+    @Test
+    fun `saved search order applies to non-v2 and full v2 syncs but not v2 deltas`() {
+        // Manual/Drive/WebDAV/v1 answers (protocolV2 = false) carry the whole saved-search list,
+        // full or not; a full v2 answer does too. A v2 delta lists only changed searches, so its
+        // partial order must not be applied.
+        assertTrue(SyncManager.savedSearchOrderComplete(protocolV2 = false, full = false))
+        assertTrue(SyncManager.savedSearchOrderComplete(protocolV2 = false, full = true))
+        assertTrue(SyncManager.savedSearchOrderComplete(protocolV2 = true, full = true))
+        assertFalse(SyncManager.savedSearchOrderComplete(protocolV2 = true, full = false))
+    }
+
+    @Test
+    fun `title filter global and per-source preferences stay in the sync upload`() {
+        val keys = listOf(
+            TitleFilterPreferences.KEY_STRIP_LEADING_BRACKETS,
+            TitleFilterPreferences.KEY_STRIP_TRAILING_BRACKETS,
+            TitleFilterPreferences.KEY_PATTERNS,
+            TitleFilterPreferences.sourceEnabledKey(42L),
+            TitleFilterPreferences.sourceConfigKey(42L),
+        )
+
+        val filtered = SyncManager.filterSyncableAppPreferences(
+            preferences(*keys.toTypedArray()),
+            syncPinnedSources = false,
+        )
+
+        assertEquals(keys, filtered.map { it.key })
     }
 }
 // KUN <--

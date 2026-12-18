@@ -92,7 +92,11 @@ class Suwayomi(id: Long) : BaseTracker(id, "Suwayomi"), EnhancedTracker {
     override suspend fun match(manga: DomainManga): TrackSearch? {
         return try {
             api.getTrackSearch(manga.url.getMangaId())
-        } catch (_: Exception) {
+            // KMK -->
+            // Throwable, not Exception: matching reads the extension (its client, its headers), where an Error
+            // (TODO(), a class missing from the app) would crash the app when adding a title to the library
+        } catch (_: Throwable) {
+            // KMK <--
             null
         }
     }

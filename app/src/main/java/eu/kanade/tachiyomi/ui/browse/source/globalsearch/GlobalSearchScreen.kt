@@ -28,13 +28,23 @@ fun GlobalSearchScreen(
     // SY -->
     categoryId: Long? = null,
     // SY <--
+    // KUN -->
+    titleDerived: Boolean = false,
+    // KUN <--
 ) {
     val navigator = LocalNavigator.current
 
     val viewModel =
         assistedMetroViewModel<GlobalSearchViewModel, GlobalSearchViewModel.Factory> {
             // SY -->
-            create(initialQuery = searchQuery, initialExtensionFilter = extensionFilter, initialCategoryId = categoryId)
+            create(
+                initialQuery = searchQuery,
+                initialExtensionFilter = extensionFilter,
+                initialCategoryId = categoryId,
+                // KUN -->
+                titleDerived = titleDerived,
+                // KUN <--
+            )
             // SY <--
         }
     val state by viewModel.state.collectAsState()
@@ -81,7 +91,11 @@ fun GlobalSearchScreen(
             onChangeSearchFilter = viewModel::setSourceFilter,
             onToggleResults = viewModel::toggleFilterResults,
             onClickSource = {
-                navigator.push(BrowseSourceRoute(it.id, state.searchQuery))
+                // KUN -->
+                navigator.push(
+                    BrowseSourceRoute(it.id, state.searchQuery, titleDerived = state.titleDerived),
+                )
+                // KUN <--
             },
             // KMK -->
             onClickItem = { manga ->

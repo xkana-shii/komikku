@@ -45,7 +45,18 @@ fun MigrateSearchScreen(mangaId: Long) {
         getManga = { viewModel.getManga(it) },
         onChangeSearchFilter = viewModel::setSourceFilter,
         onToggleResults = viewModel::toggleFilterResults,
-        onClickSource = { navigator.push(MigrateSourceSearchRoute(state.from!!.id, it.id, state.searchQuery)) },
+        onClickSource = {
+            // KUN -->
+            navigator.push(
+                MigrateSourceSearchRoute(
+                    state.from!!.id,
+                    it.id,
+                    state.searchQuery,
+                    titleDerived = state.titleDerived,
+                ),
+            )
+            // KUN <--
+        },
         onClickItem = {
             // KMK -->
             if (bulkFavoriteState.selectionMode) {
@@ -81,7 +92,12 @@ fun MigrateSearchScreen(mangaId: Long) {
                 // Initiated from the context of [dialog.current] so we show [dialog.target].
                 onClickTitle = { navigator.push(MangaRoute(dialog.target.id, true)) },
                 onDismissRequest = { viewModel.clearDialog() },
-                onComplete = { navigator.replace(MangaRoute(dialog.target.id)) },
+                onComplete = {
+                    // KUN -->
+                    viewModel.clearDialog()
+                    // KUN <--
+                    navigator.replace(MangaRoute(dialog.target.id))
+                },
             )
         }
         else -> {}

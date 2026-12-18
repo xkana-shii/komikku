@@ -7,20 +7,31 @@ import kotlinx.coroutines.withContext
 import mihon.domain.manga.model.toDomainManga
 import tachiyomi.domain.manga.model.Manga
 
-class SmartSourceSearchEngine(extraSearchParams: String?) : BaseSmartSearchEngine<SManga>(extraSearchParams) {
+class SmartSourceSearchEngine(
+    extraSearchParams: String?,
+    // KUN -->
+    private val titleFilter: (sourceId: Long, title: String) -> String = { _, title -> title },
+    // KUN <--
+) : BaseSmartSearchEngine<SManga>(extraSearchParams) {
 
     override fun getTitle(result: SManga) = result.originalTitle
 
     suspend fun regularSearch(source: Source, title: String): Manga? {
-        return regularSearch(makeSearchAction(source), title).let {
+        // KUN -->
+        val filteredTitle = titleFilter(source.id, title)
+        return regularSearch(makeSearchAction(source), filteredTitle).let {
             it?.toDomainManga(source.id)
         }
+        // KUN <--
     }
 
     suspend fun deepSearch(source: Source, title: String): Manga? {
-        return deepSearch(makeSearchAction(source), title).let {
+        // KUN -->
+        val filteredTitle = titleFilter(source.id, title)
+        return deepSearch(makeSearchAction(source), filteredTitle).let {
             it?.toDomainManga(source.id)
         }
+        // KUN <--
     }
 
     // Sources aren't main-safe: their default implementations block on the network

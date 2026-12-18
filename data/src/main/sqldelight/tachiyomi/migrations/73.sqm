@@ -1,0 +1,888 @@
+-- KUN -->
+-- Ported from mihon's 22.sqm ("Implement tachiyomix 1.7 source API"), renumbered to the fork's next
+-- free slot (72; the fork's own 22.sqm is the old update_strategy migration). Adapted to preserve
+-- Komikku/SyncYomi's version/is_syncing/last_modified_at/favorite_modified_at/user_* columns,
+-- triggers and views, and the fork's JSON genre storage.
+-- KUN <--
+
+-- KUN -->
+-- The triggers on manga/chapter follow a table rename to the temp table and would otherwise fire
+-- during the genre UPDATE above or be dropped with the temp table. Recreate them below.
+DROP TRIGGER IF EXISTS update_last_modified_at_mangas;
+DROP TRIGGER IF EXISTS update_last_favorited_at_mangas;
+DROP TRIGGER IF EXISTS insert_last_favorited_at_mangas;
+DROP TRIGGER IF EXISTS update_manga_version;
+DROP TRIGGER IF EXISTS record_library_removal;
+DROP TRIGGER IF EXISTS clear_library_removal;
+DROP TRIGGER IF EXISTS update_last_modified_at_chapters;
+DROP TRIGGER IF EXISTS update_chapter_and_manga_version;
+DROP TRIGGER IF EXISTS insert_manga_category_update_version;
+DROP TRIGGER IF EXISTS delete_manga_category_update_version;
+DROP TRIGGER IF EXISTS insert_manga_track_update_version;
+DROP TRIGGER IF EXISTS update_manga_track_update_version;
+DROP TRIGGER IF EXISTS delete_manga_track_update_version;
+-- KUN <--
+
+-- Source languages were stored as Source.lang, which has "all" and "other" for "mul" and "und"
+UPDATE source
+SET language = CASE lower(language)
+    WHEN 'all' THEN 'mul'
+    WHEN 'other' THEN 'und'
+    ELSE lower(language)
+END;
+
+-- KUN -->
+-- Fork's StringListColumnAdapter now stores lists as JSON, so convert the comma-separated genre
+-- columns (remote and user) before the new columns are populated. Nothing in the schema reads the
+-- SY columns yet; they are carried across the table rebuild below.
+UPDATE manga
+SET remote_genre = (
+    WITH RECURSIVE split(genre, rest) AS (
+        SELECT NULL, manga.remote_genre || ', '
+        UNION ALL
+        SELECT substr(rest, 1, instr(rest, ', ') - 1), substr(rest, instr(rest, ', ') + 2)
+        FROM split
+        WHERE rest != ''
+    )
+    SELECT json_group_array(genre) FROM split WHERE genre != ''
+)
+WHERE remote_genre IS NOT NULL;
+
+UPDATE manga
+SET user_genre = (
+    WITH RECURSIVE split(genre, rest) AS (
+        SELECT NULL, manga.user_genre || ', '
+        UNION ALL
+        SELECT substr(rest, 1, instr(rest, ', ') - 1), substr(rest, instr(rest, ', ') + 2)
+        FROM split
+        WHERE rest != ''
+    )
+    SELECT json_group_array(genre) FROM split WHERE genre != ''
+)
+WHERE user_genre IS NOT NULL;
+-- KUN <--
+
+-- KNS -->
+-- The fork's per-manga lists (chapter blacklist, scanlator priority and range rules) use the same
+-- adapter, so they move to JSON as well.
+UPDATE manga
+SET user_blacklisted_chapters = (
+    WITH RECURSIVE split(item, rest) AS (
+        SELECT NULL, manga.user_blacklisted_chapters || ', '
+        UNION ALL
+        SELECT substr(rest, 1, instr(rest, ', ') - 1), substr(rest, instr(rest, ', ') + 2)
+        FROM split
+        WHERE rest != ''
+    )
+    SELECT json_group_array(item) FROM split WHERE item != ''
+)
+WHERE user_blacklisted_chapters != '';
+
+UPDATE manga
+SET user_scanlator_priority = (
+    WITH RECURSIVE split(item, rest) AS (
+        SELECT NULL, manga.user_scanlator_priority || ', '
+        UNION ALL
+        SELECT substr(rest, 1, instr(rest, ', ') - 1), substr(rest, instr(rest, ', ') + 2)
+        FROM split
+        WHERE rest != ''
+    )
+    SELECT json_group_array(item) FROM split WHERE item != ''
+)
+WHERE user_scanlator_priority != '';
+
+UPDATE manga
+SET user_scanlator_range_rules = (
+    WITH RECURSIVE split(item, rest) AS (
+        SELECT NULL, manga.user_scanlator_range_rules || ', '
+        UNION ALL
+        SELECT substr(rest, 1, instr(rest, ', ') - 1), substr(rest, instr(rest, ', ') + 2)
+        FROM split
+        WHERE rest != ''
+    )
+    SELECT json_group_array(item) FROM split WHERE item != ''
+)
+WHERE user_scanlator_range_rules != '';
+-- KNS <--
+
+-- tachiyomix 1.7 details. SQLite can't add a NOT NULL column without a default, so the tables are rebuilt as in
+-- migration 19, and every view reads them, so the views are dropped and recreated below
+
+DROP VIEW historyView;
+DROP VIEW libraryView;
+DROP VIEW updatesView;
+-- KUN -->
+DROP VIEW libraryUpdateErrorView;
+-- KUN <--
+
+
+PRAGMA foreign_keys = 0;
+
+CREATE TABLE manga_new(
+    id INTEGER NOT NULL PRIMARY KEY,
+    source_id INTEGER NOT NULL,
+    remote_url TEXT NOT NULL,
+    remote_title TEXT NOT NULL,
+    remote_author TEXT,
+    remote_artist TEXT,
+    remote_description TEXT,
+    remote_genre TEXT,
+    remote_status INTEGER NOT NULL,
+    remote_cover TEXT,
+    remote_update_strategy INTEGER NOT NULL,
+    remote_memo BLOB NOT NULL,
+    remote_alt_titles TEXT NOT NULL,
+    remote_banner TEXT,
+    remote_language TEXT,
+    remote_original_language TEXT,
+    remote_content_rating INTEGER,
+    remote_rating TEXT,
+    remote_reading_mode INTEGER,
+    remote_external_links TEXT NOT NULL,
+    remote_extra_info TEXT NOT NULL,
+    remote_trackers TEXT NOT NULL,
+    remote_stats TEXT NOT NULL,
+    user_favorite_at INTEGER,
+    user_notes TEXT NOT NULL,
+    user_reader_flags INTEGER NOT NULL,
+    user_chapter_flags INTEGER NOT NULL,
+    state_chapter_last_update INTEGER,
+    state_chapter_next_update INTEGER,
+    state_chapter_fetch_interval INTEGER NOT NULL,
+    state_cover_last_modified INTEGER,
+    state_initialized INTEGER NOT NULL,
+    -- SY -->
+    last_modified_at INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0,
+    is_syncing INTEGER NOT NULL DEFAULT 0,
+    favorite_modified_at INTEGER,
+    -- KNS -->
+    user_blacklisted_chapters TEXT NOT NULL DEFAULT '',
+    user_scanlator_priority TEXT NOT NULL DEFAULT '',
+    user_scanlator_range_rules TEXT NOT NULL DEFAULT '',
+    user_smart_merge_override INTEGER,
+    -- KNS <--
+    user_title TEXT,
+    user_author TEXT,
+    user_artist TEXT,
+    user_thumbnail_url TEXT,
+    user_description TEXT,
+    user_genre TEXT,
+    user_status INTEGER,
+    -- SY <--
+    UNIQUE(source_id, remote_url)
+);
+
+-- The language is the source's, with its legacy values mapped as Source.language does and lowercase like the app
+-- stores it.
+INSERT INTO manga_new(
+    id, source_id, remote_url, remote_title, remote_author, remote_artist, remote_description, remote_genre,
+    remote_status, remote_cover, remote_update_strategy, remote_memo, user_favorite_at, user_notes,
+    user_reader_flags, user_chapter_flags, state_chapter_last_update, state_chapter_next_update,
+    state_chapter_fetch_interval, state_cover_last_modified, state_initialized, remote_alt_titles, remote_language,
+    remote_external_links, remote_extra_info, remote_trackers, remote_stats,
+    last_modified_at, version, is_syncing, favorite_modified_at,
+    -- KNS -->
+    user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules, user_smart_merge_override,
+    -- KNS <--
+    user_title, user_author, user_artist,
+    user_thumbnail_url, user_description, user_genre, user_status
+)
+SELECT
+    id, source_id, remote_url, remote_title, remote_author, remote_artist, remote_description, remote_genre,
+    remote_status, remote_cover, remote_update_strategy, remote_memo, user_favorite_at, user_notes,
+    user_reader_flags, user_chapter_flags, state_chapter_last_update, state_chapter_next_update,
+    state_chapter_fetch_interval, state_cover_last_modified, state_initialized,
+    '[]',
+    coalesce(
+        (
+            SELECT CASE source.language
+                WHEN 'all' THEN 'mul'
+                WHEN '' THEN 'und'
+                WHEN 'other' THEN 'und'
+                ELSE lower(source.language)
+            END
+            FROM source
+            WHERE source.id = manga.source_id
+        ),
+        'und'
+    ),
+    '[]',
+    '[]',
+    '{}',
+    '{}',
+    last_modified_at, version, is_syncing, favorite_modified_at,
+    -- KNS -->
+    user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules, user_smart_merge_override,
+    -- KNS <--
+    user_title, user_author, user_artist,
+    user_thumbnail_url, user_description, user_genre, user_status
+FROM manga;
+
+DROP TABLE manga;
+ALTER TABLE manga_new RENAME TO manga;
+
+CREATE INDEX manga_user_favorite_at_index ON manga(user_favorite_at) WHERE user_favorite_at IS NOT NULL;
+
+CREATE TABLE chapter_new(
+    id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    remote_url TEXT NOT NULL,
+    remote_name TEXT NOT NULL,
+    remote_scanlators TEXT NOT NULL,
+    remote_volume TEXT,
+    remote_number TEXT,
+    remote_date_upload INTEGER,
+    remote_order INTEGER NOT NULL,
+    remote_memo BLOB NOT NULL,
+    remote_language TEXT,
+    remote_content_access INTEGER NOT NULL,
+    remote_unlock_at INTEGER,
+    remote_note TEXT,
+    remote_thumbnail TEXT,
+    remote_stats TEXT NOT NULL,
+    remote_has_music INTEGER NOT NULL,
+    user_read INTEGER NOT NULL,
+    user_bookmark INTEGER NOT NULL,
+    user_last_page_read INTEGER NOT NULL,
+    state_date_fetch INTEGER NOT NULL,
+    -- SY -->
+    last_modified_at INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0,
+    is_syncing INTEGER NOT NULL DEFAULT 0,
+    -- SY <--
+    -- KNS -->
+    user_bookmark_color INTEGER NOT NULL DEFAULT 0,
+    -- KNS <--
+    UNIQUE(manga_id, remote_url),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+-- A scanlator becomes the one trimmed element of the list, so a joint credit like "A, B" stays one name. The number is
+-- written as a source would, a whole number without its ".0" and others rounded to 3 decimals like the app does,
+-- and unknown (-1 and below, except the -2 some sources use on purpose) as NULL. The language is the manga's.
+INSERT INTO chapter_new(
+    id, manga_id, remote_url, remote_name, remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
+    user_last_page_read, state_date_fetch, remote_scanlators, remote_number, remote_language, remote_content_access,
+    remote_stats, remote_has_music, last_modified_at, version, is_syncing,
+    -- KNS -->
+    user_bookmark_color
+    -- KNS <--
+)
+SELECT
+    id, manga_id, remote_url, remote_name, remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
+    user_last_page_read, state_date_fetch,
+    CASE WHEN trim(remote_scanlator) != '' THEN json_array(trim(remote_scanlator)) ELSE '[]' END,
+    nullif(
+        CASE
+            WHEN remote_chapter_number <= -1 AND remote_chapter_number != -2 THEN ''
+            WHEN round(remote_chapter_number, 3) = CAST(round(remote_chapter_number, 3) AS INTEGER)
+            THEN CAST(CAST(round(remote_chapter_number, 3) AS INTEGER) AS TEXT)
+            ELSE CAST(round(remote_chapter_number, 3) AS TEXT)
+        END,
+        ''
+    ),
+    (SELECT manga.remote_language FROM manga WHERE manga.id = chapter.manga_id),
+    0,
+    '{}',
+    0,
+    last_modified_at, version, is_syncing,
+    -- KNS -->
+    user_bookmark_color
+    -- KNS <--
+FROM chapter;
+
+DROP TABLE chapter;
+ALTER TABLE chapter_new RENAME TO chapter;
+
+CREATE INDEX chapter_state_date_fetch_index ON chapter(state_date_fetch);
+CREATE INDEX chapter_unread_state_date_fetch_index ON chapter(state_date_fetch) WHERE user_read = 0;
+
+PRAGMA foreign_keys = 1;
+
+-- KNS -->
+-- Triggers and views are the fork's final definitions (data/*.sq, view/*.sq), so a fresh install and an
+-- upgraded database match.
+-- KNS <--
+
+CREATE TRIGGER update_last_modified_at_mangas
+AFTER UPDATE ON manga
+FOR EACH ROW
+-- KUN -->
+WHEN new.is_syncing = 0 AND old.is_syncing = 0 AND new.last_modified_at IS old.last_modified_at
+-- KUN <--
+BEGIN
+  UPDATE manga
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+CREATE TRIGGER update_last_favorited_at_mangas
+AFTER UPDATE OF user_favorite_at ON manga
+-- KUN -->
+-- A sync restore writes the backup timestamp itself (updateFromBackup), so it must not be
+-- overwritten with `now`. `new.is_syncing = 1` covers both the real favorite-state change and the
+-- `old.favorite_modified_at IS NULL` backfill below. Ordinary user changes (is_syncing = 0) still
+-- stamp now, including a favorite added to an entry whose timestamp was never set.
+WHEN new.is_syncing = 0 AND (
+    new.user_favorite_at IS NOT old.user_favorite_at
+    OR (new.user_favorite_at IS NOT NULL AND old.favorite_modified_at IS NULL)
+)
+-- KUN <--
+BEGIN
+  UPDATE manga
+  SET favorite_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+CREATE TRIGGER insert_last_favorited_at_mangas
+AFTER INSERT ON manga
+WHEN new.user_favorite_at IS NOT NULL AND new.favorite_modified_at IS NULL
+BEGIN
+  UPDATE manga
+  SET favorite_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+CREATE TRIGGER update_manga_version AFTER UPDATE ON manga
+BEGIN
+    UPDATE manga SET version = version + 1
+    WHERE id = new.id AND new.is_syncing = 0 AND (
+        -- `!=` is never true against NULL, so clearing a nullable field never bumped the version
+        new.remote_url IS NOT old.remote_url OR
+        new.remote_description IS NOT old.remote_description OR
+        new.user_favorite_at IS NOT old.user_favorite_at OR
+        new.user_reader_flags != old.user_reader_flags OR
+        new.user_chapter_flags != old.user_chapter_flags OR
+        new.user_notes != old.user_notes
+        -- KNS -->
+        OR new.user_blacklisted_chapters != old.user_blacklisted_chapters
+        OR new.user_scanlator_priority != old.user_scanlator_priority
+        OR new.user_scanlator_range_rules != old.user_scanlator_range_rules
+        OR new.user_smart_merge_override IS NOT old.user_smart_merge_override
+        -- KNS <--
+    );
+END;
+
+CREATE TRIGGER record_library_removal
+AFTER UPDATE OF user_favorite_at ON manga
+WHEN new.is_syncing = 0 AND old.user_favorite_at IS NOT NULL AND new.user_favorite_at IS NULL
+BEGIN
+    INSERT OR REPLACE INTO library_removal (manga_id, removed_at) VALUES (new.id, strftime('%s', 'now'));
+END;
+
+CREATE TRIGGER clear_library_removal
+AFTER UPDATE OF user_favorite_at ON manga
+WHEN new.user_favorite_at IS NOT NULL
+BEGIN
+    DELETE FROM library_removal WHERE manga_id = new.id;
+END;
+
+CREATE TRIGGER update_last_modified_at_chapters
+AFTER UPDATE ON chapter
+FOR EACH ROW
+-- KUN -->
+WHEN new.is_syncing = 0 AND old.is_syncing = 0 AND new.last_modified_at IS old.last_modified_at
+-- KUN <--
+BEGIN
+  UPDATE chapter
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+CREATE TRIGGER update_chapter_and_manga_version AFTER UPDATE ON chapter
+WHEN new.is_syncing = 0 AND (
+    new.user_read != old.user_read OR
+    new.user_bookmark != old.user_bookmark OR
+    new.user_last_page_read != old.user_last_page_read
+    -- KNS -->
+    OR new.user_bookmark_color != old.user_bookmark_color
+    -- KNS <--
+)
+BEGIN
+    UPDATE chapter SET version = version + 1
+    WHERE id = new.id;
+END;
+
+CREATE TRIGGER insert_manga_category_update_version AFTER INSERT ON manga_category
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = new.manga_id AND (SELECT is_syncing FROM manga WHERE id = new.manga_id) = 0;
+END;
+
+CREATE TRIGGER delete_manga_category_update_version AFTER DELETE ON manga_category
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = old.manga_id AND (SELECT is_syncing FROM manga WHERE id = old.manga_id) = 0;
+END;
+
+CREATE TRIGGER insert_manga_track_update_version AFTER INSERT ON manga_track
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = new.manga_id AND (SELECT is_syncing FROM manga WHERE id = new.manga_id) = 0;
+END;
+
+CREATE TRIGGER update_manga_track_update_version AFTER UPDATE ON manga_track
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = new.manga_id AND (SELECT is_syncing FROM manga WHERE id = new.manga_id) = 0;
+END;
+
+CREATE TRIGGER delete_manga_track_update_version AFTER DELETE ON manga_track
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = old.manga_id AND (SELECT is_syncing FROM manga WHERE id = old.manga_id) = 0;
+END;
+
+CREATE VIEW historyView AS
+SELECT
+    history.id AS id,
+    manga.id AS mangaId,
+    chapter.id AS chapterId,
+    manga.remote_title AS title,
+    manga.remote_cover AS thumbnailUrl,
+    manga.source_id AS sourceId,
+    manga.user_favorite_at IS NOT NULL AS favorite,
+    manga.state_cover_last_modified AS coverLastModified,
+    chapter.remote_number AS chapterNumber,
+    -- KMK -->
+    manga.user_chapter_flags AS chapterFlags,
+    chapter.user_read AS read,
+    chapter.user_last_page_read AS lastPageRead,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(C.bookmarkReadCount, 0) AS bookmarkReadCount,
+    -- KMK <--
+    history.read_at AS readAt,
+    history.read_duration AS readDuration,
+    max_read.read_at AS maxReadAt,
+    max_read.chapter_id AS maxReadAtChapterId,
+    -- SY -->
+    manga.user_title AS userTitle,
+    manga.user_thumbnail_url AS userThumbnailUrl
+    -- SY <--
+FROM manga
+JOIN chapter
+ON manga.id = chapter.manga_id
+JOIN history
+ON chapter.id = history.chapter_id
+JOIN (
+    SELECT manga_id, chapter_id, MAX(read_at) AS read_at
+    FROM history
+    GROUP BY manga_id
+) AS max_read
+ON chapter.manga_id = max_read.manga_id
+-- KMK -->
+LEFT JOIN(
+    SELECT
+        chapter.manga_id,
+        count(*) AS total,
+        sum(user_read) AS readCount,
+        sum(user_bookmark) AS bookmarkCount,
+        sum(CASE WHEN user_bookmark = 1 AND user_read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount
+    FROM chapter
+    WHERE EXISTS (
+        SELECT 1
+        FROM chapter EC
+        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+        WHERE EC.id = chapter.id
+        AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+    )
+    GROUP BY chapter.manga_id
+) AS C
+ON manga.id = C.manga_id;
+-- KMK <--
+
+CREATE VIEW libraryView AS
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    C.latestUpload AS latestUpload,
+    C.fetchedAt AS chapterFetchedAt,
+    -- Joining history to every chapter is the slowest part of the query, and only entries with excluded
+    -- scanlators need the chapters to leave theirs out
+    CASE WHEN EXISTS (SELECT 0 FROM excluded_scanlator WHERE excluded_scanlator.manga_id = M.id)
+    THEN (
+        SELECT max(history.read_at)
+        FROM history
+        JOIN chapter
+        ON chapter.id = history.chapter_id
+        WHERE history.manga_id = M.id
+        AND EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+        )
+    )
+    ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
+    END AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    -- KMK -->
+    coalesce(C.bookmarkReadCount, 0) AS bookmarkedReadCount,
+    -- KMK <--
+    coalesce(MC.categories, '0') AS categories
+FROM manga M
+LEFT JOIN (
+    SELECT
+        chapter.manga_id,
+        count(*) AS total,
+        sum(user_read) AS readCount,
+        max(chapter.remote_date_upload) AS latestUpload,
+        max(chapter.state_date_fetch) AS fetchedAt,
+        sum(user_bookmark) AS bookmarkCount,
+        -- KMK -->
+        sum(CASE WHEN user_bookmark = 1 AND user_read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount,
+        -- KMK <--
+        NULL AS ex_scanlator
+    FROM chapter
+    WHERE EXISTS (
+        SELECT 1
+        FROM chapter EC
+        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+        WHERE EC.id = chapter.id
+        AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+    )
+    GROUP BY chapter.manga_id
+) AS C
+ON M.id = C.manga_id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM manga_category
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M.id
+WHERE M.source_id <> 6969
+UNION
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    C.latestUpload AS latestUpload,
+    C.fetchedAt AS chapterFetchedAt,
+    -- KUN -->
+    -- Same as the non-merged branch above, but over every manga of the merge group
+    CASE WHEN EXISTS (
+        SELECT 0 FROM excluded_scanlator
+        WHERE excluded_scanlator.manga_id IN (SELECT manga_id FROM merged_entry WHERE merge_id = M.id)
+    )
+    THEN (
+        SELECT max(history.read_at)
+        FROM history
+        JOIN chapter
+        ON chapter.id = history.chapter_id
+        WHERE history.manga_id IN (SELECT manga_id FROM merged_entry WHERE merge_id = M.id)
+        AND EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND S.value NOT IN (
+                SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id
+            )
+        )
+    )
+    ELSE (
+        SELECT max(history.read_at)
+        FROM history
+        WHERE history.manga_id IN (SELECT manga_id FROM merged_entry WHERE merge_id = M.id)
+    )
+    END AS lastRead,
+    -- KUN <--
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    -- KMK -->
+    coalesce(C.bookmarkReadCount, 0) AS bookmarkedReadCount,
+    -- KMK <--
+    coalesce(MC.categories, '0') AS categories
+FROM manga M
+LEFT JOIN(
+    -- Only the chapters of merged entries can belong to a merge, and only the ones the merge's sort
+    -- mode shows: the same dedupe the chapter list applies, so the counts match what the user sees.
+    -- KUN -->
+    WITH merged_base AS MATERIALIZED (
+        SELECT
+            chapter.id,
+            chapter.manga_id,
+            CASE
+                WHEN trim(chapter.remote_number) = '' THEN NULL
+                WHEN substr(trim(chapter.remote_number), -1) GLOB '[a-z]'
+                    AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) GLOB '[0-9]*'
+                    AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) NOT GLOB '*[^0-9.]*'
+                    AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) NOT GLOB '*.'
+                    AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+                THEN CAST(substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) AS REAL)
+                    + CASE
+                        WHEN substr(trim(chapter.remote_number), -1) BETWEEN 'a' AND 'i'
+                            AND instr(trim(chapter.remote_number), '.') = 0
+                        THEN (unicode(substr(trim(chapter.remote_number), -1)) - unicode('a') + 1) / 10.0
+                        ELSE 0.0
+                    END
+                WHEN trim(chapter.remote_number) NOT GLOB '*[^0-9.]*'
+                    AND trim(chapter.remote_number) GLOB '[0-9]*'
+                    AND trim(chapter.remote_number) NOT GLOB '*.'
+                    AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+                THEN CAST(trim(chapter.remote_number) AS REAL)
+                WHEN substr(trim(chapter.remote_number), 1, 1) = '-'
+                    AND substr(trim(chapter.remote_number), 2) NOT GLOB '*[^0-9.]*'
+                    AND substr(trim(chapter.remote_number), 2) GLOB '[0-9]*'
+                    AND substr(trim(chapter.remote_number), 2) NOT GLOB '*.'
+                    AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+                THEN CAST(trim(chapter.remote_number) AS REAL)
+                ELSE NULL
+            END AS chapter_number,
+            chapter.remote_date_upload,
+            chapter.state_date_fetch,
+            chapter.user_read,
+            chapter.user_bookmark,
+            ME.merge_id,
+            ME.chapter_priority,
+            MG.chapter_sort_mode AS sort_mode
+        FROM chapter
+        JOIN merged_entry AS ME
+        ON ME.manga_id = chapter.manga_id
+        JOIN merge AS MG
+        ON MG.manga_id = ME.merge_id
+        WHERE EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+        )
+    )
+    -- KUN <--
+    SELECT
+        base.merge_id,
+        count(*) AS total,
+        sum(base.user_read) AS readCount,
+        max(base.remote_date_upload) AS latestUpload,
+        max(base.state_date_fetch) AS fetchedAt,
+        sum(base.user_bookmark) AS bookmarkCount,
+        -- KMK -->
+        sum(CASE WHEN base.user_bookmark = 1 AND base.user_read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount,
+        -- KMK <--
+        NULL AS ex_scanlator
+    FROM merged_base AS base
+    WHERE base.sort_mode = 0
+    OR (base.sort_mode = 1 AND (
+        base.chapter_number < 0
+        OR NOT EXISTS (
+            SELECT 1 FROM merged_base AS base2
+            WHERE base2.merge_id = base.merge_id
+            AND base2.chapter_number = base.chapter_number
+            AND base2.manga_id != base.manga_id
+            AND (
+                base2.chapter_priority < base.chapter_priority
+                OR (base2.chapter_priority = base.chapter_priority AND base2.manga_id < base.manga_id)
+            )
+        )
+    ))
+    OR (base.sort_mode = 2 AND base.manga_id = (
+        SELECT base2.manga_id FROM merged_base AS base2
+        WHERE base2.merge_id = base.merge_id
+        GROUP BY base2.manga_id
+        ORDER BY count(*) DESC, base2.manga_id
+        LIMIT 1
+    ))
+    OR (base.sort_mode = 3 AND base.manga_id = (
+        SELECT base2.manga_id FROM merged_base AS base2
+        WHERE base2.merge_id = base.merge_id
+        AND base2.chapter_number >= 0
+        GROUP BY base2.manga_id
+        ORDER BY max(base2.chapter_number) DESC, base2.manga_id
+        LIMIT 1
+    ))
+    GROUP BY base.merge_id
+) AS C
+ON C.merge_id = M.id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM manga_category
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M.id
+WHERE M.source_id = 6969;
+
+CREATE VIEW updatesView AS
+-- KUN -->
+-- Every chapter a merge holds, with the sort mode its own fake-manga row carries. The merged branch
+-- below filters it through the same dedupe the chapter list applies, so the feed shows what the user
+-- would see after opening the entry.
+WITH merged_base AS MATERIALIZED (
+    SELECT
+        chapter.id,
+        chapter.manga_id,
+        CASE
+            WHEN trim(chapter.remote_number) = '' THEN NULL
+            WHEN substr(trim(chapter.remote_number), -1) GLOB '[a-z]'
+                AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) GLOB '[0-9]*'
+                AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) NOT GLOB '*[^0-9.]*'
+                AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) NOT GLOB '*.'
+                AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+            THEN CAST(substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) AS REAL)
+                + CASE
+                    WHEN substr(trim(chapter.remote_number), -1) BETWEEN 'a' AND 'i'
+                        AND instr(trim(chapter.remote_number), '.') = 0
+                    THEN (unicode(substr(trim(chapter.remote_number), -1)) - unicode('a') + 1) / 10.0
+                    ELSE 0.0
+                END
+            WHEN trim(chapter.remote_number) NOT GLOB '*[^0-9.]*'
+                AND trim(chapter.remote_number) GLOB '[0-9]*'
+                AND trim(chapter.remote_number) NOT GLOB '*.'
+                AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+            THEN CAST(trim(chapter.remote_number) AS REAL)
+            WHEN substr(trim(chapter.remote_number), 1, 1) = '-'
+                AND substr(trim(chapter.remote_number), 2) NOT GLOB '*[^0-9.]*'
+                AND substr(trim(chapter.remote_number), 2) GLOB '[0-9]*'
+                AND substr(trim(chapter.remote_number), 2) NOT GLOB '*.'
+                AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+            THEN CAST(trim(chapter.remote_number) AS REAL)
+            ELSE NULL
+        END AS chapter_number,
+        chapter.remote_date_upload,
+        chapter.state_date_fetch,
+        chapter.user_read,
+        chapter.user_bookmark,
+        chapter.user_last_page_read,
+        ME.merge_id,
+        ME.chapter_priority,
+        MG.chapter_sort_mode AS sort_mode
+    FROM chapter
+    JOIN merged_entry AS ME
+    ON ME.manga_id = chapter.manga_id
+    JOIN merge AS MG
+    ON MG.manga_id = ME.merge_id
+)
+-- KUN <--
+SELECT
+    manga.id AS mangaId,
+    manga.remote_title AS mangaTitle,
+    chapter.id AS chapterId,
+    chapter.remote_name AS chapterName,
+    chapter.remote_scanlators AS scanlators,
+    chapter.remote_url AS chapterUrl,
+    chapter.user_read AS read,
+    chapter.user_bookmark AS bookmark,
+    chapter.user_bookmark_color AS bookmarkColor,
+    chapter.user_last_page_read AS lastPageRead,
+    manga.source_id AS sourceId,
+    manga.user_favorite_at IS NOT NULL AS favorite,
+    manga.remote_cover AS thumbnailUrl,
+    manga.state_cover_last_modified AS coverLastModified,
+    chapter.remote_date_upload AS dateUpload,
+    chapter.state_date_fetch AS dateFetch,
+    -- Set when every scanlator the chapter names is excluded
+    (
+        SELECT min(ES.scanlator)
+        FROM chapter EC
+        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+        JOIN excluded_scanlator ES ON ES.manga_id = EC.manga_id AND ES.scanlator = S.value
+        WHERE EC.id = chapter.id
+        HAVING count(*) = max(1, json_array_length(EC.remote_scanlators))
+    ) AS excludedScanlator,
+    -- SY -->
+    manga.user_title AS userTitle,
+    manga.user_thumbnail_url AS userThumbnailUrl
+    -- SY <--
+FROM manga JOIN chapter
+ON manga.id = chapter.manga_id
+WHERE manga.user_favorite_at IS NOT NULL AND manga.source_id <> 6969
+AND chapter.state_date_fetch > manga.user_favorite_at
+UNION
+SELECT
+    manga.id AS mangaId,
+    manga.remote_title AS mangaTitle,
+    chapter.id AS chapterId,
+    chapter.remote_name AS chapterName,
+    chapter.remote_scanlators AS scanlators,
+    chapter.remote_url AS chapterUrl,
+    chapter.user_read AS read,
+    chapter.user_bookmark AS bookmark,
+    chapter.user_bookmark_color AS bookmarkColor,
+    chapter.user_last_page_read AS lastPageRead,
+    manga.source_id AS sourceId,
+    manga.user_favorite_at IS NOT NULL AS favorite,
+    manga.remote_cover AS thumbnailUrl,
+    manga.state_cover_last_modified AS coverLastModified,
+    chapter.remote_date_upload AS dateUpload,
+    chapter.state_date_fetch AS dateFetch,
+    -- Set when every scanlator the chapter names is excluded
+    (
+        SELECT min(ES.scanlator)
+        FROM chapter EC
+        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+        JOIN excluded_scanlator ES ON ES.manga_id = EC.manga_id AND ES.scanlator = S.value
+        WHERE EC.id = chapter.id
+        HAVING count(*) = max(1, json_array_length(EC.remote_scanlators))
+    ) AS excludedScanlator,
+    -- SY -->
+    manga.user_title AS userTitle,
+    manga.user_thumbnail_url AS userThumbnailUrl
+    -- SY <--
+-- KUN -->
+-- Every entry the merge holds, not just one of them, deduped by the merge's sort mode.
+FROM merged_base AS base
+JOIN chapter
+ON chapter.id = base.id
+JOIN manga
+ON manga.id = base.merge_id
+-- KUN <--
+WHERE manga.user_favorite_at IS NOT NULL AND manga.source_id = 6969
+AND chapter.state_date_fetch > manga.user_favorite_at
+AND (
+    base.sort_mode = 0
+    OR (base.sort_mode = 1 AND (
+        base.chapter_number < 0
+        OR NOT EXISTS (
+            SELECT 1 FROM merged_base AS base2
+            WHERE base2.merge_id = base.merge_id
+            AND base2.chapter_number = base.chapter_number
+            AND base2.manga_id != base.manga_id
+            AND (
+                base2.chapter_priority < base.chapter_priority
+                    OR (base2.chapter_priority = base.chapter_priority AND base2.manga_id < base.manga_id)
+            )
+        )
+    ))
+    OR (base.sort_mode = 2 AND base.manga_id = (
+        SELECT base2.manga_id FROM merged_base AS base2
+        WHERE base2.merge_id = base.merge_id
+        GROUP BY base2.manga_id
+        ORDER BY count(*) DESC, base2.manga_id
+        LIMIT 1
+    ))
+    OR (base.sort_mode = 3 AND base.manga_id = (
+        SELECT base2.manga_id FROM merged_base AS base2
+        WHERE base2.merge_id = base.merge_id
+        AND base2.chapter_number >= 0
+        GROUP BY base2.manga_id
+        ORDER BY max(base2.chapter_number) DESC, base2.manga_id
+        LIMIT 1
+    ))
+)
+ORDER BY dateFetch DESC;
+
+CREATE VIEW libraryUpdateErrorView AS
+SELECT
+    manga.id AS mangaId,
+    manga.remote_title AS mangaTitle,
+    manga.source_id AS mangaSource,
+    manga.user_favorite_at IS NOT NULL AS favorite,
+    manga.remote_cover AS mangaThumbnail,
+    manga.state_cover_last_modified AS coverLastModified,
+    libraryUpdateError._id AS errorId,
+    libraryUpdateError.message_id AS messageId,
+    libraryUpdateError.last_update AS lastUpdate
+FROM manga JOIN libraryUpdateError
+ON manga.id = libraryUpdateError.manga_id
+WHERE user_favorite_at IS NOT NULL
+ORDER BY lastUpdate DESC;

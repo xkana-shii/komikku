@@ -43,6 +43,7 @@ class FeedRestorerTest {
         name = name,
         query = null,
         filtersJson = null,
+        searchOrder = 0,
     )
 
     @Test

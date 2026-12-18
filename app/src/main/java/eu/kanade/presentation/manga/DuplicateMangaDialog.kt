@@ -76,6 +76,7 @@ import mihon.icons.materialsymbols.roundedfilled.Brush
 import mihon.icons.materialsymbols.roundedfilled.Pause
 import mihon.icons.materialsymbols.roundedfilled.Warning
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
@@ -476,25 +477,25 @@ private fun DuplicateMangaListItem(
         }
 
         // KNS -->
-        if (manga.status != 0L) {
+        if (manga.status != MangaStatus.Unknown) {
             // KNS <--
             MangaDetailRow(
                 text = when (manga.status) {
-                    SManga.ONGOING.toLong() -> stringResource(MR.strings.ongoing)
-                    SManga.COMPLETED.toLong() -> stringResource(MR.strings.completed)
-                    SManga.LICENSED.toLong() -> stringResource(MR.strings.licensed)
-                    SManga.PUBLISHING_FINISHED.toLong() -> stringResource(MR.strings.publishing_finished)
-                    SManga.CANCELLED.toLong() -> stringResource(MR.strings.cancelled)
-                    SManga.ON_HIATUS.toLong() -> stringResource(MR.strings.on_hiatus)
+                    MangaStatus.Ongoing -> stringResource(MR.strings.ongoing)
+                    MangaStatus.Completed -> stringResource(MR.strings.completed)
+                    MangaStatus.Licensed -> stringResource(MR.strings.licensed)
+                    MangaStatus.PublishingFinished -> stringResource(MR.strings.publishing_finished)
+                    MangaStatus.Cancelled -> stringResource(MR.strings.cancelled)
+                    MangaStatus.OnHiatus -> stringResource(MR.strings.on_hiatus)
                     else -> stringResource(MR.strings.unknown)
                 },
                 iconImageVector = when (manga.status) {
-                    SManga.ONGOING.toLong() -> MaterialSymbols.Rounded.Schedule
-                    SManga.COMPLETED.toLong() -> MaterialSymbols.Rounded.DoneAll
-                    SManga.LICENSED.toLong() -> MaterialSymbols.Rounded.AttachMoney
-                    SManga.PUBLISHING_FINISHED.toLong() -> MaterialSymbols.Rounded.Check
-                    SManga.CANCELLED.toLong() -> MaterialSymbols.Rounded.Close
-                    SManga.ON_HIATUS.toLong() -> MaterialSymbols.RoundedFilled.Pause
+                    MangaStatus.Ongoing -> MaterialSymbols.Rounded.Schedule
+                    MangaStatus.Completed -> MaterialSymbols.Rounded.DoneAll
+                    MangaStatus.Licensed -> MaterialSymbols.Rounded.AttachMoney
+                    MangaStatus.PublishingFinished -> MaterialSymbols.Rounded.Check
+                    MangaStatus.Cancelled -> MaterialSymbols.Rounded.Close
+                    MangaStatus.OnHiatus -> MaterialSymbols.RoundedFilled.Pause
                     else -> MaterialSymbols.Rounded.Block
                 },
             )

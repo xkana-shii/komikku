@@ -535,7 +535,7 @@ class RestoreRepositoryCustomInfoTest {
     ) {
         val title = userTitle?.let { "'$it'" } ?: "NULL"
         val author = userAuthor?.let { "'$it'" } ?: "NULL"
-        val genre = userGenre?.let { "'${it.joinToString(", ")}'" } ?: "NULL"
+        val genre = userGenre?.let { "'[" + it.joinToString(",") { g -> "\"$g\"" } + "]" + "'" } ?: "NULL"
         execute(
             null,
             """
@@ -545,15 +545,13 @@ class RestoreRepositoryCustomInfoTest {
                 state_chapter_fetch_interval, state_initialized, remote_cover,
                 state_cover_last_modified, last_modified_at, version, is_syncing,
                 user_favorite_at, favorite_modified_at,
-                user_title, user_author, user_genre
-            ) VALUES (
+                user_title, user_author, user_genre, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                 1, 1, '/manga/1', 'Title', 0, 0,
                 '{}', '', 0, 0,
                 0, 1, 'https://example.com/cover.jpg',
                 123, $lastModifiedAt, $version, 0,
                 1000, 500,
-                $title, $author, $genre
-            )
+                $title, $author, $genre, '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
             0,
         ).await()

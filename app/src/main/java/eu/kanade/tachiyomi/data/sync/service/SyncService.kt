@@ -67,7 +67,15 @@ abstract class SyncService(
      * @param itemsMode true when the server lists the client-defined items capability, so a source
      * category rides the item store instead of the legacy field. Ignored by services without items.
      */
-    abstract suspend fun doSync(syncData: SyncData, full: Boolean, itemsMode: Boolean): SyncResult
+    abstract suspend fun doSync(
+        syncData: SyncData,
+        full: Boolean,
+        itemsMode: Boolean,
+        // KUN -->
+        /** The `X-Sync-Known-Fields` value for a merging upload, or null when the server keeps no fields. */
+        knownFields: String?,
+        // KUN <--
+    ): SyncResult
 
     /**
      * Whether the next upload has to carry the complete library. Services without delta support always do.

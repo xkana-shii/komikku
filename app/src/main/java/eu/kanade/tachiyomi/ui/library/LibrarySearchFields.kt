@@ -36,7 +36,7 @@ class LibrarySearchFields(
         LibraryField.TRACKER -> node.matches(emptyList(), tracks.flatMap(trackerValues))
         LibraryField.STATUS -> {
             val status = item.libraryManga.manga.status
-            node.matches(listOf(status), listOfNotNull(statusName(status)))
+            node.matches(listOf(status.code.toLong()), listOfNotNull(statusName(status.code.toLong())))
         }
     }
 }

@@ -16,6 +16,7 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.service.CategoryTree
 import tachiyomi.domain.manga.interactor.FetchInterval
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.service.SourceManager
 import kotlin.time.Clock
 
 @Inject
@@ -23,6 +24,7 @@ class MangaRestorer(
     private val restoreRepository: RestoreRepository,
     private val getCategories: GetCategories,
     private val fetchInterval: FetchInterval,
+    private val sourceManager: SourceManager,
 ) {
     var isSync: Boolean = false
     // KUN -->
@@ -59,6 +61,7 @@ class MangaRestorer(
         restoreTracking: Boolean = true,
         restoreHistory: Boolean = true,
         restoreCustomInfo: Boolean = true,
+        replacesCategories: Boolean = false,
         // KUN <--
     ) {
         // KUN -->
@@ -83,16 +86,21 @@ class MangaRestorer(
         // KUN <--
 
         val entries = backupMangas.map { backupManga ->
+            val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
+            val language = (manga.language ?: sourceManager.getOrStub(manga.source).language).lowercase()
             RestoredManga(
                 // SY -->
-                manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl()),
+                manga = manga.copy(language = language),
                 // KUN -->
                 // A legacy 601 section is carried, not folded, so the repository can keep the local
                 // metadata winning over it for an entry that already exists.
                 legacyFlatMetadata = backupManga.flatMetadata?.toMemoMetadata(),
                 // KUN <--
                 // SY <--
-                chapters = backupManga.chapters.map { it.toChapterImpl() },
+                chapters = backupManga.chapters.map { backupChapter ->
+                    val chapter = backupChapter.toChapterImpl()
+                    chapter.copy(language = chapter.language?.lowercase() ?: language)
+                },
                 // KUN -->
                 categoryIds = if (restoreCategories) {
                     val resolved = backupManga.categories.mapNotNull { backupCategoryOrder ->
@@ -149,6 +157,7 @@ class MangaRestorer(
                     },
                 mergeSettings = resolveMergeSettings(backupManga),
                 // KUN -->
+                replacesCategories = answerHasNoCategories(replacesCategories, backupManga),
                 mergedMangaReferencesIncluded = backupManga.mergedMangaReferencesIncluded,
                 // KUN <--
                 // KUN -->
@@ -193,10 +202,19 @@ class MangaRestorer(
     private fun resolveMergeSettings(backupManga: BackupManga): RestoredMergeSettings? {
         val settings = backupManga.mergeSettings
         if (settings != null) {
+            // KUN -->
+            val (infoSourceId, infoUrl) = EXHMigrations.migrateHitomiSourceAndUrl(
+                settings.infoMangaSourceId,
+                settings.infoMangaUrl,
+            )
+            // KUN <--
             return RestoredMergeSettings(
                 chapterSortMode = settings.chapterSortMode,
-                infoMangaUrl = settings.infoMangaUrl,
-                infoMangaSourceId = settings.infoMangaSourceId,
+                // KUN -->
+                infoMangaUrl = infoUrl,
+                infoMangaSourceId = infoSourceId,
+                // KUN <--
+                copyReadState = settings.copyReadState,
             )
         }
         val refs = backupManga.mergedEntries
@@ -207,13 +225,26 @@ class MangaRestorer(
         // first row would silently reset the merge to "no dedupe".
         val sortMode = (refs.firstOrNull { it.mangaSourceId == MERGED_SOURCE_ID } ?: refs.firstOrNull())
             ?.chapterSortMode ?: 0
-        // KUN <--
         val infoRef = refs.firstOrNull { it.isInfoManga }
+        val (infoSourceId, infoUrl) = EXHMigrations.migrateHitomiSourceAndUrl(
+            infoRef?.mangaSourceId ?: 0L,
+            infoRef?.mangaUrl.orEmpty(),
+        )
+        // KUN <--
         return RestoredMergeSettings(
             chapterSortMode = sortMode,
-            infoMangaUrl = infoRef?.mangaUrl.orEmpty(),
-            infoMangaSourceId = infoRef?.mangaSourceId ?: 0L,
+            // KUN -->
+            infoMangaUrl = infoUrl,
+            infoMangaSourceId = infoSourceId,
+            // KUN <--
+            copyReadState = false,
         )
     }
     // SY <--
 }
+
+// KUN -->
+/** Categories the answer lists but this device could not match are not the same as none. */
+internal fun answerHasNoCategories(requested: Boolean, backupManga: BackupManga): Boolean =
+    requested && backupManga.categories.isEmpty()
+// KUN <--

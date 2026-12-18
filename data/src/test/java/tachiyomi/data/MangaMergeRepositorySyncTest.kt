@@ -144,7 +144,12 @@ class MangaMergeRepositorySyncTest {
                 driver.insertMerge(mergeId = 1L, sortMode = 0)
                 driver.resetManga(version = 5L, lastModifiedAt = 10L)
 
-                repository.updateMergeSettings(mergeId = 1L, chapterSortMode = 2, infoMangaId = null) shouldBe true
+                repository.updateMergeSettings(
+                    mergeId = 1L,
+                    chapterSortMode = 2,
+                    infoMangaId = null,
+                    copyReadState = false,
+                ) shouldBe true
 
                 val parent = database.mangaQueries.getMangaById(1L, MangaMapper::mapManga).awaitAsOne()
                 parent.version shouldBe 6L
@@ -166,7 +171,12 @@ class MangaMergeRepositorySyncTest {
                 driver.resetManga(version = 5L, lastModifiedAt = 10L)
                 val before = database.mangaQueries.getMangaById(1L, MangaMapper::mapManga).awaitAsOne()
 
-                repository.updateMergeSettings(mergeId = 1L, chapterSortMode = 0, infoMangaId = null) shouldBe true
+                repository.updateMergeSettings(
+                    mergeId = 1L,
+                    chapterSortMode = 0,
+                    infoMangaId = null,
+                    copyReadState = false,
+                ) shouldBe true
 
                 val parent = database.mangaQueries.getMangaById(1L, MangaMapper::mapManga).awaitAsOne()
                 parent.version shouldBe before.version
@@ -267,14 +277,12 @@ class MangaMergeRepositorySyncTest {
                 remote_memo, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized, remote_cover,
                 state_cover_last_modified, last_modified_at, version, is_syncing,
-                user_favorite_at, favorite_modified_at
-            ) VALUES (
+                user_favorite_at, favorite_modified_at, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                 $id, $sourceId, '$url', 'Title', 0, 0,
                 '{}', '', 0, 0,
                 0, 1, NULL,
                 123, $lastModifiedAt, $version, 0,
-                1000, 500
-            )
+                1000, 500, '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
             0,
         ).await()

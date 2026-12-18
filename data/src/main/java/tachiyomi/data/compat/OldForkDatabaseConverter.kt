@@ -261,6 +261,19 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
 
     private fun mapped(expression: String, vararg requires: String) = ColumnSource(expression, requires.toSet())
 
+    // KNS -->
+    /** The old fork stored lists as ", "-separated text; the current adapter reads JSON arrays. */
+    private fun jsonList(column: String) = mapped(
+        "CASE WHEN $column IS NULL OR $column = '' THEN '' ELSE (" +
+            "WITH RECURSIVE split(item, rest) AS (" +
+            "SELECT NULL, kns_old_manga.$column || ', ' UNION ALL " +
+            "SELECT substr(rest, 1, instr(rest, ', ') - 1), substr(rest, instr(rest, ', ') + 2) " +
+            "FROM split WHERE rest != '') " +
+            "SELECT json_group_array(item) FROM split WHERE item != '') END",
+        column,
+    )
+    // KNS <--
+
     /**
      * Old-fork columns whose name or meaning differs from the current schema, per table. A mapping
      * applies only when the old table has every column it reads; otherwise the same-name column or
@@ -271,6 +284,16 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
             "version" to mapped("state_version", "state_version"),
             "last_modified_at" to mapped("state_last_modified_at", "state_last_modified_at"),
             "is_syncing" to mapped("0"),
+            // KNS -->
+            "user_blacklisted_chapters" to jsonList("user_blacklisted_chapters"),
+            "user_scanlator_priority" to jsonList("user_scanlator_priority"),
+            "user_scanlator_range_rules" to jsonList("user_scanlator_range_rules"),
+            "remote_alt_titles" to mapped("'[]'"),
+            "remote_external_links" to mapped("'[]'"),
+            "remote_extra_info" to mapped("'[]'"),
+            "remote_trackers" to mapped("'{}'"),
+            "remote_stats" to mapped("'{}'"),
+            // KNS <--
             // Old fork: user_favorite_at was the favorite-change time and state_date_added the date
             // added. Here user_favorite_at is the date added (0 = unknown, as in Komi-kun's 49.sqm)
             // and favorite_modified_at the change time in epoch seconds.
@@ -296,6 +319,25 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
             "version" to mapped("state_version", "state_version"),
             "last_modified_at" to mapped("state_last_modified_at", "state_last_modified_at"),
             "is_syncing" to mapped("0"),
+            // KNS -->
+            // tachiyomix 1.7 chapter model: the single scanlator becomes a list, the numeric chapter
+            // number becomes text (negative = unknown), and the new required columns get neutral values.
+            "remote_scanlators" to mapped(
+                "CASE WHEN remote_scanlator IS NULL OR remote_scanlator = '' THEN '[]' " +
+                    "ELSE json_array(remote_scanlator) END",
+                "remote_scanlator",
+            ),
+            "remote_number" to mapped(
+                "CASE WHEN remote_chapter_number < 0 THEN NULL " +
+                    "WHEN remote_chapter_number = CAST(remote_chapter_number AS INTEGER) " +
+                    "THEN CAST(CAST(remote_chapter_number AS INTEGER) AS TEXT) " +
+                    "ELSE rtrim(rtrim(printf('%.3f', remote_chapter_number), '0'), '.') END",
+                "remote_chapter_number",
+            ),
+            "remote_content_access" to mapped("0"),
+            "remote_stats" to mapped("'{}'"),
+            "remote_has_music" to mapped("0"),
+            // KNS <--
         ),
         "manga_category" to mapOf(
             "last_modified_at" to mapped("state_last_modified_at", "state_last_modified_at"),

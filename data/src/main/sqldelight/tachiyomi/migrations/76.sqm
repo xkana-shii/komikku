@@ -1,0 +1,958 @@
+-- KNS --> the triggers recreated below are the fork's final definitions (data/*.sq)
+-- KNS <--
+-- KUN -->
+-- Hitomi identities drift between the listing URL (/manga/<slug>-<id>.html), the URL-import form
+-- (/manga/<id>.html) and the canonical gallery page (https://hitomi.la/galleries/<id>.html), with
+-- or without a host, query, fragment or trailing slash. The app keys library membership on
+-- (source_id, remote_url), so a row saved under one form was invisible under the other and the
+-- listing inserted a second, non-favourite row.
+--
+-- Rewrite every Hitomi row to the canonical gallery URL. Where two forms of the same gallery
+-- already exist under one source, keep the favourite (else the older) row, carry the user's fields
+-- and children over, and delete the duplicate. The loop through temporary scratch tables mirrors
+-- the duplicate merge 49.sqm performs for the schema rework.
+--
+-- The UPDATEs must not look like user edits: update_last_modified_at_mangas would stamp every
+-- migrated row and re-upload it, update_manga_version would bump its sync version, and the chapter
+-- triggers would do the same for the chapter merge. They are dropped for the migration and
+-- recreated with their .sq definitions afterwards.
+DROP TRIGGER IF EXISTS update_last_modified_at_mangas;
+DROP TRIGGER IF EXISTS update_last_favorited_at_mangas;
+DROP TRIGGER IF EXISTS update_manga_version;
+DROP TRIGGER IF EXISTS update_last_modified_at_chapters;
+DROP TRIGGER IF EXISTS update_chapter_and_manga_version;
+DROP TRIGGER IF EXISTS insert_manga_category_update_version;
+DROP TRIGGER IF EXISTS delete_manga_category_update_version;
+DROP TRIGGER IF EXISTS insert_manga_track_update_version;
+DROP TRIGGER IF EXISTS update_manga_track_update_version;
+DROP TRIGGER IF EXISTS delete_manga_track_update_version;
+
+DROP TABLE IF EXISTS kun_hitomi_url_work;
+CREATE TABLE kun_hitomi_url_work(
+    id INTEGER NOT NULL PRIMARY KEY,
+    source_id INTEGER NOT NULL,
+    original_url TEXT NOT NULL,
+    cleaned TEXT,
+    segment TEXT,
+    base TEXT,
+    hl_id TEXT,
+    new_url TEXT
+);
+
+INSERT INTO kun_hitomi_url_work(id, source_id, original_url)
+SELECT id, source_id, remote_url
+FROM manga
+WHERE source_id IN (
+    690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
+    6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,
+    3527959698638681794, 3137387913459348191, 4675241818028365305, 2806629479137588090,
+    2485667029890093714, 6889006204051558344, 1934919967422980093, 5925216506653833737,
+    721961972020678864, 5342308195627947507, 3818599797217502124, 5379755699214980223,
+    3909280091773603050, 4074034220834832549, 6776904750010591906, 9053782715781498920,
+    1859528116737393976, 7152495211541141858,
+    -- HITOMI_OLD_ID: the pre-delegation source, moved to the first delegated id by the app
+    -- migration; canonicalising it here lets that move merge edge cases without a second pass.
+    6910
+);
+
+UPDATE kun_hitomi_url_work
+SET cleaned = CASE
+    WHEN instr(original_url, '#') > 0 THEN substr(original_url, 1, instr(original_url, '#') - 1)
+    ELSE original_url
+END;
+
+UPDATE kun_hitomi_url_work
+SET cleaned = CASE
+    WHEN instr(cleaned, '?') > 0 THEN substr(cleaned, 1, instr(cleaned, '?') - 1)
+    ELSE cleaned
+END;
+
+UPDATE kun_hitomi_url_work SET cleaned = rtrim(cleaned, '/');
+
+UPDATE kun_hitomi_url_work
+SET segment = substr(cleaned, length(rtrim(cleaned, replace(cleaned, '/', ''))) + 1);
+
+UPDATE kun_hitomi_url_work
+SET base = CASE
+    WHEN lower(segment) LIKE '%.html' THEN substr(segment, 1, length(segment) - 5)
+    ELSE segment
+END;
+
+UPDATE kun_hitomi_url_work
+SET hl_id = CASE
+    WHEN instr(base, '-') > 0 THEN substr(base, length(rtrim(base, replace(base, '-', ''))) + 1)
+    ELSE base
+END;
+
+UPDATE kun_hitomi_url_work
+SET hl_id = NULL
+WHERE hl_id = '' OR hl_id GLOB '*[^0-9]*';
+
+UPDATE kun_hitomi_url_work
+SET new_url = 'https://hitomi.la/galleries/' || hl_id || '.html'
+WHERE hl_id IS NOT NULL;
+
+-- Queued SyncYomi v2 history tombstones are keyed on (source_id, manga_url, chapter_url), so a
+-- tombstone for a row whose URL is rewritten to the canonical gallery form has to follow it, or
+-- the next sync cannot match it to the migrated chapter. Old URL forms of one gallery collapse to
+-- one queue row, keeping the latest removal time.
+DROP TABLE IF EXISTS kun_hitomi_pending_url_map;
+CREATE TABLE kun_hitomi_pending_url_map(
+    original_url TEXT NOT NULL PRIMARY KEY,
+    cleaned TEXT,
+    segment TEXT,
+    base TEXT,
+    hl_id TEXT,
+    new_url TEXT
+);
+
+INSERT INTO kun_hitomi_pending_url_map(original_url)
+SELECT DISTINCT manga_url
+FROM pending_history_deletion
+WHERE source_id IN (
+    690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
+    6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,
+    3527959698638681794, 3137387913459348191, 4675241818028365305, 2806629479137588090,
+    2485667029890093714, 6889006204051558344, 1934919967422980093, 5925216506653833737,
+    721961972020678864, 5342308195627947507, 3818599797217502124, 5379755699214980223,
+    3909280091773603050, 4074034220834832549, 6776904750010591906, 9053782715781498920,
+    1859528116737393976, 7152495211541141858,
+    6910
+);
+
+UPDATE kun_hitomi_pending_url_map
+SET cleaned = CASE
+    WHEN instr(original_url, '#') > 0 THEN substr(original_url, 1, instr(original_url, '#') - 1)
+    ELSE original_url
+END;
+
+UPDATE kun_hitomi_pending_url_map
+SET cleaned = CASE
+    WHEN instr(cleaned, '?') > 0 THEN substr(cleaned, 1, instr(cleaned, '?') - 1)
+    ELSE cleaned
+END;
+
+UPDATE kun_hitomi_pending_url_map SET cleaned = rtrim(cleaned, '/');
+
+UPDATE kun_hitomi_pending_url_map
+SET segment = substr(cleaned, length(rtrim(cleaned, replace(cleaned, '/', ''))) + 1);
+
+UPDATE kun_hitomi_pending_url_map
+SET base = CASE
+    WHEN lower(segment) LIKE '%.html' THEN substr(segment, 1, length(segment) - 5)
+    ELSE segment
+END;
+
+UPDATE kun_hitomi_pending_url_map
+SET hl_id = CASE
+    WHEN instr(base, '-') > 0 THEN substr(base, length(rtrim(base, replace(base, '-', ''))) + 1)
+    ELSE base
+END;
+
+UPDATE kun_hitomi_pending_url_map
+SET hl_id = NULL
+WHERE hl_id = '' OR hl_id GLOB '*[^0-9]*';
+
+UPDATE kun_hitomi_pending_url_map
+SET new_url = 'https://hitomi.la/galleries/' || hl_id || '.html'
+WHERE hl_id IS NOT NULL;
+
+DROP TABLE IF EXISTS kun_hitomi_pending_history_new;
+CREATE TABLE kun_hitomi_pending_history_new(
+    source_id INTEGER NOT NULL,
+    manga_url TEXT NOT NULL,
+    chapter_url TEXT NOT NULL,
+    removed_at_ms INTEGER NOT NULL
+);
+
+INSERT INTO kun_hitomi_pending_history_new(source_id, manga_url, chapter_url, removed_at_ms)
+SELECT
+    P.source_id,
+    coalesce(M.new_url, P.manga_url),
+    P.chapter_url,
+    max(P.removed_at_ms)
+FROM pending_history_deletion P
+LEFT JOIN kun_hitomi_pending_url_map M ON M.original_url = P.manga_url
+WHERE P.source_id IN (
+    690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
+    6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,
+    3527959698638681794, 3137387913459348191, 4675241818028365305, 2806629479137588090,
+    2485667029890093714, 6889006204051558344, 1934919967422980093, 5925216506653833737,
+    721961972020678864, 5342308195627947507, 3818599797217502124, 5379755699214980223,
+    3909280091773603050, 4074034220834832549, 6776904750010591906, 9053782715781498920,
+    1859528116737393976, 7152495211541141858,
+    6910
+)
+GROUP BY P.source_id, coalesce(M.new_url, P.manga_url), P.chapter_url;
+
+DELETE FROM pending_history_deletion
+WHERE source_id IN (
+    690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
+    6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,
+    3527959698638681794, 3137387913459348191, 4675241818028365305, 2806629479137588090,
+    2485667029890093714, 6889006204051558344, 1934919967422980093, 5925216506653833737,
+    721961972020678864, 5342308195627947507, 3818599797217502124, 5379755699214980223,
+    3909280091773603050, 4074034220834832549, 6776904750010591906, 9053782715781498920,
+    1859528116737393976, 7152495211541141858,
+    6910
+);
+
+INSERT INTO pending_history_deletion(source_id, manga_url, chapter_url, removed_at_ms)
+SELECT source_id, manga_url, chapter_url, removed_at_ms
+FROM kun_hitomi_pending_history_new;
+
+DROP TABLE kun_hitomi_pending_history_new;
+
+DROP TABLE IF EXISTS kun_hitomi_keep;
+CREATE TABLE kun_hitomi_keep(
+    keep_id INTEGER NOT NULL PRIMARY KEY,
+    source_id INTEGER NOT NULL,
+    new_url TEXT NOT NULL
+);
+
+INSERT INTO kun_hitomi_keep(keep_id, source_id, new_url)
+SELECT W.id, W.source_id, W.new_url
+FROM kun_hitomi_url_work W
+JOIN manga M ON M.id = W.id
+WHERE W.new_url IS NOT NULL
+AND W.id = (
+    SELECT W2.id
+    FROM kun_hitomi_url_work W2
+    JOIN manga M2 ON M2.id = W2.id
+    WHERE W2.source_id = W.source_id
+    AND W2.new_url = W.new_url
+    ORDER BY CASE WHEN M2.user_favorite_at IS NOT NULL THEN 0 ELSE 1 END, W2.id ASC
+    LIMIT 1
+);
+
+DROP TABLE IF EXISTS kun_hitomi_manga_map;
+CREATE TABLE kun_hitomi_manga_map(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    keep_id INTEGER NOT NULL
+);
+
+INSERT INTO kun_hitomi_manga_map(_id, keep_id)
+SELECT W.id, K.keep_id
+FROM kun_hitomi_url_work W
+JOIN kun_hitomi_keep K
+ON K.source_id = W.source_id AND K.new_url = W.new_url
+WHERE W.new_url IS NOT NULL;
+
+DROP TABLE IF EXISTS kun_hitomi_duplicate_mangas;
+CREATE TABLE kun_hitomi_duplicate_mangas(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    keep_id INTEGER NOT NULL
+);
+
+INSERT INTO kun_hitomi_duplicate_mangas(_id, keep_id)
+SELECT _id, keep_id FROM kun_hitomi_manga_map WHERE _id != keep_id;
+
+-- Chapters of every mapped row, keyed on the surviving manga. A chapter with the same URL on the
+-- keeper and on a duplicate collapses into one row; history wins over a bare row, like 49.sqm.
+DROP TABLE IF EXISTS kun_hitomi_chapter_source;
+CREATE TABLE kun_hitomi_chapter_source(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    remote_url TEXT NOT NULL,
+    has_history INTEGER NOT NULL
+);
+
+INSERT INTO kun_hitomi_chapter_source(chapter_id, manga_id, remote_url, has_history)
+SELECT
+    C.id,
+    M.keep_id,
+    C.remote_url,
+    CASE WHEN EXISTS (SELECT 1 FROM history H WHERE H.chapter_id = C.id) THEN 1 ELSE 0 END
+FROM chapter C
+JOIN kun_hitomi_manga_map M ON M._id = C.manga_id;
+
+DROP TABLE IF EXISTS kun_hitomi_chapter_target;
+CREATE TABLE kun_hitomi_chapter_target(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    keep_id INTEGER NOT NULL
+);
+
+INSERT INTO kun_hitomi_chapter_target(_id, keep_id)
+SELECT chapter_id, keep_chapter_id
+FROM (
+    SELECT
+        S.chapter_id AS chapter_id,
+        first_value(S.chapter_id) OVER (
+            PARTITION BY S.manga_id, S.remote_url
+            ORDER BY S.has_history DESC, S.chapter_id ASC
+        ) AS keep_chapter_id
+    FROM kun_hitomi_chapter_source S
+);
+
+UPDATE chapter
+SET
+    remote_name = merged.remote_name,
+    remote_scanlators = merged.remote_scanlators,
+    remote_volume = merged.remote_volume,
+    remote_number = merged.remote_number,
+    remote_order = merged.remote_order,
+    remote_memo = merged.remote_memo,
+    remote_language = merged.remote_language,
+    remote_content_access = merged.remote_content_access,
+    remote_unlock_at = merged.remote_unlock_at,
+    remote_note = merged.remote_note,
+    remote_thumbnail = merged.remote_thumbnail,
+    remote_stats = merged.remote_stats,
+    remote_has_music = merged.remote_has_music,
+    user_read = merged.user_read,
+    user_bookmark = merged.user_bookmark,
+    user_last_page_read = merged.user_last_page_read,
+    state_date_fetch = merged.state_date_fetch,
+    remote_date_upload = merged.remote_date_upload,
+    last_modified_at = merged.last_modified_at,
+    version = merged.version
+FROM (
+    SELECT
+        T.keep_id AS keep_id,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_name NOT IN ('', '[]', '{}') THEN C.remote_name END),
+            max(CASE WHEN C.remote_name NOT IN ('', '[]', '{}') THEN C.remote_name END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_name END),
+            ''
+        ) AS remote_name,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_scanlators NOT IN ('', '[]', '{}') THEN C.remote_scanlators END),
+            max(CASE WHEN C.remote_scanlators NOT IN ('', '[]', '{}') THEN C.remote_scanlators END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_scanlators END),
+            '[]'
+        ) AS remote_scanlators,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_volume NOT IN ('', '[]', '{}') THEN C.remote_volume END),
+            max(CASE WHEN C.remote_volume NOT IN ('', '[]', '{}') THEN C.remote_volume END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_volume END),
+            max(C.remote_volume)
+        ) AS remote_volume,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_number NOT IN ('', '[]', '{}') THEN C.remote_number END),
+            max(CASE WHEN C.remote_number NOT IN ('', '[]', '{}') THEN C.remote_number END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_number END),
+            max(C.remote_number)
+        ) AS remote_number,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_order END),
+            max(C.remote_order)
+        ) AS remote_order,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND CAST(C.remote_memo AS TEXT) NOT IN ('', '[]', '{}') THEN C.remote_memo END),
+            max(CASE WHEN CAST(C.remote_memo AS TEXT) NOT IN ('', '[]', '{}') THEN C.remote_memo END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_memo END),
+            max(C.remote_memo)
+        ) AS remote_memo,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_language NOT IN ('', '[]', '{}') THEN C.remote_language END),
+            max(CASE WHEN C.remote_language NOT IN ('', '[]', '{}') THEN C.remote_language END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_language END),
+            max(C.remote_language)
+        ) AS remote_language,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_content_access END),
+            max(C.remote_content_access)
+        ) AS remote_content_access,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_unlock_at END),
+            max(C.remote_unlock_at)
+        ) AS remote_unlock_at,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_note NOT IN ('', '[]', '{}') THEN C.remote_note END),
+            max(CASE WHEN C.remote_note NOT IN ('', '[]', '{}') THEN C.remote_note END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_note END),
+            max(C.remote_note)
+        ) AS remote_note,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_thumbnail NOT IN ('', '[]', '{}') THEN C.remote_thumbnail END),
+            max(CASE WHEN C.remote_thumbnail NOT IN ('', '[]', '{}') THEN C.remote_thumbnail END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_thumbnail END),
+            max(C.remote_thumbnail)
+        ) AS remote_thumbnail,
+        coalesce(
+            max(CASE WHEN T._id = T.keep_id AND C.remote_stats NOT IN ('', '[]', '{}') THEN C.remote_stats END),
+            max(CASE WHEN C.remote_stats NOT IN ('', '[]', '{}') THEN C.remote_stats END),
+            max(CASE WHEN T._id = T.keep_id THEN C.remote_stats END),
+            max(C.remote_stats),
+            '{}'
+        ) AS remote_stats,
+        max(C.remote_has_music) AS remote_has_music,
+        max(C.user_read) AS user_read,
+        max(C.user_bookmark) AS user_bookmark,
+        max(C.user_last_page_read) AS user_last_page_read,
+        coalesce(min(nullif(C.state_date_fetch, 0)), 0) AS state_date_fetch,
+        max(C.remote_date_upload) AS remote_date_upload,
+        max(C.last_modified_at) AS last_modified_at,
+        max(C.version) AS version
+    FROM kun_hitomi_chapter_target T
+    JOIN chapter C ON C.id = T._id
+    GROUP BY T.keep_id
+) AS merged
+WHERE chapter.id = merged.keep_id
+AND merged.keep_id IN (SELECT keep_id FROM kun_hitomi_chapter_target WHERE _id != keep_id);
+
+-- History is keyed by chapter, so it has to follow a collapsed chapter before the duplicate row
+-- disappears, and its manga_id follows the surviving manga.
+DROP TABLE IF EXISTS kun_hitomi_history_scope;
+CREATE TABLE kun_hitomi_history_scope(
+    history_id INTEGER NOT NULL PRIMARY KEY,
+    keep_chapter_id INTEGER NOT NULL,
+    keep_manga_id INTEGER NOT NULL,
+    is_keep_chapter INTEGER NOT NULL,
+    read_at INTEGER,
+    read_duration INTEGER NOT NULL
+);
+
+INSERT INTO kun_hitomi_history_scope(
+    history_id, keep_chapter_id, keep_manga_id, is_keep_chapter, read_at, read_duration
+)
+SELECT
+    H.id,
+    coalesce(CT.keep_id, H.chapter_id),
+    M.keep_id,
+    CASE WHEN coalesce(CT.keep_id, H.chapter_id) = H.chapter_id THEN 1 ELSE 0 END,
+    H.read_at,
+    H.read_duration
+FROM history H
+JOIN chapter C ON C.id = H.chapter_id
+JOIN kun_hitomi_manga_map M ON M._id = C.manga_id
+LEFT JOIN kun_hitomi_chapter_target CT ON CT._id = H.chapter_id;
+
+DROP TABLE IF EXISTS kun_hitomi_history_keep;
+CREATE TABLE kun_hitomi_history_keep(
+    history_id INTEGER NOT NULL PRIMARY KEY,
+    keep_chapter_id INTEGER NOT NULL,
+    keep_manga_id INTEGER NOT NULL
+);
+
+INSERT INTO kun_hitomi_history_keep(history_id, keep_chapter_id, keep_manga_id)
+SELECT S.history_id, S.keep_chapter_id, S.keep_manga_id
+FROM kun_hitomi_history_scope S
+WHERE S.history_id = (
+    SELECT S2.history_id
+    FROM kun_hitomi_history_scope S2
+    WHERE S2.keep_chapter_id = S.keep_chapter_id
+    ORDER BY S2.is_keep_chapter DESC, S2.history_id ASC
+    LIMIT 1
+);
+
+UPDATE history
+SET
+    read_at = (
+        SELECT max(S.read_at)
+        FROM kun_hitomi_history_scope S
+        WHERE S.keep_chapter_id = (
+            SELECT HK.keep_chapter_id FROM kun_hitomi_history_keep HK WHERE HK.history_id = history.id
+        )
+    ),
+    read_duration = (
+        SELECT sum(S.read_duration)
+        FROM kun_hitomi_history_scope S
+        WHERE S.keep_chapter_id = (
+            SELECT HK.keep_chapter_id FROM kun_hitomi_history_keep HK WHERE HK.history_id = history.id
+        )
+    )
+WHERE id IN (SELECT history_id FROM kun_hitomi_history_keep);
+
+DELETE FROM history
+WHERE id IN (SELECT history_id FROM kun_hitomi_history_scope)
+AND id NOT IN (SELECT history_id FROM kun_hitomi_history_keep);
+
+UPDATE history
+SET
+    chapter_id = (
+        SELECT HK.keep_chapter_id FROM kun_hitomi_history_keep HK WHERE HK.history_id = history.id
+    ),
+    manga_id = (
+        SELECT HK.keep_manga_id FROM kun_hitomi_history_keep HK WHERE HK.history_id = history.id
+    )
+WHERE id IN (SELECT history_id FROM kun_hitomi_history_keep)
+AND (
+    chapter_id != (
+        SELECT HK.keep_chapter_id FROM kun_hitomi_history_keep HK WHERE HK.history_id = history.id
+    )
+    OR manga_id != (
+        SELECT HK.keep_manga_id FROM kun_hitomi_history_keep HK WHERE HK.history_id = history.id
+    )
+);
+
+DELETE FROM chapter
+WHERE id IN (SELECT _id FROM kun_hitomi_chapter_target WHERE _id != keep_id);
+
+UPDATE chapter
+SET manga_id = (SELECT M.keep_id FROM kun_hitomi_manga_map M WHERE M._id = chapter.manga_id)
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+INSERT OR IGNORE INTO excluded_scanlator(manga_id, scanlator)
+SELECT D.keep_id, ES.scanlator
+FROM excluded_scanlator ES
+JOIN kun_hitomi_duplicate_mangas D ON D._id = ES.manga_id;
+
+DELETE FROM excluded_scanlator
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+INSERT OR IGNORE INTO manga_category(manga_id, category_id, last_modified_at)
+SELECT D.keep_id, MC.category_id, MC.last_modified_at
+FROM manga_category MC
+JOIN kun_hitomi_duplicate_mangas D ON D._id = MC.manga_id;
+
+DELETE FROM manga_category
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+INSERT OR IGNORE INTO manga_track(
+    manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
+    total_chapters, status, score, start_date, finish_date, private
+)
+SELECT
+    D.keep_id, T.tracker_id, T.remote_id, T.remote_url, T.library_id, T.title,
+    T.last_chapter_read, T.total_chapters, T.status, T.score, T.start_date, T.finish_date, T.private
+FROM manga_track T
+JOIN kun_hitomi_duplicate_mangas D ON D._id = T.manga_id;
+
+DELETE FROM manga_track
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+INSERT OR IGNORE INTO libraryUpdateError(manga_id, message_id, last_update)
+SELECT D.keep_id, L.message_id, L.last_update
+FROM libraryUpdateError L
+JOIN kun_hitomi_duplicate_mangas D ON D._id = L.manga_id;
+
+DELETE FROM libraryUpdateError
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+-- A removal tombstone only survives when the survivor is not in the library: a favourite entry
+-- has no removal to send, and keeping one would mark it deleted on the server.
+INSERT OR IGNORE INTO library_removal(manga_id, removed_at)
+SELECT D.keep_id, L.removed_at
+FROM library_removal L
+JOIN kun_hitomi_duplicate_mangas D ON D._id = L.manga_id
+JOIN manga K ON K.id = D.keep_id
+WHERE K.user_favorite_at IS NULL;
+
+DELETE FROM library_removal
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+-- Merges: an info entry, a child entry or a whole merge parent follows the surviving manga.
+UPDATE merge
+SET info_manga_id = (
+    SELECT D.keep_id FROM kun_hitomi_duplicate_mangas D WHERE D._id = merge.info_manga_id
+)
+WHERE info_manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+INSERT OR IGNORE INTO merge(manga_id, chapter_sort_mode, info_manga_id, copy_read_state)
+SELECT D.keep_id, MG.chapter_sort_mode, MG.info_manga_id, MG.copy_read_state
+FROM merge MG
+JOIN kun_hitomi_duplicate_mangas D ON D._id = MG.manga_id;
+
+-- A surviving merge row whose info entry is unset takes the duplicate's info entry, and copy read
+-- state stays enabled when either side enabled it; values the survivor already holds stay
+-- authoritative otherwise.
+UPDATE merge
+SET info_manga_id = coalesce(
+        info_manga_id,
+        (
+            SELECT MG.info_manga_id FROM merge MG
+            JOIN kun_hitomi_duplicate_mangas D ON D._id = MG.manga_id
+            WHERE D.keep_id = merge.manga_id AND MG.info_manga_id IS NOT NULL
+            LIMIT 1
+        )
+    ),
+    copy_read_state = max(
+        copy_read_state,
+        coalesce(
+            (
+                SELECT max(MG.copy_read_state) FROM merge MG
+                JOIN kun_hitomi_duplicate_mangas D ON D._id = MG.manga_id
+                WHERE D.keep_id = merge.manga_id
+            ),
+            0
+        )
+    )
+WHERE manga_id IN (SELECT keep_id FROM kun_hitomi_duplicate_mangas);
+
+INSERT OR IGNORE INTO merged_entry(
+    merge_id, manga_id, fetch_chapter_updates, download_chapters, chapter_priority
+)
+SELECT D.keep_id, ME.manga_id, ME.fetch_chapter_updates, ME.download_chapters, ME.chapter_priority
+FROM merged_entry ME
+JOIN kun_hitomi_duplicate_mangas D ON D._id = ME.merge_id;
+
+INSERT OR IGNORE INTO merged_entry(
+    merge_id, manga_id, fetch_chapter_updates, download_chapters, chapter_priority
+)
+SELECT ME.merge_id, D.keep_id, ME.fetch_chapter_updates, ME.download_chapters, ME.chapter_priority
+FROM merged_entry ME
+JOIN kun_hitomi_duplicate_mangas D ON D._id = ME.manga_id;
+
+DELETE FROM merged_entry
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+DELETE FROM merged_entry
+WHERE merge_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+DELETE FROM merge
+WHERE manga_id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+UPDATE manga
+SET
+    remote_title = merged.remote_title,
+    remote_author = merged.remote_author,
+    remote_artist = merged.remote_artist,
+    remote_description = merged.remote_description,
+    remote_genre = merged.remote_genre,
+    remote_status = merged.remote_status,
+    remote_cover = merged.remote_cover,
+    remote_update_strategy = merged.remote_update_strategy,
+    remote_memo = merged.remote_memo,
+    remote_alt_titles = merged.remote_alt_titles,
+    remote_banner = merged.remote_banner,
+    remote_language = merged.remote_language,
+    remote_original_language = merged.remote_original_language,
+    remote_content_rating = merged.remote_content_rating,
+    remote_rating = merged.remote_rating,
+    remote_reading_mode = merged.remote_reading_mode,
+    remote_external_links = merged.remote_external_links,
+    remote_extra_info = merged.remote_extra_info,
+    remote_trackers = merged.remote_trackers,
+    remote_stats = merged.remote_stats,
+    user_favorite_at = merged.user_favorite_at,
+    user_notes = merged.user_notes,
+    user_reader_flags = merged.user_reader_flags,
+    user_chapter_flags = merged.user_chapter_flags,
+    state_chapter_last_update = merged.state_chapter_last_update,
+    state_chapter_next_update = merged.state_chapter_next_update,
+    state_chapter_fetch_interval = merged.state_chapter_fetch_interval,
+    state_cover_last_modified = merged.state_cover_last_modified,
+    state_initialized = merged.state_initialized,
+    favorite_modified_at = merged.favorite_modified_at,
+    last_modified_at = merged.last_modified_at,
+    version = merged.version,
+    user_title = merged.user_title,
+    user_author = merged.user_author,
+    user_artist = merged.user_artist,
+    user_thumbnail_url = merged.user_thumbnail_url,
+    user_description = merged.user_description,
+    user_genre = merged.user_genre,
+    user_status = merged.user_status
+FROM (
+    SELECT
+        M.keep_id AS keep_id,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_title NOT IN ('', '[]', '{}') THEN MG.remote_title END),
+            max(CASE WHEN MG.remote_title NOT IN ('', '[]', '{}') THEN MG.remote_title END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_title END),
+            max(MG.remote_title),
+            ''
+        ) AS remote_title,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_author NOT IN ('', '[]', '{}') THEN MG.remote_author END),
+            max(CASE WHEN MG.remote_author NOT IN ('', '[]', '{}') THEN MG.remote_author END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_author END),
+            max(MG.remote_author)
+        ) AS remote_author,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_artist NOT IN ('', '[]', '{}') THEN MG.remote_artist END),
+            max(CASE WHEN MG.remote_artist NOT IN ('', '[]', '{}') THEN MG.remote_artist END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_artist END),
+            max(MG.remote_artist)
+        ) AS remote_artist,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_description NOT IN ('', '[]', '{}') THEN MG.remote_description END),
+            max(CASE WHEN MG.remote_description NOT IN ('', '[]', '{}') THEN MG.remote_description END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_description END),
+            max(MG.remote_description)
+        ) AS remote_description,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_genre NOT IN ('', '[]', '{}') THEN MG.remote_genre END),
+            max(CASE WHEN MG.remote_genre NOT IN ('', '[]', '{}') THEN MG.remote_genre END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_genre END),
+            max(MG.remote_genre)
+        ) AS remote_genre,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_status END),
+            max(MG.remote_status)
+        ) AS remote_status,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_cover NOT IN ('', '[]', '{}') THEN MG.remote_cover END),
+            max(CASE WHEN MG.remote_cover NOT IN ('', '[]', '{}') THEN MG.remote_cover END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_cover END),
+            max(MG.remote_cover)
+        ) AS remote_cover,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_update_strategy END),
+            max(MG.remote_update_strategy)
+        ) AS remote_update_strategy,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND CAST(MG.remote_memo AS TEXT) NOT IN ('', '[]', '{}') THEN MG.remote_memo END),
+            max(CASE WHEN CAST(MG.remote_memo AS TEXT) NOT IN ('', '[]', '{}') THEN MG.remote_memo END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_memo END),
+            max(MG.remote_memo)
+        ) AS remote_memo,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_alt_titles NOT IN ('', '[]', '{}') THEN MG.remote_alt_titles END),
+            max(CASE WHEN MG.remote_alt_titles NOT IN ('', '[]', '{}') THEN MG.remote_alt_titles END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_alt_titles END),
+            max(MG.remote_alt_titles),
+            '[]'
+        ) AS remote_alt_titles,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_banner NOT IN ('', '[]', '{}') THEN MG.remote_banner END),
+            max(CASE WHEN MG.remote_banner NOT IN ('', '[]', '{}') THEN MG.remote_banner END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_banner END),
+            max(MG.remote_banner)
+        ) AS remote_banner,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_language NOT IN ('', '[]', '{}') THEN MG.remote_language END),
+            max(CASE WHEN MG.remote_language NOT IN ('', '[]', '{}') THEN MG.remote_language END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_language END),
+            max(MG.remote_language)
+        ) AS remote_language,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_original_language NOT IN ('', '[]', '{}') THEN MG.remote_original_language END),
+            max(CASE WHEN MG.remote_original_language NOT IN ('', '[]', '{}') THEN MG.remote_original_language END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_original_language END),
+            max(MG.remote_original_language)
+        ) AS remote_original_language,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_content_rating END),
+            max(MG.remote_content_rating)
+        ) AS remote_content_rating,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_rating NOT IN ('', '[]', '{}') THEN MG.remote_rating END),
+            max(CASE WHEN MG.remote_rating NOT IN ('', '[]', '{}') THEN MG.remote_rating END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_rating END),
+            max(MG.remote_rating)
+        ) AS remote_rating,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_reading_mode END),
+            max(MG.remote_reading_mode)
+        ) AS remote_reading_mode,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_external_links NOT IN ('', '[]', '{}') THEN MG.remote_external_links END),
+            max(CASE WHEN MG.remote_external_links NOT IN ('', '[]', '{}') THEN MG.remote_external_links END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_external_links END),
+            max(MG.remote_external_links),
+            '[]'
+        ) AS remote_external_links,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_extra_info NOT IN ('', '[]', '{}') THEN MG.remote_extra_info END),
+            max(CASE WHEN MG.remote_extra_info NOT IN ('', '[]', '{}') THEN MG.remote_extra_info END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_extra_info END),
+            max(MG.remote_extra_info),
+            '[]'
+        ) AS remote_extra_info,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_trackers NOT IN ('', '[]', '{}') THEN MG.remote_trackers END),
+            max(CASE WHEN MG.remote_trackers NOT IN ('', '[]', '{}') THEN MG.remote_trackers END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_trackers END),
+            max(MG.remote_trackers),
+            '{}'
+        ) AS remote_trackers,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.remote_stats NOT IN ('', '[]', '{}') THEN MG.remote_stats END),
+            max(CASE WHEN MG.remote_stats NOT IN ('', '[]', '{}') THEN MG.remote_stats END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.remote_stats END),
+            max(MG.remote_stats),
+            '{}'
+        ) AS remote_stats,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_favorite_at END),
+            max(MG.user_favorite_at)
+        ) AS user_favorite_at,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.user_notes NOT IN ('', '[]', '{}') THEN MG.user_notes END),
+            max(CASE WHEN MG.user_notes NOT IN ('', '[]', '{}') THEN MG.user_notes END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_notes END),
+            ''
+        ) AS user_notes,
+        max(MG.user_reader_flags) AS user_reader_flags,
+        max(MG.user_chapter_flags) AS user_chapter_flags,
+        max(MG.state_chapter_last_update) AS state_chapter_last_update,
+        max(MG.state_chapter_next_update) AS state_chapter_next_update,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.state_chapter_fetch_interval != 0 THEN MG.state_chapter_fetch_interval END),
+            max(MG.state_chapter_fetch_interval),
+            0
+        ) AS state_chapter_fetch_interval,
+        max(MG.state_cover_last_modified) AS state_cover_last_modified,
+        max(MG.state_initialized) AS state_initialized,
+        max(MG.favorite_modified_at) AS favorite_modified_at,
+        max(MG.last_modified_at) AS last_modified_at,
+        max(MG.version) AS version,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.user_title NOT IN ('', '[]', '{}') THEN MG.user_title END),
+            max(CASE WHEN MG.user_title NOT IN ('', '[]', '{}') THEN MG.user_title END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_title END),
+            max(MG.user_title)
+        ) AS user_title,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.user_author NOT IN ('', '[]', '{}') THEN MG.user_author END),
+            max(CASE WHEN MG.user_author NOT IN ('', '[]', '{}') THEN MG.user_author END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_author END),
+            max(MG.user_author)
+        ) AS user_author,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.user_artist NOT IN ('', '[]', '{}') THEN MG.user_artist END),
+            max(CASE WHEN MG.user_artist NOT IN ('', '[]', '{}') THEN MG.user_artist END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_artist END),
+            max(MG.user_artist)
+        ) AS user_artist,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.user_thumbnail_url NOT IN ('', '[]', '{}') THEN MG.user_thumbnail_url END),
+            max(CASE WHEN MG.user_thumbnail_url NOT IN ('', '[]', '{}') THEN MG.user_thumbnail_url END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_thumbnail_url END),
+            max(MG.user_thumbnail_url)
+        ) AS user_thumbnail_url,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.user_description NOT IN ('', '[]', '{}') THEN MG.user_description END),
+            max(CASE WHEN MG.user_description NOT IN ('', '[]', '{}') THEN MG.user_description END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_description END),
+            max(MG.user_description)
+        ) AS user_description,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id AND MG.user_genre NOT IN ('', '[]', '{}') THEN MG.user_genre END),
+            max(CASE WHEN MG.user_genre NOT IN ('', '[]', '{}') THEN MG.user_genre END),
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_genre END),
+            max(MG.user_genre)
+        ) AS user_genre,
+        coalesce(
+            max(CASE WHEN M._id = M.keep_id THEN MG.user_status END),
+            max(MG.user_status)
+        ) AS user_status
+    FROM kun_hitomi_manga_map M
+    JOIN manga MG ON MG.id = M._id
+    WHERE M.keep_id IN (SELECT keep_id FROM kun_hitomi_duplicate_mangas)
+    GROUP BY M.keep_id
+) AS merged
+WHERE manga.id = merged.keep_id;
+
+DELETE FROM manga
+WHERE id IN (SELECT _id FROM kun_hitomi_duplicate_mangas);
+
+UPDATE manga
+SET remote_url = (
+    SELECT W.new_url FROM kun_hitomi_url_work W WHERE W.id = manga.id
+)
+WHERE id IN (SELECT id FROM kun_hitomi_url_work WHERE new_url IS NOT NULL);
+
+DROP TABLE kun_hitomi_url_work;
+DROP TABLE kun_hitomi_pending_url_map;
+DROP TABLE kun_hitomi_keep;
+DROP TABLE kun_hitomi_manga_map;
+DROP TABLE kun_hitomi_duplicate_mangas;
+DROP TABLE kun_hitomi_chapter_source;
+DROP TABLE kun_hitomi_chapter_target;
+DROP TABLE kun_hitomi_history_scope;
+DROP TABLE kun_hitomi_history_keep;
+
+CREATE TRIGGER update_last_modified_at_mangas
+AFTER UPDATE ON manga
+FOR EACH ROW
+-- KUN -->
+WHEN new.is_syncing = 0 AND old.is_syncing = 0 AND new.last_modified_at IS old.last_modified_at
+-- KUN <--
+BEGIN
+  UPDATE manga
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+CREATE TRIGGER update_last_favorited_at_mangas
+AFTER UPDATE OF user_favorite_at ON manga
+-- KUN -->
+-- A sync restore writes the backup timestamp itself (updateFromBackup), so it must not be
+-- overwritten with `now`. `new.is_syncing = 1` covers both the real favorite-state change and the
+-- `old.favorite_modified_at IS NULL` backfill below. Ordinary user changes (is_syncing = 0) still
+-- stamp now, including a favorite added to an entry whose timestamp was never set.
+WHEN new.is_syncing = 0 AND (
+    new.user_favorite_at IS NOT old.user_favorite_at
+    OR (new.user_favorite_at IS NOT NULL AND old.favorite_modified_at IS NULL)
+)
+-- KUN <--
+BEGIN
+  UPDATE manga
+  SET favorite_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+CREATE TRIGGER update_manga_version AFTER UPDATE ON manga
+BEGIN
+    UPDATE manga SET version = version + 1
+    WHERE id = new.id AND new.is_syncing = 0 AND (
+        -- `!=` is never true against NULL, so clearing a nullable field never bumped the version
+        new.remote_url IS NOT old.remote_url OR
+        new.remote_description IS NOT old.remote_description OR
+        new.user_favorite_at IS NOT old.user_favorite_at OR
+        new.user_reader_flags != old.user_reader_flags OR
+        new.user_chapter_flags != old.user_chapter_flags OR
+        new.user_notes != old.user_notes
+        -- KNS -->
+        OR new.user_blacklisted_chapters != old.user_blacklisted_chapters
+        OR new.user_scanlator_priority != old.user_scanlator_priority
+        OR new.user_scanlator_range_rules != old.user_scanlator_range_rules
+        OR new.user_smart_merge_override IS NOT old.user_smart_merge_override
+        -- KNS <--
+    );
+END;
+
+CREATE TRIGGER update_last_modified_at_chapters
+AFTER UPDATE ON chapter
+FOR EACH ROW
+-- KUN -->
+WHEN new.is_syncing = 0 AND old.is_syncing = 0 AND new.last_modified_at IS old.last_modified_at
+-- KUN <--
+BEGIN
+  UPDATE chapter
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+
+CREATE TRIGGER update_chapter_and_manga_version AFTER UPDATE ON chapter
+WHEN new.is_syncing = 0 AND (
+    new.user_read != old.user_read OR
+    new.user_bookmark != old.user_bookmark OR
+    new.user_last_page_read != old.user_last_page_read
+    -- KNS -->
+    OR new.user_bookmark_color != old.user_bookmark_color
+    -- KNS <--
+)
+BEGIN
+    UPDATE chapter SET version = version + 1
+    WHERE id = new.id;
+END;
+
+CREATE TRIGGER insert_manga_category_update_version AFTER INSERT ON manga_category
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = new.manga_id AND (SELECT is_syncing FROM manga WHERE id = new.manga_id) = 0;
+END;
+
+CREATE TRIGGER delete_manga_category_update_version AFTER DELETE ON manga_category
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = old.manga_id AND (SELECT is_syncing FROM manga WHERE id = old.manga_id) = 0;
+END;
+
+CREATE TRIGGER insert_manga_track_update_version AFTER INSERT ON manga_track
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = new.manga_id AND (SELECT is_syncing FROM manga WHERE id = new.manga_id) = 0;
+END;
+
+CREATE TRIGGER update_manga_track_update_version AFTER UPDATE ON manga_track
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = new.manga_id AND (SELECT is_syncing FROM manga WHERE id = new.manga_id) = 0;
+END;
+
+CREATE TRIGGER delete_manga_track_update_version AFTER DELETE ON manga_track
+BEGIN
+    UPDATE manga
+    SET version = version + 1
+    WHERE id = old.manga_id AND (SELECT is_syncing FROM manga WHERE id = old.manga_id) = 0;
+END;
+-- KUN <--

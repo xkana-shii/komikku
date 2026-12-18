@@ -55,7 +55,7 @@ class LatestFeedResultsTest {
         filters: String? = null,
     ) = FeedRequestConfiguration(
         sourceId = 42,
-        savedSearch = SavedSearch(id, 42, "Search", query, filters),
+        savedSearch = SavedSearch(id, 42, "Search", query, filters, 0),
         kind = FeedRequestConfiguration.Kind.SAVED_SEARCH,
     )
 }

@@ -40,6 +40,7 @@ import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.repository.SavedSearchRepository
 import tachiyomi.domain.source.repository.SourceCategoryRepository
 import tachiyomi.domain.source.service.SourceManager
@@ -67,6 +68,10 @@ class SyncManager(
     private val chapterRepository: ChapterRepository,
     private val historyRepository: HistoryRepository,
     private val categoryRepository: CategoryRepository,
+    // KUN -->
+    /** Raises the versions of manga holding a part whose sync setting was just turned on. */
+    private val mangaRepository: MangaRepository,
+    // KUN <--
     private val syncPreferences: SyncPreferences,
     private val getCategories: GetCategories,
     // KUN -->
@@ -156,27 +161,6 @@ class SyncManager(
         // KUN <--
 
         val syncOptions = syncPreferences.getSyncSettings()
-
-        val backupOptions = BackupOptions(
-            libraryEntries = syncOptions.libraryEntries,
-            categories = syncOptions.categories,
-            chapters = syncOptions.chapters,
-            tracking = syncOptions.tracking,
-            history = syncOptions.history,
-            extensionStores = syncOptions.extensionStores,
-            appSettings = syncOptions.appSettings,
-            sourceSettings = syncOptions.sourceSettings,
-            privateSettings = syncOptions.privateSettings,
-
-            // SY -->
-            customInfo = syncOptions.customInfo,
-            readEntries = syncOptions.readEntries,
-            // KMK -->
-            savedSearchesFeeds = syncOptions.savedSearchesFeeds,
-            // KMK <--
-            sourceCategories = syncOptions.sourceCategories,
-            // SY <--
-        )
 
         // Handle sync based on the selected service
         val syncService = when (val syncService = SyncService.fromInt(syncPreferences.syncService.get())) {
@@ -276,6 +260,24 @@ class SyncManager(
         var forceModifiedAt = 0L
         // KUN <--
 
+        // SY -->
+        // KUN -->
+        val mergesOnServer = syncPreferences.mergesOnServer()
+        val serverKnownFieldKinds = if (mergesOnServer) syncPreferences.serverKnownFieldKinds.get() else emptySet()
+        val serverFeatures = syncPreferences.serverFeatures.get()
+        val uploadPlan = mangaUploadPlan(
+            options = syncOptions,
+            serverKinds = serverKnownFieldKinds,
+        )
+        val backupOptions = uploadPlan.backupOptions
+        // A force push already carries every local row at its forced version and records the bump
+        // only once the server accepts it, so the turned-on parts must not raise the database here:
+        // that would stamp them outside the forced window. A successful force push records the parts
+        // after acceptance instead; an abandoned one leaves the old record for the next sync to raise.
+        if (mergesOnServer && !forcePushV2) raiseVersionsOfPartsTurnedOn(syncOptions)
+        // KUN <--
+        // SY <--
+
         val databaseManga = if (full) {
             getAllMangaThatNeedsSync()
         } else {
@@ -306,7 +308,7 @@ class SyncManager(
         // The settings this device holds, and what a merged upload may carry of them. Only a server
         // that merges for us gets the delta: Drive, WebDAV and SyncYomi v1 always upload everything,
         // since the merge there keeps the remote value anyway.
-        val settingsAsDelta = syncPreferences.mergesOnServer()
+        val settingsAsDelta = mergesOnServer
         val settingsRecord = syncPreferences.syncedSettings()
         val settingsCoverage = syncOptions.settingsCoverage()
         val syncPinnedSources = syncOptions.syncPinnedSources
@@ -445,9 +447,14 @@ class SyncManager(
         // KUN <--
 
         // SY -->
-        // KNS --> A missing service or response is a failed run, never a successful no-op.
-        val result: SyncResult = syncService?.doSync(syncData, full, itemsMode) ?: return SyncRunOutcome.PERMANENT_FAILURE
-        // KNS <--
+        val result: SyncResult = syncService?.doSync(
+            syncData,
+            full,
+            itemsMode,
+            // KUN -->
+            uploadPlan.knownFields,
+            // KUN <--
+        ) ?: /* KNS --> a missing service or response is a failed run, never a successful no-op */ return SyncRunOutcome.PERMANENT_FAILURE /* KNS <-- */
         val remoteBackup = result.backup
         // SY <--
 
@@ -539,6 +546,9 @@ class SyncManager(
                 lastModifiedAt = forceModifiedAt,
                 bumpCategories = syncOptions.categories,
             )
+            // The accepted forced upload already carried every part enabled now at the forced
+            // version, so record the parts without a later ordinary sync re-raising them.
+            syncPreferences.setSyncedMangaParts(syncOptions.mangaPartsSynced())
             logcat(LogPriority.DEBUG) { "Force push: local sync versions raised above every peer" }
         }
         // KUN <--
@@ -909,6 +919,17 @@ class SyncManager(
                 // Chapters added after this snapshot survive; the restorer also skips everything
                 // when library entries are disabled, before it ever reaches this call.
                 removeMissingChaptersBefore = syncStart.takeIf { completeChapterList },
+                // Only an answer merged by a server that keeps unlisted fields lists every category
+                // of a manga, so only then may an empty answer clear the local categories.
+                replacesMangaCategories = answerListsEveryMangaCategory(
+                    protocolV2 = result.protocolV2,
+                    syncsCategories = syncOptions.categories,
+                    serverFeatures = serverFeatures,
+                    serverKnownFieldKinds = serverKnownFieldKinds,
+                ),
+                // A v2 delta only carries the saved searches that changed, so its order values
+                // must not renumber the searches it leaves out.
+                savedSearchOrderComplete = savedSearchOrderComplete(result.protocolV2, full),
                 // KUN <--
                 // KNS -->
                 startedAt = syncStartedAtMs,
@@ -1079,6 +1100,15 @@ class SyncManager(
         }
         syncRepository.deleteManga(manga.id)
     }
+
+    // KUN -->
+    private suspend fun raiseVersionsOfPartsTurnedOn(syncOptions: SyncSettings) {
+        val synced = syncOptions.mangaPartsSynced()
+        val turnedOn = mangaPartsTurnedOn(previous = syncPreferences.syncedMangaParts(), now = synced)
+        if (turnedOn.any) mangaRepository.raiseVersions(turnedOn.categories, turnedOn.tracking, turnedOn.customInfo)
+        syncPreferences.setSyncedMangaParts(synced)
+    }
+    // KUN <--
 
     /** Records the source-category items the answer settled, dropping the records of categories gone here. */
     private suspend fun settleSourceCategoryItems(answer: List<BackupSyncItem>, sent: Map<ItemId, SyncedItem>) {
@@ -1434,6 +1464,13 @@ class SyncManager(
                 replacePinnedSources = syncOptions.syncPinnedSources && protocolV2,
             )
         }
+
+        // KUN -->
+        // Whether a sync answer lists the complete saved-search order of every source it covers:
+        // a non-v2 upload carries everything, and a full v2 answer lists every search, while a v2
+        // delta only carries the searches that changed and must not renumber the rest.
+        internal fun savedSearchOrderComplete(protocolV2: Boolean, full: Boolean): Boolean = !protocolV2 || full
+        // KUN <--
 
         /**
          * App preferences that are safe to upload in a sync. Pinned sources are device-local unless

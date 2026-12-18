@@ -14,6 +14,8 @@ import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
 import tachiyomi.data.subscribeToOneOrNull
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaStatus
+import tachiyomi.domain.manga.model.MergeReadState
 import tachiyomi.domain.manga.model.MergeSettings
 import tachiyomi.domain.manga.model.MergedEntry
 import tachiyomi.domain.manga.repository.MangaMergeRepository
@@ -34,13 +36,24 @@ class MangaMergeRepositoryImpl(
             .awaitAsOneOrNull()
     }
 
+    override suspend fun getMergeSettingsByEntry(mangaId: Long): MergeSettings? {
+        return database.mergedQueries
+            .selectMergeByEntryMangaId(mangaId = mangaId, mapper = MergedMangaMapper::mapMergeSettings)
+            .awaitAsOneOrNull()
+    }
+
     override suspend fun subscribeMergeSettings(mergeId: Long): Flow<MergeSettings?> {
         return database.mergedQueries
             .selectMerge(mangaId = mergeId, mapper = MergedMangaMapper::mapMergeSettings)
             .subscribeToOneOrNull()
     }
 
-    override suspend fun updateMergeSettings(mergeId: Long, chapterSortMode: Int, infoMangaId: Long?): Boolean {
+    override suspend fun updateMergeSettings(
+        mergeId: Long,
+        chapterSortMode: Int,
+        infoMangaId: Long?,
+        copyReadState: Boolean,
+    ): Boolean {
         return try {
             // KUN -->
             // Write only when a value actually changes. A blanket write would raise the merge
@@ -48,7 +61,8 @@ class MangaMergeRepositoryImpl(
             val current = getMergeSettings(mergeId)
             if (current != null &&
                 current.chapterSortMode == chapterSortMode &&
-                current.infoMangaId == infoMangaId
+                current.infoMangaId == infoMangaId &&
+                current.copyReadState == copyReadState
             ) {
                 return true
             }
@@ -57,6 +71,7 @@ class MangaMergeRepositoryImpl(
                     mangaId = mergeId,
                     chapterSortMode = chapterSortMode.toLong(),
                     infoMangaId = infoMangaId,
+                    copyReadState = copyReadState,
                 )
                 // The settings live outside the manga row, so no trigger bumps the merge parent.
                 database.mangaQueries.bumpSyncVersion(mergeId)
@@ -69,17 +84,31 @@ class MangaMergeRepositoryImpl(
         }
     }
 
-    override suspend fun insertMerge(mangaId: Long, chapterSortMode: Int, infoMangaId: Long?) {
+    override suspend fun insertMerge(mangaId: Long, chapterSortMode: Int, infoMangaId: Long?, copyReadState: Boolean) {
         // KUN -->
         database.transaction {
             database.mergedQueries.insertMerge(
                 mangaId = mangaId,
                 chapterSortMode = chapterSortMode.toLong(),
                 infoMangaId = infoMangaId,
+                copyReadState = copyReadState,
             )
             database.mangaQueries.bumpSyncVersion(mangaId)
         }
         // KUN <--
+    }
+
+    override suspend fun getMergeReadStates(mergeId: Long): List<MergeReadState> {
+        return database.mergedQueries
+            .selectMergeReadStates(mergeId = mergeId, mapper = MergedMangaMapper::mapMergeReadState)
+            .awaitAsList()
+    }
+
+    override suspend fun inheritMergeReadState(mergeId: Long) {
+        database.transaction {
+            database.mergedQueries.inheritMergeReadStateHistory(mergeId = mergeId)
+            database.mergedQueries.inheritMergeReadStateMark(mergeId = mergeId)
+        }
     }
 
     override suspend fun getEntriesById(id: Long): List<MergedEntry> {
@@ -247,7 +276,7 @@ class MangaMergeRepositoryImpl(
                 remoteDescription = mergedManga.ogDescription,
                 remoteGenre = mergedManga.ogGenre,
                 remoteTitle = mergedManga.ogTitle,
-                remoteStatus = mergedManga.ogStatus,
+                remoteStatus = MangaStatus.fromCode(mergedManga.ogStatus.toInt()),
                 remoteCover = mergedManga.ogThumbnailUrl,
                 // KUN -->
                 // The fork's model keeps the favourite flag and its date apart.
@@ -262,6 +291,17 @@ class MangaMergeRepositoryImpl(
                 stateCoverLastModified = mergedManga.coverLastModified,
                 remoteUpdateStrategy = mergedManga.updateStrategy,
                 remoteMemo = mergedManga.memo,
+                remoteAltTitles = mergedManga.altTitles,
+                remoteBanner = mergedManga.banner,
+                remoteLanguage = mergedManga.language,
+                remoteOriginalLanguage = mergedManga.originalLanguage,
+                remoteContentRating = mergedManga.contentRating,
+                remoteRating = mergedManga.rating,
+                remoteReadingMode = mergedManga.preferredReadingMode?.code?.toLong(),
+                remoteExternalLinks = mergedManga.externalLinks,
+                remoteExtraInfo = mergedManga.extraInfo,
+                remoteTrackers = mergedManga.trackers,
+                remoteStats = mergedManga.stats,
                 updateTitle = mergedManga.ogTitle.isNotBlank(),
                 updateCover = !mergedManga.ogThumbnailUrl.isNullOrBlank(),
                 updateDetails = mergedManga.initialized,
@@ -291,6 +331,7 @@ class MangaMergeRepositoryImpl(
                     mangaId = inserted.id,
                     chapterSortMode = chapterSortMode.toLong(),
                     infoMangaId = infoMangaId,
+                    copyReadState = false,
                 )
             }
 

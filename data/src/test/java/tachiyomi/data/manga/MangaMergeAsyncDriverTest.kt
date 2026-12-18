@@ -136,13 +136,11 @@ class MangaMergeAsyncDriverTest {
                 id, source_id, remote_url, remote_title, remote_status, remote_update_strategy,
                 remote_memo, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized, last_modified_at, version, is_syncing,
-                user_favorite_at, favorite_modified_at
-            ) VALUES (
+                user_favorite_at, favorite_modified_at, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats) VALUES (
                 $id, $sourceId, '$url', 'Title', 0, 0,
                 '{}', '', 0, 0,
                 0, 1, 1, 1, 0,
-                1000, 500
-            )
+                1000, 500, '[]', '[]', '[]', '{}', '{}')
             """.trimIndent(),
             0,
         ).await()

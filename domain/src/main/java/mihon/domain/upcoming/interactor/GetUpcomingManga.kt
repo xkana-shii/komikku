@@ -1,7 +1,6 @@
 package mihon.domain.upcoming.interactor
 
 import dev.zacsweers.metro.Inject
-import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.TimeZone
@@ -14,6 +13,7 @@ import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_NON_R
 import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_OUTSIDE_RELEASE_PERIOD
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Clock
 
@@ -27,8 +27,8 @@ class GetUpcomingManga(
 ) {
 
     private val includedStatuses = setOf(
-        SManga.ONGOING.toLong(),
-        SManga.PUBLISHING_FINISHED.toLong(),
+        MangaStatus.Ongoing,
+        MangaStatus.PublishingFinished,
     )
 
     suspend fun subscribe(
@@ -65,7 +65,7 @@ class GetUpcomingManga(
                 when {
                     it.manga.updateStrategy != UpdateStrategy.ALWAYS_UPDATE -> false
 
-                    MANGA_NON_COMPLETED in restrictions && it.manga.status.toInt() == SManga.COMPLETED -> false
+                    MANGA_NON_COMPLETED in restrictions && it.manga.status == MangaStatus.Completed -> false
 
                     MANGA_HAS_UNREAD in restrictions && it.unreadCount != 0L -> false
 

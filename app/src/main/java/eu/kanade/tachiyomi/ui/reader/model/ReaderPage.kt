@@ -4,9 +4,11 @@ import eu.kanade.tachiyomi.source.model.Page
 import java.io.InputStream
 
 open class ReaderPage(
-    index: Int,
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val index: Int,
     url: String = "",
     imageUrl: String? = null,
+    musicKey: String? = null,
     // SY -->
     /** Value to check if this page is used to as if it was too wide */
     var shiftedPage: Boolean = false,
@@ -14,8 +16,10 @@ open class ReaderPage(
     var isolatedPage: Boolean = false,
     // SY <--
     var stream: (() -> InputStream)? = null,
+) : Page(index, url, imageUrl, musicKey), ReaderItem {
 
-) : Page(index, url, imageUrl, null), ReaderItem {
+    val number: Int
+        get() = index + 1
 
     open lateinit var chapter: ReaderChapter
 

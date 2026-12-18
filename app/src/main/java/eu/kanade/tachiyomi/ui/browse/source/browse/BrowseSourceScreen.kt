@@ -50,14 +50,16 @@ import eu.kanade.presentation.manga.DuplicateCheckFailedDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.more.settings.screen.SettingsEhScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.getHomeUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
 import eu.kanade.tachiyomi.util.system.toast
 import exh.source.anyIs
+import exh.source.getMainSource
 import exh.source.isEhBasedSource
-import exh.source.isMdBasedSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
@@ -103,6 +105,9 @@ fun BrowseSourceScreen(
     // KNS -->
     initialGenre: String? = null,
     // KNS <--
+    // KUN -->
+    titleDerived: Boolean = false,
+    // KUN <--
 ) {
     val viewModel =
         assistedMetroViewModel<BrowseSourceViewModel, BrowseSourceViewModel.Factory> {
@@ -113,6 +118,9 @@ fun BrowseSourceScreen(
                 filtersJson = filtersJson,
                 savedSearch = savedSearch,
                 // SY <--
+                // KUN -->
+                titleDerived = titleDerived,
+                // KUN <--
             )
         }
     val state by viewModel.state.collectAsState()
@@ -155,9 +163,13 @@ fun BrowseSourceScreen(
     val onHelpClick = { uriHandler.openUri(LocalSource.HELP_URL) }
     val onWebViewClick = f@{
         val httpSource = source as? HttpSource ?: return@f
+        // KMK -->
+        // An extension that fails to give its URL would crash the app
+        val url = httpSource.getHomeUrlOrNull() ?: return@f
+        // KMK <--
         navigator.push(
             WebViewRoute(
-                url = httpSource.getHomeUrl(),
+                url = url,
                 initialTitle = httpSource.name,
                 sourceId = httpSource.id,
             ),
@@ -174,13 +186,20 @@ fun BrowseSourceScreen(
     // KMK <--
 
     LaunchedEffect(source) {
-        setAssistUrl((source as? HttpSource)?.getHomeUrl())
+        // KMK -->
+        setAssistUrl((source as? HttpSource)?.getHomeUrlOrNull())
+        // KMK <--
     }
     // KNS --> Apply a feed-origin genre after the source is ready; preserve it across stack restoration.
     LaunchedEffect(source, initialGenre) {
         if (initialGenre != null) viewModel.searchGenre(initialGenre)
     }
     // KNS <--
+
+    // KMK -->
+    // Komikku's MangaDex, which the follows need, not the extension's own source kept when building it failed
+    val isMangaDex = source.getMainSource<MangaDex>() != null
+    // KMK <--
 
     // KMK -->
     val mangaList = viewModel.mangaPagerFlowFlow.collectAsLazyPagingItems()
@@ -417,7 +436,11 @@ fun BrowseSourceScreen(
                 onDismissRequest = onDismissRequest,
                 filters = state.filters,
                 onReset = viewModel::resetFilters,
-                onFilter = { viewModel.search(filters = state.filters) },
+                // KUN -->
+                onFilter = {
+                    viewModel.search(filters = state.filters, titleDerived = state.titleDerived)
+                },
+                // KUN <--
                 onUpdate = viewModel::setFilters,
                 // SY -->
                 startExpanded = viewModel.startExpanded,
@@ -440,9 +463,12 @@ fun BrowseSourceScreen(
                 // KMK -->
                 onSavedSearchPressDesc = stringResource(KMR.strings.saved_searches_delete),
                 // KMK <--
-                openMangaDexRandom = if (source.isMdBasedSource()) {
+                openMangaDexRandom = if (/* KMK --> */ isMangaDex /* KMK <-- */) {
                     {
                         viewModel.onMangaDexRandom {
+                            // KUN -->
+                            onDismissRequest()
+                            // KUN <--
                             navigator.replace(
                                 BrowseSourceRoute(
                                     sourceId,
@@ -454,10 +480,13 @@ fun BrowseSourceScreen(
                 } else {
                     null
                 },
-                openMangaDexFollows = if (source.isMdBasedSource()) {
+                openMangaDexFollows = if (/* KMK --> */ isMangaDex /* KMK <-- */) {
                     {
                         // KMK -->
                         // navigator.replace(MangaDexFollowsRoute(sourceId))
+                        // KUN -->
+                        onDismissRequest()
+                        // KUN <--
                         navigator.push(MangaDexFollowsRoute(sourceId))
                         // KMK <--
                     }
@@ -472,7 +501,12 @@ fun BrowseSourceScreen(
                 duplicates = dialog.duplicates,
                 onDismissRequest = onDismissRequest,
                 onConfirm = { viewModel.addFavorite(dialog.manga) },
-                onOpenManga = { navigator.push(MangaRoute(it.id)) },
+                // KUN -->
+                onOpenManga = {
+                    onDismissRequest()
+                    navigator.push(MangaRoute(it.id))
+                },
+                // KUN <--
                 onMigrate = { viewModel.setDialog(BrowseSourceViewModel.Dialog.Migrate(dialog.manga, it)) },
                 // KMK -->
                 targetManga = dialog.manga,
@@ -559,8 +593,20 @@ fun BrowseSourceScreen(
     // KMK <--
 
     ResultEffect<BrowseSearchEvent> {
-        if (it.genre) viewModel.searchGenre(it.query) else viewModel.search(it.query)
+        // KUN -->
+        if (it.genre) {
+            viewModel.searchGenre(it.query)
+        } else {
+            viewModel.search(it.query, titleDerived = it.titleDerived)
+        }
+        // KUN <--
     }
 }
 
-data class BrowseSearchEvent(val query: String, val genre: Boolean = false)
+data class BrowseSearchEvent(
+    val query: String,
+    val genre: Boolean = false,
+    // KUN -->
+    val titleDerived: Boolean = false,
+    // KUN <--
+)

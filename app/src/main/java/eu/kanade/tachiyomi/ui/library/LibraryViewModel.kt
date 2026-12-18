@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.util.fastAny
@@ -26,6 +27,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncStateBumper
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.presentation.manga.DownloadAction
+import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -33,11 +35,11 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.track.TrackStatus
 import eu.kanade.tachiyomi.data.track.TrackerManager
-import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.favorites.FavoritesSyncHelper
 import exh.log.xLogE
@@ -106,6 +108,7 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.pausedWhileUnsubscribed
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
@@ -131,11 +134,13 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMergedMangaById
 import tachiyomi.domain.manga.interactor.SetMangaUserInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.manga.model.toMangaUserInfoUpdate
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.GetTracksPerManga
@@ -144,6 +149,8 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 import tachiyomi.domain.source.model.Source as DomainSource
@@ -591,7 +598,7 @@ class LibraryViewModel(
         // KNS <--
 
         val filterFnCompleted: (LibraryItem) -> Boolean = {
-            applyFilter(filterCompleted) { it.libraryManga.manga.status.toInt() == SManga.COMPLETED }
+            applyFilter(filterCompleted) { it.libraryManga.manga.status == MangaStatus.Completed }
         }
 
         val filterFnIntervalCustom: (LibraryItem) -> Boolean = {
@@ -945,7 +952,7 @@ class LibraryViewModel(
                 .associateWith { sourceKey ->
                     loadedSourcesById[sourceKey]
                         ?: sourceManager.getOrStubOrNull(sourceKey)
-                        ?: StubSource(sourceKey, lang = "", name = "")
+                        ?: StubSource(sourceKey, language = "", name = "")
                 }
             // KUN <--
             val downloadCounts = downloadManager.getDownloadCounts(libraryManga.map { it.manga })
@@ -977,7 +984,7 @@ class LibraryViewModel(
                     // KUN <--
                     // KUN --> unconditional: the AST `language:`/`lang:` search reads this field
                     // (the language badge below is separate and stays gated on the preference)
-                    sourceLanguage = source.lang,
+                    sourceLanguage = source.legacyLang,
                     // KUN <--
                     badges = LibraryItem.Badges(
                         downloadCount = if (preferences.downloadBadge) {
@@ -998,7 +1005,7 @@ class LibraryViewModel(
                             false
                         },
                         sourceLanguage = if (preferences.languageBadge) {
-                            source.lang
+                            source.legacyLang
                         } else {
                             ""
                         },
@@ -1214,7 +1221,7 @@ class LibraryViewModel(
                     thumbnailUrl = manga.thumbnailUrl.takeUnless { it == manga.ogThumbnailUrl },
                     description = manga.description.takeUnless { it == manga.ogDescription },
                     genre = manga.genre.takeUnless { it == manga.ogGenre },
-                    status = manga.status.takeUnless { it == manga.ogStatus },
+                    status = manga.status.code.toLong().takeUnless { it == manga.ogStatus },
                 )
 
                 mangaInfo
@@ -1240,12 +1247,32 @@ class LibraryViewModel(
     @OptIn(DelicateCoroutinesApi::class)
     fun syncMangaToDex() {
         launchIO {
+            // KMK -->
+            var failure: Throwable? = null
+            // KMK <--
             MdUtil.getEnabledMangaDex(sourcePreferences, sourceManager)?.let { mdex ->
                 state.value.selectedManga.fastFilter { it.source in mangaDexSourceIds }.fastForEach { manga ->
-                    mdex.updateFollowStatus(MdUtil.getMangaId(manga.url), FollowStatus.READING)
+                    // KMK -->
+                    // Nothing caught a failure here (offline, an error from MangaDex, an Error from the extension),
+                    // which crashed the app and skipped the rest of the titles
+                    try {
+                        // KMK <--
+                        mdex.updateFollowStatus(MdUtil.getMangaId(manga.url), FollowStatus.READING)
+                        // KMK -->
+                    } catch (e: Throwable) {
+                        this@LibraryViewModel.xLogE("Failed to add ${manga.title} to the MangaDex follows", e)
+                        failure = e
+                    }
+                    // KMK <--
                 }
             }
             clearSelection()
+            // KMK -->
+            failure?.let { e ->
+                val context = Injekt.get<Application>()
+                withUIContext { context.toast(with(context) { e.formattedMessage }) }
+            }
+            // KMK <--
         }
     }
 
@@ -1465,7 +1492,9 @@ class LibraryViewModel(
         val fields = LibrarySearchFields(
             categories = categories,
             defaultCategoryName = context.stringResource(MR.strings.label_default),
-            statusName = { status -> statusMap[status]?.first?.let { context.stringResource(it) } },
+            statusName = { status ->
+                statusMap[MangaStatus.fromCode(status.toInt())]?.first?.let { context.stringResource(it) }
+            },
             trackerValues = { track ->
                 val tracker = trackerManager.get(track.trackerId)
                 listOfNotNull(
@@ -1834,10 +1863,10 @@ class LibraryViewModel(
                     item.libraryManga.manga.status
                 }.mapKeys {
                     // KMK -->
-                    val (nameRes, order) = statusMap[it.key] ?: (MR.strings.unknown to 7L)
+                    val (nameRes, order) = statusMap[it.key] ?: (MR.strings.unknown to 9L)
                     // KMK <--
                     Category(
-                        id = it.key + 1,
+                        id = it.key.code.toLong() + 1,
                         name = context.stringResource(nameRes),
                         order = order,
                         flags = 0,
@@ -1856,12 +1885,16 @@ class LibraryViewModel(
 
     // KMK -->
     private val statusMap = mapOf(
-        SManga.ONGOING.toLong() to (MR.strings.ongoing to 1L),
-        SManga.COMPLETED.toLong() to (MR.strings.completed to 2L),
-        SManga.PUBLISHING_FINISHED.toLong() to (MR.strings.publishing_finished to 3L),
-        SManga.LICENSED.toLong() to (MR.strings.licensed to 4L),
-        SManga.ON_HIATUS.toLong() to (MR.strings.on_hiatus to 5L),
-        SManga.CANCELLED.toLong() to (MR.strings.cancelled to 6L),
+        MangaStatus.Ongoing to (MR.strings.ongoing to 1L),
+        MangaStatus.Completed to (MR.strings.completed to 2L),
+        MangaStatus.PublishingFinished to (MR.strings.publishing_finished to 3L),
+        MangaStatus.Licensed to (MR.strings.licensed to 4L),
+        MangaStatus.OnHiatus to (MR.strings.on_hiatus to 5L),
+        MangaStatus.Cancelled to (MR.strings.cancelled to 6L),
+        // KUN -->
+        MangaStatus.Dropped to (MR.strings.dropped to 7L),
+        MangaStatus.Upcoming to (MR.strings.upcoming to 8L),
+        // KUN <--
     )
     // KMK <--
 
@@ -2033,7 +2066,7 @@ class LibraryViewModel(
                     manga.thumbnailUrl != manga.ogThumbnailUrl ||
                     manga.description != manga.ogDescription ||
                     manga.genre != manga.ogGenre ||
-                    manga.status != manga.ogStatus
+                    manga.status.code.toLong() != manga.ogStatus
             }
         }
         // SY <--

@@ -7,6 +7,7 @@ import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.PagePreviewCache
 import eu.kanade.tachiyomi.source.PagePreviewSource
 import eu.kanade.tachiyomi.source.Source
+import exh.log.xLogE
 import exh.source.getMainSource
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.model.Manga
@@ -38,12 +39,19 @@ class GetPagePreviews(
             }
             Result.Success(
                 pagePreviews.pagePreviews.map {
-                    PagePreview(it.index, it.imageUrl, source.id, it.cacheKey)
+                    PagePreview(it.index, it.imageUrl, source.id, it.cacheKey, it.chapterUrl, it.chapterPage)
                 },
                 pagePreviews.hasNextPage,
                 pagePreviews.pagePreviewPages,
             )
-        } catch (e: Exception) {
+            // KMK -->
+            // Throwable, not Exception: an Error from the source (TODO(), a class missing from the app) would crash the
+            // app. Only its message is shown, so log its stack trace.
+        } catch (e: Throwable) {
+            if (e is Error) {
+                xLogE("Page previews failed in ${source.name} (${source.lang}, ${source.id})", e)
+            }
+            // KMK <--
             Result.Error(e)
         }
     }

@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.browse.ExtensionDetailsScreen
 import eu.kanade.presentation.browse.PrivateExtensionUninstallDialog
+import eu.kanade.tachiyomi.source.baseUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
 import mihon.core.navigation.LocalNavigator
@@ -48,10 +49,12 @@ fun ExtensionDetailsScreen(pkgName: String) {
                 onClickSourcePreferences = { navigator.push(SourcePreferencesRoute(it)) },
                 // KMK -->
                 onOpenWebView = if (source is HttpSource) {
-                    {
+                    f@{
+                        // An extension that fails to give its URL would crash the app
+                        val url = source.baseUrlOrNull() ?: return@f
                         navigator.push(
                             WebViewRoute(
-                                url = source.baseUrl,
+                                url = url,
                                 initialTitle = source.name,
                                 sourceId = source.id,
                             ),

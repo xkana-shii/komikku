@@ -8,7 +8,7 @@ SELECT
     manga.source_id AS sourceId,
     manga.user_favorite_at IS NOT NULL AS favorite,
     manga.state_cover_last_modified AS coverLastModified,
-    chapter.remote_chapter_number AS chapterNumber,
+    chapter.remote_number AS chapterNumber,
     -- KMK -->
     manga.user_chapter_flags AS chapterFlags,
     chapter.user_read AS read,
@@ -44,13 +44,15 @@ LEFT JOIN(
         count(*) AS total,
         sum(user_read) AS readCount,
         sum(user_bookmark) AS bookmarkCount,
-        sum(CASE WHEN user_bookmark = 1 AND user_read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount,
-        excluded_scanlator.scanlator AS ex_scanlator
+        sum(CASE WHEN user_bookmark = 1 AND user_read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount
     FROM chapter
-    LEFT JOIN excluded_scanlator
-    ON chapter.manga_id = excluded_scanlator.manga_id
-    AND chapter.remote_scanlator = excluded_scanlator.scanlator
-    WHERE ex_scanlator IS NULL
+    WHERE EXISTS (
+        SELECT 1
+        FROM chapter EC
+        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+        WHERE EC.id = chapter.id
+        AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+    )
     GROUP BY chapter.manga_id
 ) AS C
 ON manga.id = C.manga_id;

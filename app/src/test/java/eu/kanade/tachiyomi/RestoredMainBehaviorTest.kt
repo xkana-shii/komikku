@@ -17,6 +17,7 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ScanlatorCoverage
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.presentation.core.icons.FlagEmoji
 
 // KNS -->
@@ -138,6 +139,6 @@ class RestoredMainBehaviorTest {
     }
 
     private fun chapter(number: Double, scanlator: String?) =
-        Chapter.create().copy(id = (number * 10).toLong(), chapterNumber = number, scanlator = scanlator)
+        Chapter.create().copy(id = (number * 10).toLong(), number = ChapterRecognition.fromDouble(number), scanlators = listOfNotNull(scanlator))
 }
 // KNS <--

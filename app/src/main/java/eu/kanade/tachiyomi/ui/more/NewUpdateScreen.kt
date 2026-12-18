@@ -30,12 +30,20 @@ fun NewUpdateScreen(
         )
     }
     val state by viewModel.state.collectAsState()
+    // KMK -->
+    val releaseNotesViewModel = assistedMetroViewModel<ReleaseNotesViewModel, ReleaseNotesViewModel.Factory> {
+        create(state.changelogInfo)
+    }
+    val releaseNotes by releaseNotesViewModel.state.collectAsState()
+    // KMK <--
 
     NewUpdateScreen(
         versionName = versionName,
         stage = state.stage,
         downloadProgress = { state.downloadProgress },
-        changelogInfo = state.changelogInfo,
+        // KMK -->
+        releaseNotes = releaseNotes,
+        // KMK <--
         onOpenInBrowser = { context.openInBrowser(releaseLink) },
         onAcceptUpdate = {
             when (state.stage) {

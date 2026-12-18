@@ -57,6 +57,7 @@ import exh.eh.EHentaiUpdateHelper
 import exh.eh.EHentaiUpdateWorker
 import exh.pref.DelegateSourcePreferences
 import exh.source.ExhPreferences
+import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import mihon.core.metro.IsDebugBuild
@@ -222,6 +223,13 @@ interface AppGraph : ViewModelGraph {
     // the one every sync path must share.
     val pendingTombstones: PendingTombstones
     // KUN <--
+
+    // KUN -->
+    // Search-title filtering shares one graph-scoped instance so every call site reads the same
+    // global and per-source preferences.
+    val titleFilterPreferences: TitleFilterPreferences
+    // KUN <--
+
     val json: Json
     val protoBuf: ProtoBuf
     val xml: XML

@@ -114,7 +114,7 @@ class SavedSearchRepositoryImpl(
                     name = it.name,
                     query = it.query,
                     filtersJson = it.filtersJson,
-                )
+                ).awaitAsOne()
             }
         }
     }

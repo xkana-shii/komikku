@@ -135,7 +135,7 @@ class EnhancedHttpSource(
     @Deprecated("Use the combined suspend API instead", replaceWith = ReplaceWith("getMangaUpdate"))
     override fun fetchMangaDetails(manga: SManga) =
         // KMK -->
-        runAsObservable { getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga }
+        runAsObservable { getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga() }
     // KMK <--
 
     /**
@@ -156,7 +156,7 @@ class EnhancedHttpSource(
     @Deprecated("Use the combined suspend API instead", replaceWith = ReplaceWith("getMangaUpdate"))
     override fun fetchChapterList(manga: SManga) =
         // KMK -->
-        runAsObservable { getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true).chapters }
+        runAsObservable { getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true).chapters() }
     // KMK <--
 
     /**

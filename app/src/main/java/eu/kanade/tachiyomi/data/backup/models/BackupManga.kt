@@ -9,7 +9,16 @@ import mihon.core.common.extensions.toInstantOrNull
 import mihon.core.common.extensions.toJsonObject
 import tachiyomi.domain.backup.model.RestoredForkState
 import tachiyomi.domain.chapter.service.legacyFillermarkBlacklistKeys
+import tachiyomi.domain.manga.model.ContentRating
+import tachiyomi.domain.manga.model.ExternalLink
+import tachiyomi.domain.manga.model.ExtraInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaRating
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaStatus
+import tachiyomi.domain.manga.model.MangaTracker
+import tachiyomi.domain.manga.model.PreferredReadingMode
+import kotlin.time.Instant
 
 @Suppress("DEPRECATION")
 @Serializable
@@ -56,10 +65,24 @@ class BackupManga(
     @ProtoNumber(112) var memo: ByteArray = JsonObjectEmptyBytes,
 
     @ProtoNumber(113) var nextUpdate: Long = 0,
+    @ProtoNumber(114) var altTitles: List<String> = emptyList(),
+    @ProtoNumber(115) var banner: String? = null,
+    @ProtoNumber(116) var language: String? = null,
+    @ProtoNumber(117) var contentRating: Int? = null,
+    @ProtoNumber(118) var score: Int? = null,
+    @ProtoNumber(119) var readingMode: Int? = null,
+    @ProtoNumber(120) var votes: Int? = null,
+    @ProtoNumber(121) var originalLanguage: String? = null,
+    @ProtoNumber(122) var externalLinks: List<BackupExternalLink> = emptyList(),
+    @ProtoNumber(123) var trackers: Map<String, String> = emptyMap(),
+    @ProtoNumber(124) var views: Long? = null,
+    @ProtoNumber(125) var likes: Long? = null,
+    @ProtoNumber(126) var followers: Long? = null,
+    @ProtoNumber(127) var extraInfo: List<BackupExtraInfo> = emptyList(),
 
-    // KNS --> read only: the previous personal fork wrote its last-update time at 113 and the next update
-    // at 114. A backup with 114 set is one of its backups, so 114 is the next update and 113 is not.
-    @ProtoNumber(114) var legacyNextUpdate: Long = 0,
+    // KNS -->
+    // retired: ProtoNumber(114) legacyNextUpdate. The previous personal fork wrote the next update at 114 as a
+    // varint; Mihon's tachiyomix 1.7 now owns 114 for altTitles (a list), and upstream wins a shared number.
     // KNS <--
 
     // KNS -->
@@ -123,6 +146,27 @@ class BackupManga(
             ogGenre = this@BackupManga.genre,
             ogStatus = this@BackupManga.status.toLong(),
             // SY <--
+            altTitles = this@BackupManga.altTitles,
+            banner = this@BackupManga.banner,
+            language = this@BackupManga.language,
+            contentRating = this@BackupManga.contentRating?.let(ContentRating::fromCode),
+            rating = this@BackupManga.score?.let {
+                MangaRating(it.coerceIn(0, 100), this@BackupManga.votes?.takeIf { votes -> votes >= 0 })
+            },
+            preferredReadingMode = this@BackupManga.readingMode?.let(PreferredReadingMode::fromCode),
+            originalLanguage = this@BackupManga.originalLanguage?.lowercase(),
+            externalLinks = this@BackupManga.externalLinks.map {
+                ExternalLink(it.label, it.url, it.language?.lowercase())
+            },
+            extraInfo = this@BackupManga.extraInfo.map { ExtraInfo(it.label, it.value) },
+            trackers = this@BackupManga.trackers
+                .mapNotNull { (key, id) -> MangaTracker.fromKey(key)?.let { it to id } }
+                .toMap(),
+            stats = MangaStats(
+                views = this@BackupManga.views?.takeIf { it >= 0 },
+                likes = this@BackupManga.likes?.takeIf { it >= 0 },
+                followers = this@BackupManga.followers?.takeIf { it >= 0 },
+            ),
             favorite = this@BackupManga.favorite,
             source = this@BackupManga.source,
             // KUN -->
@@ -145,7 +189,7 @@ class BackupManga(
             initialized = this@BackupManga.initialized,
             memo = this@BackupManga.memo.toJsonObject(),
             // KNS -->
-            nextUpdate = (legacyNextUpdate.takeIf { it != 0L } ?: this@BackupManga.nextUpdate).toInstantOrNull(),
+            nextUpdate = this@BackupManga.nextUpdate.toInstantOrNull(),
             // KNS <--
             // SY -->
             userTitle = this@BackupManga.customTitle,

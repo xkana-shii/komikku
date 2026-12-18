@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.browse.source.browse
 
+import android.app.Application
 import android.content.res.Configuration
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.runtime.Immutable
@@ -33,13 +34,17 @@ import eu.kanade.domain.source.interactor.ToggleIncognito
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.getFilterListOrEmpty
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.util.removeCovers
+import eu.kanade.tachiyomi.util.system.toast
+import exh.log.xLogE
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.metadata.metadata.raiseMetadata
 import exh.metadata.metadata.syMetadata
@@ -48,10 +53,15 @@ import exh.source.ExhPreferences
 import exh.source.LOCAL_SOURCE_PACKAGE
 import exh.source.getMainSource
 import exh.source.isEhBasedSource
+import komikun.entryfixes.DuplicateEntryFixes
+import komikun.entryfixes.DuplicateRemovalContinuation
+import komikun.titlefilter.TitleFilterPreferences
+import komikun.titlefilter.TitleFilterSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -106,6 +116,8 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import xyz.nulldev.ts.api.http.serializer.FilterSerializer
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -120,6 +132,9 @@ open class BrowseSourceViewModel(
     @Assisted filtersJson: String?,
     @Assisted savedSearch: Long?,
     // SY <--
+    // KUN -->
+    @Assisted private val titleDerived: Boolean,
+    // KUN <--
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val sourceManager: SourceManager,
     sourcePreferences: SourcePreferences,
@@ -153,6 +168,9 @@ open class BrowseSourceViewModel(
     private val reorderSavedSearch: ReorderSavedSearch,
     private val getExhSavedSearch: GetExhSavedSearch,
     // SY <--
+    // KUN -->
+    private val titleFilterPreferences: TitleFilterPreferences,
+    // KUN <--
 ) : ViewModel() {
 
     @AssistedFactory
@@ -164,11 +182,21 @@ open class BrowseSourceViewModel(
             listingQuery: String?,
             filtersJson: String?,
             savedSearch: Long?,
+            // KUN -->
+            titleDerived: Boolean,
+            // KUN <--
         ): BrowseSourceViewModel
     }
 
     val state: StateFlow<BrowseSourceViewModel.State>
-        field = MutableStateFlow<BrowseSourceViewModel.State>(State(Listing.valueOf(listingQuery)))
+        field = MutableStateFlow<BrowseSourceViewModel.State>(
+            State(
+                Listing.valueOf(listingQuery),
+                // KUN -->
+                titleDerived = titleDerived,
+                // KUN <--
+            ),
+        )
 
     // KUN -->
     /** Updates [state] from subclasses, which cannot access the backing field directly. */
@@ -188,11 +216,18 @@ open class BrowseSourceViewModel(
 
     private val filterSerializer = FilterSerializer()
 
-    val savedSearches: StateFlow<List<EXHSavedSearch>> = state.map { it.source }
-        .filterNotNull()
-        .distinctUntilChanged()
-        .flatMapLatest { source -> getExhSavedSearch.subscribe(source.id, source::getFilterList) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), emptyList())
+    private val _savedSearches = MutableStateFlow<List<EXHSavedSearch>>(emptyList())
+    val savedSearches: StateFlow<List<EXHSavedSearch>> = _savedSearches
+
+    init {
+        viewModelScope.launch {
+            state.map { it.source }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .flatMapLatest { source -> getExhSavedSearch.subscribe(source.id, /* KMK --> */ source::getFilterListOrEmpty /* KMK <-- */) }
+                .collect { searches -> _savedSearches.value = searches }
+        }
+    }
     // SY <--
 
     // KMK -->
@@ -209,13 +244,13 @@ open class BrowseSourceViewModel(
 
                 if (listing is Listing.Search) {
                     query = listing.query
-                    listing = Listing.Search(query, source.getFilterList())
+                    listing = Listing.Search(query, /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */)
                 }
 
                 it.copy(
                     source = source,
                     listing = listing,
-                    filters = source.getFilterList(),
+                    filters = /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */,
                     toolbarQuery = query,
                 )
             }
@@ -239,7 +274,9 @@ open class BrowseSourceViewModel(
                 runCatching {
                     val filtersJson = Json.decodeFromString<JsonArray>(jsonFilters)
                     filterSerializer.deserialize(filters, filtersJson)
-                    search(filters = filters)
+                    // KUN -->
+                    search(filters = filters, titleDerived = state.value.titleDerived)
+                    // KUN <--
                 }
             }
 
@@ -276,10 +313,16 @@ open class BrowseSourceViewModel(
      * Flow of Pager flow tied to [State.listing]
      */
     private val hideInLibraryItems = sourcePreferences.hideInLibraryItems.get()
-    val mangaPagerFlowFlow = state.map { it.source to it.listing }
-        .filter { (source, _) -> source != null }
-        .map { (source, listing) -> source!! to listing }
+    val mangaPagerFlowFlow = state.map {
+        // KUN -->
+        Triple(it.source, it.listing, it.titleDerived)
+        // KUN <--
+    }
+        // KUN -->
+        .filter { (source, _, _) -> source != null }
         .distinctUntilChanged()
+        .map { (source, listing, _) -> source!! to listing }
+        // KUN <--
         .map { (source, listing) ->
             Pager(PagingConfig(pageSize = 25)) {
                 // SY -->
@@ -330,12 +373,14 @@ open class BrowseSourceViewModel(
 
     fun resetFilters() {
         // KMK -->
-        setFilters(source?.getFilterList() ?: FilterList())
+        setFilters(source?.getFilterListOrEmpty() ?: FilterList())
         // KMK <--
     }
 
     fun setListing(listing: Listing) {
-        state.update { it.copy(listing = listing, toolbarQuery = null) }
+        // KUN -->
+        state.update { it.copy(listing = listing, toolbarQuery = null, titleDerived = false) }
+        // KUN <--
     }
 
     fun setFilters(filters: FilterList) {
@@ -352,6 +397,9 @@ open class BrowseSourceViewModel(
         // KMK -->
         savedSearchId: Long? = null,
         // KMK <--
+        // KUN -->
+        titleDerived: Boolean = false,
+        // KUN <--
     ) {
         // SY -->
         if (filters != null && filters !== state.value.filters) {
@@ -361,7 +409,7 @@ open class BrowseSourceViewModel(
         }
         // SY <--
         val input = state.value.listing as? Listing.Search
-            ?: Listing.Search(query = null, filters = source?.getFilterList() ?: FilterList())
+            ?: Listing.Search(query = null, filters = /* KMK --> */ source?.getFilterListOrEmpty() /* KMK <-- */ ?: FilterList())
 
         state.update {
             it.copy(
@@ -373,12 +421,15 @@ open class BrowseSourceViewModel(
                     // KMK <--
                 ),
                 toolbarQuery = query ?: input.query,
+                // KUN -->
+                titleDerived = titleDerived,
+                // KUN <--
             )
         }
     }
 
     fun searchGenre(genreName: String) {
-        val defaultFilters = source?.getFilterList() ?: return
+        val defaultFilters = /* KMK --> */ source?.getFilterListOrEmpty() /* KMK <-- */ ?: return
         var genreExists = false
 
         filter@ for (sourceFilter in defaultFilters) {
@@ -416,6 +467,9 @@ open class BrowseSourceViewModel(
                 filters = defaultFilters,
                 listing = listing,
                 toolbarQuery = listing.query,
+                // KUN -->
+                titleDerived = false,
+                // KUN <--
             )
         }
     }
@@ -504,7 +558,15 @@ open class BrowseSourceViewModel(
 
     // SY -->
     open fun createSourcePagingSource(source: Source, query: String, filters: FilterList): SourcePagingSource {
-        return getRemoteManga(sourceId, query, filters)
+        // KUN -->
+        val filteredQuery = TitleFilterSearch.filterSourceQuery(
+            query = query,
+            sourceId = source.id,
+            titleDerived = state.value.titleDerived,
+            preferences = titleFilterPreferences,
+        ) ?: query
+        return getRemoteManga(sourceId, filteredQuery, filters)
+        // KUN <--
     }
     // SY <--
 
@@ -564,6 +626,35 @@ open class BrowseSourceViewModel(
         setDialog(null)
     }
     // KNS <--
+    // KUN -->
+    fun removeDuplicateFromLibrary(manga: Manga) {
+        val dialog = state.value.dialog as? Dialog.AddDuplicateManga ?: return
+        appScope.launch {
+            val result = DuplicateEntryFixes.removeDuplicate(
+                duplicates = dialog.duplicates,
+                target = dialog.manga,
+                candidate = manga,
+                unfavorite = { candidate ->
+                    if (updateManga.awaitUpdateFavorite(candidate.id, false)) {
+                        candidate.removeCovers(coverCache)
+                        true
+                    } else {
+                        false
+                    }
+                },
+            )
+            if (!result.removed) return@launch
+            val current = state.value.dialog as? Dialog.AddDuplicateManga ?: return@launch
+            if (current.manga.id != dialog.manga.id) return@launch
+            val remaining = DuplicateEntryFixes.withoutDuplicate(current.duplicates, current.manga, manga)
+            when (DuplicateEntryFixes.continuation(remaining, bulk = false)) {
+                DuplicateRemovalContinuation.Stay -> setDialog(current.copy(duplicates = remaining))
+                DuplicateRemovalContinuation.Dismiss -> setDialog(null)
+                is DuplicateRemovalContinuation.ContinueBulk -> setDialog(null)
+            }
+        }
+    }
+    // KUN <--
 
     private fun moveMangaToCategories(manga: Manga, vararg categories: Category) {
         moveMangaToCategories(manga, categories.filter { it.id != 0L }.map { it.id })
@@ -659,6 +750,9 @@ open class BrowseSourceViewModel(
         // SY -->
         val filterable: Boolean = true,
         // SY <--
+        // KUN -->
+        val titleDerived: Boolean = false,
+        // KUN <--
     ) {
         val isUserQuery get() = listing is Listing.Search && !listing.query.isNullOrEmpty()
     }
@@ -687,7 +781,7 @@ open class BrowseSourceViewModel(
             // KUN -->
             val source = source ?: return@launchIO
             // KUN <--
-            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getFilterList) ?: loadedSearch
+            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getFilterListOrEmpty) ?: loadedSearch
             // KMK <--
 
             if (search.filterList == null && state.value.filters.isNotEmpty()) {
@@ -697,12 +791,13 @@ open class BrowseSourceViewModel(
                 return@launchIO
             }
 
-            val allDefault = search.filterList != null && search.filterList == source.getFilterList()
+            val allDefault = search.filterList != null &&
+                search.filterList == /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
             setDialog(null)
 
             val filters = search.filterList
                 ?.takeUnless { allDefault }
-                ?: source.getFilterList()
+                ?: /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
 
             state.update {
                 it.copy(
@@ -715,6 +810,9 @@ open class BrowseSourceViewModel(
                     ),
                     filters = filters,
                     toolbarQuery = search.query,
+                    // KUN -->
+                    titleDerived = false,
+                    // KUN <--
                 )
             }
         }
@@ -736,7 +834,9 @@ open class BrowseSourceViewModel(
             val query = state.value.toolbarQuery?.takeUnless {
                 it.isBlank() || it == GetRemoteManga.QUERY_POPULAR || it == GetRemoteManga.QUERY_LATEST
             }?.trim()
-            val filterList = state.value.filters.ifEmpty { source.getFilterList() }
+            val filterList = state.value.filters.ifEmpty {
+                /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+            }
             val filtersJson = try {
                 SavedSearchFilters.serialize(filterList)
             } catch (_: Exception) {
@@ -819,7 +919,9 @@ open class BrowseSourceViewModel(
             val query = state.value.toolbarQuery?.takeUnless {
                 it.isBlank() || it == GetRemoteManga.QUERY_POPULAR || it == GetRemoteManga.QUERY_LATEST
             }?.trim()
-            val filterList = state.value.filters.ifEmpty { source.getFilterList() }
+            val filterList = state.value.filters.ifEmpty {
+                /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+            }
             val filtersJson = try {
                 SavedSearchFilters.serialize(filterList)
             } catch (_: Exception) {
@@ -856,14 +958,29 @@ open class BrowseSourceViewModel(
     fun onSavedSearchReorder(orderedIds: List<Long>) {
         appScope.launch {
             reorderSavedSearch.changeOrder(sourceId, orderedIds)
+            val byId = savedSearches.value.associateBy { it.id }
+            _savedSearches.value = orderedIds.mapNotNull { byId[it] }
         }
     }
 
     fun onMangaDexRandom(onRandomFound: (String) -> Unit) {
         viewModelScope.launchIO {
             val source = source ?: return@launchIO
-            val random = source.getMainSource<MangaDex>()?.fetchRandomMangaUrl()
-                ?: return@launchIO
+            // KMK -->
+            // Nothing caught a failure here (offline, an error from MangaDex, an Error from the extension), which
+            // crashed the app
+            val random = try {
+                source.getMainSource<MangaDex>()?.fetchRandomMangaUrl()
+            } catch (e: Throwable) {
+                // Rethrows only this coroutine's own cancellation: a CancellationException from the extension (its
+                // own timeout) is a failure like any other
+                ensureActive()
+                this@BrowseSourceViewModel.xLogE("Failed to get a random title from ${source.name}", e)
+                val context = Injekt.get<Application>()
+                withUIContext { context.toast(with(context) { e.formattedMessage }) }
+                null
+            } ?: return@launchIO
+            // KMK <--
             onRandomFound(random)
         }
     }

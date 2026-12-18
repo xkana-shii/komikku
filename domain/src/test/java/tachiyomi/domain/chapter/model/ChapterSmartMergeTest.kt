@@ -11,6 +11,7 @@ import tachiyomi.domain.chapter.model.filterChapterVisibility
 import tachiyomi.domain.chapter.model.parseScanlatorRangeRule
 import tachiyomi.domain.chapter.model.resolveVisibleChapter
 import tachiyomi.domain.chapter.model.visibleChapterStats
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.chapterUrlBlacklistKey
 import tachiyomi.domain.chapter.service.hybridChapterBlacklistKey
 import tachiyomi.domain.chapter.service.scanlatorBlacklistKey
@@ -304,8 +305,8 @@ class ChapterSmartMergeTest {
         mangaId = 1,
         url = url,
         name = "Chapter $id",
-        chapterNumber = number,
-        scanlator = scanlator,
+        number = ChapterRecognition.fromDouble(number),
+        scanlators = listOfNotNull(scanlator),
     )
 }
 // KNS <--

@@ -50,9 +50,9 @@ class BookmarkColorsByMangaTest {
             """
             INSERT INTO manga(
                 id, source_id, remote_url, remote_title, remote_status, remote_update_strategy,
-                remote_memo, user_notes, user_reader_flags, user_chapter_flags,
+                remote_memo, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized
-            ) VALUES ($id, 1, '/manga/$id', 'Title $id', 0, 0, X'7B7D', '', 0, 0, 0, 1)
+            ) VALUES ($id, 1, '/manga/$id', 'Title $id', 0, 0, X'7B7D', '[]', '[]', '[]', '{}', '{}', '', 0, 0, 0, 1)
             """.trimIndent(),
             0,
         ).await()
@@ -63,9 +63,9 @@ class BookmarkColorsByMangaTest {
             null,
             """
             INSERT INTO chapter(
-                manga_id, remote_url, remote_name, remote_chapter_number, remote_order, remote_memo,
+                manga_id, remote_url, remote_name, remote_number, remote_order, remote_memo, remote_scanlators, remote_content_access, remote_stats, remote_has_music,
                 user_read, user_bookmark, user_last_page_read, state_date_fetch, user_bookmark_color
-            ) VALUES ($mangaId, '$url', '$url', 1.0, 0, X'7B7D', 0, ${if (bookmark) 1 else 0}, 0, 1, $color)
+            ) VALUES ($mangaId, '$url', '$url', '1', 0, X'7B7D', '[]', 0, '{}', 0, 0, ${if (bookmark) 1 else 0}, 0, 1, $color)
             """.trimIndent(),
             0,
         ).await()

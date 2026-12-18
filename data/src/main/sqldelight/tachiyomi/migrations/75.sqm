@@ -1,0 +1,9 @@
+-- KUN -->
+-- Ported from TachiyomiSY 17fc66c7b8 ("Add indexes to optimize chapter update"). Upstream adds
+-- these to 54.sqm, but the fork's 54.sqm is the unrelated stale-cover migration, so they are
+-- renumbered to the fork's next free slot (74.sqm). The fork's tachiyomix 1.7 chapter schema stores
+-- `last_modified_at` (upstream's `state_last_modified_at`), so the composite index uses that.
+-- KUN <--
+
+CREATE INDEX chapter_remote_url_index ON chapter(remote_url);
+CREATE INDEX chapter_manga_id_last_modified_at_index ON chapter(manga_id, last_modified_at);

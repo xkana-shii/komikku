@@ -11,6 +11,7 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
+import komikun.titlefilter.TitleFilterPreferences
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
@@ -24,6 +25,9 @@ class GlobalSearchViewModel(
     // SY -->
     @Assisted initialCategoryId: Long?,
     // SY <--
+    // KUN -->
+    @Assisted titleDerived: Boolean,
+    // KUN <--
     sourcePreferences: SourcePreferences,
     sourceManager: SourceManager,
     extensionManager: ExtensionManager,
@@ -33,9 +37,18 @@ class GlobalSearchViewModel(
     // SY -->
     sourceCategoryRepository: SourceCategoryRepository,
     // SY <--
+    // KUN -->
+    titleFilterPreferences: TitleFilterPreferences,
+    // KUN <--
 ) : SearchViewModel(
     // SY -->
-    initialState = State(searchQuery = initialQuery, categoryFilter = initialCategoryId),
+    initialState = State(
+        searchQuery = initialQuery,
+        categoryFilter = initialCategoryId,
+        // KUN -->
+        titleDerived = titleDerived,
+        // KUN <--
+    ),
     // SY <--
     sourcePreferences = sourcePreferences,
     sourceManager = sourceManager,
@@ -46,6 +59,9 @@ class GlobalSearchViewModel(
     // SY -->
     sourceCategoryRepository = sourceCategoryRepository,
     // SY <--
+    // KUN -->
+    titleFilterPreferences = titleFilterPreferences,
+    // KUN <--
 ) {
 
     @AssistedFactory
@@ -53,7 +69,14 @@ class GlobalSearchViewModel(
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
         // SY -->
-        fun create(initialQuery: String, initialExtensionFilter: String?, initialCategoryId: Long?): GlobalSearchViewModel
+        fun create(
+            initialQuery: String,
+            initialExtensionFilter: String?,
+            initialCategoryId: Long?,
+            // KUN -->
+            titleDerived: Boolean,
+            // KUN <--
+        ): GlobalSearchViewModel
         // SY <--
     }
 
@@ -82,6 +105,8 @@ class GlobalSearchViewModel(
 
     override suspend fun getEnabledSources(): List<Source> {
         return super.getEnabledSources()
-            .filter { state.value.sourceFilter != SourceFilter.PinnedOnly || "${it.id}" in pinnedSources }
+            .filter {
+                state.value.sourceFilter != SourceFilter.PinnedOnly || /* KMK --> */ it.isPinned /* KMK <-- */
+            }
     }
 }

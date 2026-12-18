@@ -23,6 +23,7 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.manga.model.Manga
@@ -49,7 +50,7 @@ class MigrateMangaBookmarkColorTest {
     ) = Chapter.create().copy(
         id = id,
         mangaId = mangaId,
-        chapterNumber = number,
+        number = ChapterRecognition.fromDouble(number),
         bookmark = bookmark,
         bookmarkColor = color,
     )

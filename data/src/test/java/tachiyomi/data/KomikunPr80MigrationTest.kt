@@ -36,7 +36,7 @@ class KomikunPr80MigrationTest {
                 driver.long("SELECT user_bookmark_color FROM chapter WHERE id = 1") shouldBe 4L
                 driver.long("SELECT user_read FROM chapter WHERE id = 2") shouldBe 1L
                 driver.long("SELECT user_last_page_read FROM chapter WHERE id = 3") shouldBe 7L
-                driver.text("SELECT user_blacklisted_chapters FROM manga WHERE id = 1") shouldBe "url:/c9"
+                driver.text("SELECT user_blacklisted_chapters FROM manga WHERE id = 1") shouldBe """["url:/c9"]"""
                 driver.text("SELECT user_scanlator_priority FROM manga WHERE id = 1") shouldBe "Kaizen, Myth Toons"
                 driver.text("SELECT user_scanlator_range_rules FROM manga WHERE id = 1") shouldBe "6.0:8.0:Myth Toons"
                 driver.long("SELECT user_smart_merge_override FROM manga WHERE id = 1") shouldBe 0L

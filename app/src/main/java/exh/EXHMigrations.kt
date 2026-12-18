@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedEntry
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.source.online.all.Hitomi
+import exh.metadata.metadata.HitomiSearchMetadata
 import exh.source.EH_OLD_ID
 import exh.source.EH_SOURCE_ID
 import exh.source.EXH_OLD_ID
@@ -34,9 +35,12 @@ object EXHMigrations {
         // SY -->
         // Migrate the old Hitomi extension id to the delegated source
         if (newManga.source == HITOMI_OLD_ID) {
+            // KUN -->
             newManga = newManga.copy(
                 source = Hitomi.HITOMI_SOURCE_IDS.first(),
+                url = HitomiSearchMetadata.canonicalUrl(newManga.url),
             )
+            // KUN <--
         }
         // SY <--
 
@@ -54,15 +58,45 @@ object EXHMigrations {
         }
         // KMK <--
 
+        // KUN -->
+        // A Hitomi backup from before the URL canonicalisation may carry the listing or
+        // URL-import form; the restored entry has to land on the same key as the local row.
+        if (newManga.source in Hitomi.HITOMI_SOURCE_IDS) {
+            newManga = newManga.copy(
+                url = HitomiSearchMetadata.canonicalUrl(newManga.url),
+            )
+        }
+        // KUN <--
+
         return newManga
     }
+
+    // KUN -->
+    /**
+     * Moves the pre-delegation Hitomi source to the delegated source and canonicalises a Hitomi
+     * URL, so a manga row, a merge reference and merge settings all key on the gallery URL.
+     */
+    fun migrateHitomiSourceAndUrl(source: Long, url: String): Pair<Long, String> {
+        val migratedSource = if (source == HITOMI_OLD_ID) {
+            Hitomi.HITOMI_SOURCE_IDS.first()
+        } else {
+            source
+        }
+        val migratedUrl = if (migratedSource in Hitomi.HITOMI_SOURCE_IDS) {
+            HitomiSearchMetadata.canonicalUrl(url)
+        } else {
+            url
+        }
+        return migratedSource to migratedUrl
+    }
+    // KUN <--
 
     // KMK -->
     /**
      * Migrate old source ID of delegated sources in old backup
      */
     fun migrateBackupMergedEntry(mergeReference: BackupMergedEntry): BackupMergedEntry {
-        return when (mergeReference.mangaSourceId) {
+        val migrated = when (mergeReference.mangaSourceId) {
             NHENTAI_OLD_ID -> mergeReference.copy(
                 mangaSourceId = NHENTAI_SOURCE_ID,
             )
@@ -72,13 +106,16 @@ object EXHMigrations {
             EXH_OLD_ID -> mergeReference.copy(
                 mangaSourceId = EXH_SOURCE_ID,
             )
-            // KUN -->
-            HITOMI_OLD_ID -> mergeReference.copy(
-                mangaSourceId = Hitomi.HITOMI_SOURCE_IDS.first(),
-            )
-            // KUN <--
             else -> mergeReference
         }
+        // KUN -->
+        val (source, url) = migrateHitomiSourceAndUrl(migrated.mangaSourceId, migrated.mangaUrl)
+        return if (source == migrated.mangaSourceId && url == migrated.mangaUrl) {
+            migrated
+        } else {
+            migrated.copy(mangaSourceId = source, mangaUrl = url)
+        }
+        // KUN <--
     }
 
     /**

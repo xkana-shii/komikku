@@ -11,6 +11,7 @@ import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.ChapterVisibility
 import tachiyomi.domain.chapter.service.chapterUrlBlacklistKey
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -120,10 +121,10 @@ class GetNextChaptersVisibilityTest {
             mangaId = 1,
             url = "/chapter/$id",
             name = "Chapter $number",
-            chapterNumber = number,
+            number = ChapterRecognition.fromDouble(number),
             sourceOrder = 100 - id,
             read = read,
-            scanlator = scanlator,
+            scanlators = listOfNotNull(scanlator),
         )
 }
 // KNS <--

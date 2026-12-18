@@ -15,10 +15,12 @@ SELECT
         JOIN chapter
         ON chapter.id = history.chapter_id
         WHERE history.manga_id = M.id
-        AND NOT EXISTS (
-            SELECT 0 FROM excluded_scanlator
-            WHERE excluded_scanlator.manga_id = M.id
-            AND excluded_scanlator.scanlator = chapter.remote_scanlator
+        AND EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
         )
     )
     ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
@@ -40,12 +42,15 @@ LEFT JOIN (
         -- KMK -->
         sum(CASE WHEN user_bookmark = 1 AND user_read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount,
         -- KMK <--
-        excluded_scanlator.scanlator AS ex_scanlator
+        NULL AS ex_scanlator
     FROM chapter
-    LEFT JOIN excluded_scanlator
-    ON chapter.manga_id = excluded_scanlator.manga_id
-    AND chapter.remote_scanlator = excluded_scanlator.scanlator
-    WHERE ex_scanlator IS NULL
+    WHERE EXISTS (
+        SELECT 1
+        FROM chapter EC
+        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+        WHERE EC.id = chapter.id
+        AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+    )
     GROUP BY chapter.manga_id
 ) AS C
 ON M.id = C.manga_id
@@ -75,10 +80,14 @@ SELECT
         JOIN chapter
         ON chapter.id = history.chapter_id
         WHERE history.manga_id IN (SELECT manga_id FROM merged_entry WHERE merge_id = M.id)
-        AND NOT EXISTS (
-            SELECT 0 FROM excluded_scanlator
-            WHERE excluded_scanlator.manga_id = history.manga_id
-            AND excluded_scanlator.scanlator = chapter.remote_scanlator
+        AND EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND S.value NOT IN (
+                SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id
+            )
         )
     )
     ELSE (
@@ -102,7 +111,33 @@ LEFT JOIN(
         SELECT
             chapter.id,
             chapter.manga_id,
-            chapter.remote_chapter_number,
+            CASE
+                WHEN trim(chapter.remote_number) = '' THEN NULL
+                WHEN substr(trim(chapter.remote_number), -1) GLOB '[a-z]'
+                    AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) GLOB '[0-9]*'
+                    AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) NOT GLOB '*[^0-9.]*'
+                    AND substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) NOT GLOB '*.'
+                    AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+                THEN CAST(substr(trim(chapter.remote_number), 1, length(trim(chapter.remote_number)) - 1) AS REAL)
+                    + CASE
+                        WHEN substr(trim(chapter.remote_number), -1) BETWEEN 'a' AND 'i'
+                            AND instr(trim(chapter.remote_number), '.') = 0
+                        THEN (unicode(substr(trim(chapter.remote_number), -1)) - unicode('a') + 1) / 10.0
+                        ELSE 0.0
+                    END
+                WHEN trim(chapter.remote_number) NOT GLOB '*[^0-9.]*'
+                    AND trim(chapter.remote_number) GLOB '[0-9]*'
+                    AND trim(chapter.remote_number) NOT GLOB '*.'
+                    AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+                THEN CAST(trim(chapter.remote_number) AS REAL)
+                WHEN substr(trim(chapter.remote_number), 1, 1) = '-'
+                    AND substr(trim(chapter.remote_number), 2) NOT GLOB '*[^0-9.]*'
+                    AND substr(trim(chapter.remote_number), 2) GLOB '[0-9]*'
+                    AND substr(trim(chapter.remote_number), 2) NOT GLOB '*.'
+                    AND length(trim(chapter.remote_number)) - length(replace(trim(chapter.remote_number), '.', '')) <= 1
+                THEN CAST(trim(chapter.remote_number) AS REAL)
+                ELSE NULL
+            END AS chapter_number,
             chapter.remote_date_upload,
             chapter.state_date_fetch,
             chapter.user_read,
@@ -111,14 +146,17 @@ LEFT JOIN(
             ME.chapter_priority,
             MG.chapter_sort_mode AS sort_mode
         FROM chapter
-        LEFT JOIN excluded_scanlator
-        ON chapter.manga_id = excluded_scanlator.manga_id
-        AND chapter.remote_scanlator = excluded_scanlator.scanlator
         JOIN merged_entry AS ME
         ON ME.manga_id = chapter.manga_id
         JOIN merge AS MG
         ON MG.manga_id = ME.merge_id
-        WHERE excluded_scanlator.scanlator IS NULL
+        WHERE EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+        )
     )
     -- KUN <--
     SELECT
@@ -135,11 +173,11 @@ LEFT JOIN(
     FROM merged_base AS base
     WHERE base.sort_mode = 0
     OR (base.sort_mode = 1 AND (
-        base.remote_chapter_number < 0
+        base.chapter_number < 0
         OR NOT EXISTS (
             SELECT 1 FROM merged_base AS base2
             WHERE base2.merge_id = base.merge_id
-            AND base2.remote_chapter_number = base.remote_chapter_number
+            AND base2.chapter_number = base.chapter_number
             AND base2.manga_id != base.manga_id
             AND (
                 base2.chapter_priority < base.chapter_priority
@@ -157,9 +195,9 @@ LEFT JOIN(
     OR (base.sort_mode = 3 AND base.manga_id = (
         SELECT base2.manga_id FROM merged_base AS base2
         WHERE base2.merge_id = base.merge_id
-        AND base2.remote_chapter_number >= 0
+        AND base2.chapter_number >= 0
         GROUP BY base2.manga_id
-        ORDER BY max(base2.remote_chapter_number) DESC, base2.manga_id
+        ORDER BY max(base2.chapter_number) DESC, base2.manga_id
         LIMIT 1
     ))
     GROUP BY base.merge_id

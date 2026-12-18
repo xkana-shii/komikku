@@ -163,7 +163,8 @@ fun ReaderAppBars(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Horizontal)),
                 ) {
                     AnimatedVisibility(
                         visible = visible,
@@ -232,11 +233,14 @@ fun ReaderAppBars(
                         onFaster = onAutoScrollFaster,
                         onStart = onStartAutoScroll,
                         onSlower = onAutoScrollSlower,
-                        modifier = Modifier.align(AbsoluteAlignment.Right),
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.Right)
+                            .windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Right)),
                     )
                 }
                 if (chapterNavigatorType.isHorizontal()) {
                     ChapterNavigator(
+                        modifier = Modifier.windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Horizontal)),
                         type = chapterNavigatorType,
                         onNextChapter = onNextChapter,
                         enabledNext = enabledNext,

@@ -8,10 +8,16 @@ import androidx.lifecycle.viewModelScope
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
+import exh.log.xLogE
+import komikun.titlefilter.TitleFilterPreferences
+import komikun.titlefilter.TitleFilterSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -27,9 +33,12 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.SourceCategory
+import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.domain.source.repository.SourceCategoryRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.milliseconds
 
 abstract class SearchViewModel(
     initialState: State = State(),
@@ -42,6 +51,9 @@ abstract class SearchViewModel(
     // SY -->
     private val sourceCategoryRepository: SourceCategoryRepository,
     // SY <--
+    // KUN -->
+    private val titleFilterPreferences: TitleFilterPreferences,
+    // KUN <--
 ) : ViewModel() {
 
     val state: StateFlow<State>
@@ -56,6 +68,11 @@ abstract class SearchViewModel(
     private val coroutineDispatcher = Dispatchers.IO.limitedParallelism(5)
     private var searchJob: Job? = null
 
+    // KMK -->
+    // Numbers the searches, so a batch from one that a newer search replaced is never written into its items
+    private var lastSearchId = 0
+    // KMK <--
+
     private val enabledLanguages = sourcePreferences.enabledLanguages.get()
     private val disabledSources = sourcePreferences.disabledSources.get()
     protected val pinnedSources = sourcePreferences.pinnedSources.get()
@@ -63,9 +80,27 @@ abstract class SearchViewModel(
     // KNS --> the Sources tab's `sourceId|category` entries, for the Global Search category scope
     protected val sourcesInCategories = sourcePreferences.sourcesTabSourcesInCategories.get()
     // KNS <--
+    // KMK -->
+    // Sort keys are built once per source: building them on every comparison of every sort pinned
+    // the CPU when hundreds of sources returned results
+    private val pinnedSourceIds = pinnedSources.mapNotNullTo(HashSet()) { it.toLongOrNull() }
+    // Parsed once too: getEnabledSources() runs on the main thread each time the search screen recomposes
+    private val disabledSourceIds = disabledSources.mapNotNullTo(HashSet()) { it.toLongOrNull() }
+    // Keyed by instance, not ID, so a source replaced by an extension update gets its new name
+    private val sourceSortNames = ConcurrentHashMap<Source, String>()
+
+    protected val Source.isPinned: Boolean
+        get() = id in pinnedSourceIds
+
+    private val Source.sortName: String
+        get() = sourceSortNames.getOrPut(this) { "${name.lowercase()} ($legacyLang)" }
+    // KMK <--
 
     private var lastQuery: String? = null
     private var lastSourceFilter: SourceFilter? = null
+    // KUN -->
+    private var lastTitleDerived: Boolean? = null
+    // KUN <--
 
     // SY -->
     private var lastCategoryFilter: Long? = null
@@ -76,8 +111,8 @@ abstract class SearchViewModel(
     open val sortComparator = { map: Map<Source, SearchItemResult> ->
         compareBy<Source>(
             { (map[it] as? SearchItemResult.Success)?.isEmpty ?: true },
-            { "${it.id}" !in pinnedSources },
-            { "${it.name.lowercase()} (${it.lang})" },
+            { !it.isPinned },
+            { it.sortName },
             // KNS -->
             // toSortedMap() drops keys that compare equal, so sources sharing a name and language need a unique
             // tie-breaker (Komikku 07f6b434e8)
@@ -121,17 +156,22 @@ abstract class SearchViewModel(
 
     open suspend fun getEnabledSources(): List<Source> {
         return sourceManager.getVisibleSources()
-            .filter { (it.lang in enabledLanguages || it.isLocal()) && "${it.id}" !in disabledSources }
+            // KMK -->
+            .filter { (it.legacyLang in enabledLanguages || it.isLocal()) && it.id !in disabledSourceIds }
+            // KMK <--
             .sortedWith(
                 compareBy(
-                    { "${it.id}" !in pinnedSources },
-                    { "${it.name.lowercase()} (${it.lang})" },
+                    // KMK -->
+                    // Runs on the main thread each time the search screen recomposes, through hasPinnedSources()
+                    { !it.isPinned },
+                    { it.sortName },
+                    // KMK <--
                 ),
             )
     }
 
     // KMK -->
-    suspend fun hasPinnedSources(): Boolean = getEnabledSources().any { "${it.id}" in pinnedSources }
+    suspend fun hasPinnedSources(): Boolean = getEnabledSources().any { it.isPinned }
 
     suspend fun shouldPinnedSourcesHidden() {
         if (!hasPinnedSources()) {
@@ -166,7 +206,18 @@ abstract class SearchViewModel(
     }
 
     fun updateSearchQuery(query: String?) {
-        state.update { it.copy(searchQuery = query) }
+        // KUN -->
+        state.update {
+            it.copy(
+                searchQuery = query,
+                titleDerived = TitleFilterSearch.titleDerivedAfterQueryEdit(
+                    currentQuery = it.searchQuery,
+                    newQuery = query,
+                    currentTitleDerived = it.titleDerived,
+                ),
+            )
+        }
+        // KUN <--
     }
 
     fun setSourceFilter(filter: SourceFilter) {
@@ -201,23 +252,39 @@ abstract class SearchViewModel(
         // SY -->
         val categoryFilter = state.value.categoryFilter
         // SY <--
+        // KUN -->
+        val titleDerived = state.value.titleDerived
+        // KUN <--
 
         if (query.isNullOrBlank()) return
 
-        val sameQuery = this.lastQuery == query
+        // KUN -->
+        val sameQuery = this.lastQuery == query && this.lastTitleDerived == titleDerived
+        // KUN <--
         // SY -->
         if (sameQuery && this.lastSourceFilter == sourceFilter && this.lastCategoryFilter == categoryFilter) return
         // SY <--
 
         this.lastQuery = query
         this.lastSourceFilter = sourceFilter
+        // KUN -->
+        this.lastTitleDerived = titleDerived
+        // KUN <--
         // SY -->
         this.lastCategoryFilter = categoryFilter
         // SY <--
 
         searchJob?.cancel()
+        // KMK -->
+        val searchId = ++lastSearchId
+        // KMK <--
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
+            // KMK -->
+            // Sources hand their results to a single collector, which adds them to the state in batches
+            val results = Channel<Pair<Source, SearchItemResult>>(Channel.UNLIMITED)
+            launch { collectResults(results, searchId) }
+            // KMK <--
             val sources = getSelectedSources()
 
             // Reuse previous results if possible
@@ -227,12 +294,18 @@ abstract class SearchViewModel(
                     sources
                         .associateWith { existingResults[it] ?: SearchItemResult.Loading }
                         .toMap(),
+                    // KMK -->
+                    searchId,
+                    // KMK <--
                 )
             } else {
                 updateItems(
                     sources
                         .associateWith { SearchItemResult.Loading }
                         .toMap(),
+                    // KMK -->
+                    searchId,
+                    // KMK <--
                 )
             }
 
@@ -244,7 +317,15 @@ abstract class SearchViewModel(
 
                     try {
                         val page = withContext(coroutineDispatcher) {
-                            source.getSearchManga(1, query.sanitize(), source.getFilterList())
+                            // KUN -->
+                            val sourceQuery = TitleFilterSearch.filterSourceQuery(
+                                query = query,
+                                sourceId = source.id,
+                                titleDerived = titleDerived,
+                                preferences = titleFilterPreferences,
+                            ) ?: query
+                            source.getSearchManga(1, sourceQuery.sanitize(), source.getFilterList())
+                            // KUN <--
                         }
 
                         val titles = page.mangas
@@ -253,40 +334,100 @@ abstract class SearchViewModel(
                             .let { networkToLocalManga(it) }
 
                         if (isActive) {
-                            updateItem(source, SearchItemResult.Success(titles))
+                            // KMK -->
+                            results.send(source to SearchItemResult.Success(titles))
+                            // KMK <--
                         }
-                    } catch (e: Exception) {
+                        // KMK -->
+                        // Throwable, not Exception: an Error from an extension (TODO(), a class missing from the app)
+                        // would fail the whole search and crash the app. A cancelled search sends nothing, as before.
+                    } catch (e: Throwable) {
+                        // Unlike a failed request, an Error is a bug in the extension or a mismatch with the app.
+                        // Only its message is shown, so log its stack trace, which the crash it used to cause kept.
+                        if (e is Error) {
+                            this@SearchViewModel.xLogE(
+                                "Search failed in ${source.name} (${source.lang}, ${source.id})",
+                                e,
+                            )
+                        }
+                        // KMK <--
                         if (isActive) {
-                            updateItem(source, SearchItemResult.Error(e))
+                            // KMK -->
+                            results.send(source to SearchItemResult.Error(e))
+                            // KMK <--
                         }
                     }
                 }
             }
                 .awaitAll()
+            // KMK -->
+            results.close()
+            // KMK <--
         }
     }
 
-    private fun updateItems(items: Map<Source, SearchItemResult>) {
+    private fun updateItems(
+        items: Map<Source, SearchItemResult>,
+        // KMK -->
+        searchId: Int,
+        // KMK <--
+    ) {
         state.update {
             it.copy(
                 items = items
                     .toSortedMap(sortComparator(items))
                     .toMap(),
+                // KMK -->
+                searchId = searchId,
+                // KMK <--
             )
         }
     }
 
-    private fun updateItem(source: Source, result: SearchItemResult) {
-        // KUN --> Komikku's state is `state` and `items` is a Map
+    // KMK -->
+    /**
+     * Adds each search result from [results] to the state until the channel is closed. Results that
+     * arrive together are sorted into the list at once, and the list changes at most once per
+     * [RESULTS_BATCH_INTERVAL]. [searchId] is the search the results belong to.
+     *
+     * Adding and sorting each result in its own `mutableState.update` made hundreds of sources finishing
+     * together retry the sort on every IO thread, pinning the CPU, and recomposed the list once per source.
+     */
+    private suspend fun collectResults(results: ReceiveChannel<Pair<Source, SearchItemResult>>, searchId: Int) {
+        for ((source, result) in results) {
+            val batch = mutableMapOf(source to result)
+            while (true) {
+                batch += results.tryReceive().getOrNull() ?: break
+            }
+            putItems(batch, searchId)
+            delay(RESULTS_BATCH_INTERVAL)
+        }
+    }
+
+    private fun putItems(results: Map<Source, SearchItemResult>, searchId: Int) {
+        // Read the items inside update {} so a result is never lost to another update (mihonapp/mihon#4037).
+        // The collector is the only writer of the items during a search, so the sort only runs again when
+        // another part of the state (the query being typed, a filter) changes at the same moment.
         state.update { currentState ->
-            val key = currentState.items.keys.find { it.id == source.id } ?: return@update currentState
-            val newItems = currentState.items + (key to result)
+            // A batch from a search that a newer one replaced is dropped instead of being mixed into its results.
+            // Checking the state's search ID inside update {} holds even when the new search wrote items equal to
+            // the ones this batch read, which leaves the compare-and-set nothing to conflict with.
+            if (currentState.searchId != searchId) return@update currentState
+            // KUN --> Komikku's state is `state` and `items` is a Map; keys are matched by source ID
+            val newResults = results.mapNotNull { (source, result) ->
+                currentState.items.keys.find { it.id == source.id }?.let { it to result }
+            }
+            if (newResults.isEmpty()) return@update currentState
+            val newItems = currentState.items + newResults
+            // KUN <--
             currentState.copy(
-                items = newItems.toSortedMap(sortComparator(newItems)).toMap(),
+                items = newItems
+                    .toSortedMap(sortComparator(newItems))
+                    .toMap(),
             )
         }
-        // KUN <--
     }
+    // KMK <--
 
     fun setMigrateDialog(currentId: Long, target: Manga) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -311,6 +452,13 @@ abstract class SearchViewModel(
         val categoryFilter: Long? = null,
         val categories: List<SourceCategory> = emptyList(),
         // SY <--
+        // KMK -->
+        // The search the items belong to
+        val searchId: Int = 0,
+        // KMK <--
+        // KUN -->
+        val titleDerived: Boolean = false,
+        // KUN <--
     ) {
         val progress: Int = items.count { it.value !is SearchItemResult.Loading }
         val total: Int = items.size
@@ -321,6 +469,12 @@ abstract class SearchViewModel(
     sealed interface Dialog {
         data class Migrate(val target: Manga, val current: Manga) : Dialog
     }
+
+    // KMK -->
+    internal companion object {
+        val RESULTS_BATCH_INTERVAL = 200.milliseconds
+    }
+    // KMK <--
 }
 
 enum class SourceFilter {

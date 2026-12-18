@@ -15,7 +15,7 @@ import tachiyomi.domain.source.model.SavedSearch
 class ObserveSavedSearchesTest {
 
     private val feed = FeedSavedSearch(id = 10, source = 100, savedSearch = 1, global = true, feedOrder = 0)
-    private val original = SavedSearch(1, 100, "Saved", "old", "old filters and sort")
+    private val original = SavedSearch(1, 100, "Saved", "old", "old filters and sort", 0)
 
     @Test
     fun `an active feed receives every replacement while unrelated searches do not refresh it`() = runTest {
@@ -29,7 +29,7 @@ class ObserveSavedSearchesTest {
         runCurrent()
         emissions shouldHaveSize 1
 
-        searches.value = searches.value + SavedSearch(2, 200, "Unrelated", "other", null)
+        searches.value = searches.value + SavedSearch(2, 200, "Unrelated", "other", null, 0)
         runCurrent()
         emissions shouldHaveSize 1
 

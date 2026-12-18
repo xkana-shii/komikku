@@ -53,6 +53,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mihon.core.navigation.LocalNavigator
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.topSmallPaddingValues
@@ -67,6 +68,7 @@ data class DebugToggle(val name: String, val pref: PreferenceMutableState<Boolea
 
 @Composable
 fun SettingsDebugScreen() {
+    val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val functions by produceState<List<Pair<KFunction<*>, String>>?>(initialValue = null) {
         value = withContext(Dispatchers.Default) {
@@ -89,6 +91,7 @@ fun SettingsDebugScreen() {
             AppBar(
                 title = "DEBUG MENU",
                 scrollBehavior = scrollBehavior,
+                navigateUp = navigator::pop,
             )
         },
     ) { paddingValues ->

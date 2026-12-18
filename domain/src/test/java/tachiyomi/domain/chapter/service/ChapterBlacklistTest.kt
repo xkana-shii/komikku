@@ -178,8 +178,8 @@ class ChapterBlacklistTest {
         mangaId = 1,
         url = url,
         name = name,
-        chapterNumber = number,
-        scanlator = scanlator,
+        number = ChapterRecognition.fromDouble(number),
+        scanlators = listOfNotNull(scanlator),
     )
 }
 // KNS <--

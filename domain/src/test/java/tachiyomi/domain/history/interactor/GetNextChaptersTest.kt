@@ -60,9 +60,9 @@ class GetNextChaptersTest {
     ) = Chapter.create().copy(
         id = id,
         mangaId = MANGA_ID,
-        chapterNumber = number,
+        number = number.toString(),
         read = read,
-        scanlator = scanlator,
+        scanlators = listOf(scanlator).filter { it.isNotBlank() },
         sourceOrder = sourceOrder,
     )
 

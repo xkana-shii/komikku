@@ -15,6 +15,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import eu.kanade.domain.manga.model.PagePreview
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AroundLayout
@@ -50,7 +52,7 @@ fun PagePreviewScreen(
     state: PagePreviewState,
     pageDialogOpen: Boolean,
     onPageSelected: (Int) -> Unit,
-    onOpenPage: (Int) -> Unit,
+    onOpenPage: (PagePreview) -> Unit,
     onOpenPageDialog: () -> Unit,
     onDismissPageDialog: () -> Unit,
     navigateUp: () -> Unit,
@@ -153,9 +155,17 @@ fun PagePreviewPageDialog(
                 startLayout = { Text(text = page.roundToInt().toString()) },
                 endLayout = { Text(text = pageCount.toString()) },
                 content = {
+                    // KMK -->
+                    val sliderState = key(pageCount) {
+                        rememberSliderState(value = page, trackRange = 1F..pageCount.toFloat())
+                    }
+                    sliderState.value = page
+                    // KMK <--
                     Slider(
+                        // KMK -->
+                        state = sliderState,
+                        // KMK <--
                         modifier = Modifier.fillMaxWidth(),
-                        value = page,
                         onValueChange = { page = it },
                         onValueChangeFinished = {
                             scope.launch {
@@ -167,7 +177,6 @@ fun PagePreviewPageDialog(
                                 }
                             }
                         },
-                        valueRange = 1F..pageCount.toFloat(),
                     )
                 },
             )

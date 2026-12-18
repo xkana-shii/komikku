@@ -9,6 +9,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ScanlatorRangeRule
 import tachiyomi.domain.chapter.model.applySmartScanlatorMerge
 import tachiyomi.domain.chapter.model.encodeScanlatorRangeRule
+import tachiyomi.domain.chapter.service.ChapterRecognition
 
 // KNS -->
 /** The scanlator preferences dialog's draft: what each control changes and what it stores at once. */
@@ -91,7 +92,7 @@ class ScanlatorPreferencesDraftTest {
         val saved = draft.copy(rangeInput = ScanlatorPreferencesDraft.RangeInput("2", "2", "group b")).addPendingRangeRule()
         val chapters = listOf("Delta", "Group A", "group b").flatMapIndexed { i, scanlator ->
             listOf(1.0, 2.0, 6.0).mapIndexed { j, number ->
-                Chapter.create().copy(id = (i * 10 + j).toLong(), url = "/$i/$j", chapterNumber = number, scanlator = scanlator)
+                Chapter.create().copy(id = (i * 10 + j).toLong(), url = "/$i/$j", number = ChapterRecognition.fromDouble(number), scanlators = listOfNotNull(scanlator))
             }
         }
         val kept = chapters.applySmartScanlatorMerge(

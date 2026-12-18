@@ -71,6 +71,9 @@ fun SmartSearchScreen(
                     BrowseSourceRoute(
                         sourceId = sourceId,
                         listingQuery = smartSearchConfig.origTitle,
+                        // KUN -->
+                        titleDerived = true,
+                        // KUN <--
                         smartSearchTitle = smartSearchConfig.origTitle,
                         smartSearchMangaId = smartSearchConfig.origMangaId,
                     ),
