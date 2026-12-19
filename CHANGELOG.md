@@ -124,6 +124,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Restored the Komikku name in the launcher label, Discord description, redundant-extension message and Korean security/WebView messages after an upstream resource update reintroduced Komikun branding. The application ID and SyncYomi request name were already Komikku and remain unchanged.
 - The "Sync completed" notification now shows how long the whole sync took. It timed only the last step, applying the server's answer on the device, so a sync that spent minutes uploading and merging on the server showed "00 min, 00 sec".
 - SyncYomi now reports the app as Komikku instead of Komikun, so the server and its notifications (such as Discord's "Sync started") name the right app.
 - Double-tapping the History tab again continues reading past finished manga. It used to look only at the top entry and showed "no next chapter" whenever that manga was finished; it now walks the whole History the tab shows (search and filters included, one row per manga, newest first, with no entry limit), resumes an unfinished chapter or opens the next unread one under the manga's chapter rules, never reopens a read chapter, and stops at the first hit. Finished manga are skipped from their counts without a chapter query, a second reselect while searching is ignored, and nothing is written while searching.

@@ -25,6 +25,14 @@ presentation-core. The API 36 emulator library was empty; available settings and
 were smoke-tested, but real manga/tracker navigation and live update/sync services were not.
 See `docs/komikun-pr116-audit.md` for the detailed integration matrix and limits.
 
+## Post-foundation Komikku branding correction
+
+An upstream resource update had reintroduced the visible name `Komikun` in the base launcher label,
+Discord description, redundant-extension message, and two Korean strings. The fork restores
+`Komikku` in those resources on `fix/restore-komikku-branding`. Its package ID
+(`app.komikku.kns`) and SyncYomi request name were already correct. Komi-kun-origin package names
+remain implementation details and are not user-facing branding.
+
 ## Objective
 
 Replace the personal fork's foundation with the latest official Komikku `master` plus all relevant
