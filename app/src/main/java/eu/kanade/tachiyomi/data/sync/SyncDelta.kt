@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
+import komikun.backup.copyForMutation
 import komikun.hitomi.HitomiIdentity
 import komikun.hitomi.coalesceHitomiBackupMangas
 import tachiyomi.domain.category.model.Category
@@ -313,24 +314,25 @@ internal fun shouldUploadFullLibrary(forceFull: Boolean, serviceNeedsFullSync: B
 /**
  * A force push sends every manga payload, so a disabled manga-payload section would otherwise
  * replace the server's copy with empty values. Copy the server's fields for the disabled sections
- * into the upload; enabled sections keep the local values.
+ * into new upload entries for [localManga]; enabled sections keep the local values. Neither
+ * [localManga] nor [remoteManga] is mutated; the returned list is ready to upload.
  */
 internal fun preserveForcePushSections(
     localManga: List<BackupManga>,
     remoteManga: List<BackupManga>,
     settings: SyncSettings,
-) {
+): List<BackupManga> {
     // KUN -->
     // Coalesce duplicate remote Hitomi entries deterministically before matching, so duplicate
     // keys cannot collapse arbitrarily and every matching local entry gets the coalesced copy.
     val coalescedRemote = coalesceHitomiBackupMangas(remoteManga)
     val remoteByKey = coalescedRemote.associateBy { normalizedMangaKey(it.source, it.url) }
-    // Normalize the caller's entries in place so a canonical local entry and a legacy remote
-    // entry converge on the canonical identity.
-    remoteManga.forEach { it.normalizeHitomiIdentity() }
-    localManga.forEach { local ->
+    // Normalize copies of the local entries so a canonical local entry and a legacy remote entry
+    // converge on the canonical identity without touching the caller's snapshots.
+    return localManga.map { original ->
+        val local = original.copyForMutation()
         local.normalizeHitomiIdentity()
-        val remote = remoteByKey[normalizedMangaKey(local.source, local.url)] ?: return@forEach
+        val remote = remoteByKey[normalizedMangaKey(local.source, local.url)] ?: return@map local
         // KUN <--
         if (!settings.history) local.history = remote.history
         if (!settings.tracking) local.tracking = remote.tracking
@@ -349,14 +351,16 @@ internal fun preserveForcePushSections(
             local.customInfoIncluded = remote.customInfoIncluded
             // KUN <--
         }
+        local
     }
 }
 
 /**
  * Raises every manga, its chapters and (when [bumpCategories]) the categories to the forced sync
- * versions in the upload. Only the payload is changed: `SyncManager` bumps the database once the
- * server accepts it, so an interrupted run cannot leave epoch versions behind for an ordinary sync
- * to upload with empty disabled sections.
+ * versions in a new upload backup. The input [backup] and its entries are never mutated. Only the
+ * payload is changed: `SyncManager` bumps the database once the server accepts it, so an
+ * interrupted run cannot leave epoch versions behind for an ordinary sync to upload with empty
+ * disabled sections.
  *
  * Categories are left alone when their sync is disabled: the upload carries the server's copy
  * instead, and bumping it would make that copy win over the server's own version.
@@ -367,52 +371,66 @@ internal fun applyForcePushVersions(
     forceModifiedAt: Long,
     forceFavoriteAt: Long,
     bumpCategories: Boolean,
-) {
-    backup.backupManga.forEach { manga ->
+): Backup {
+    val mangaList = backup.backupManga.map { original ->
+        val manga = original.copyForMutation()
         manga.version = maxOf(manga.version, forceVersion)
         manga.lastModifiedAt = maxOf(manga.lastModifiedAt, forceModifiedAt)
         manga.favoriteModifiedAt = maxOf(manga.favoriteModifiedAt ?: 0L, forceFavoriteAt)
-        manga.chapters.forEach { chapter ->
+        manga.chapters = original.chapters.map { originalChapter ->
+            val chapter = originalChapter.copyForMutation()
             chapter.version = maxOf(chapter.version, forceVersion)
             chapter.lastModifiedAt = maxOf(chapter.lastModifiedAt, forceModifiedAt)
+            chapter
         }
+        manga
     }
-    if (bumpCategories) {
-        backup.backupCategories.forEach { category ->
+    val categories = if (bumpCategories) {
+        backup.backupCategories.map { original ->
+            val category = original.copyForMutation()
             category.version = maxOf(category.version, forceVersion)
             category.lastModifiedAt = maxOf(category.lastModifiedAt, forceModifiedAt)
+            category
         }
+    } else {
+        backup.backupCategories
     }
+    return backup.copy(backupManga = mangaList, backupCategories = categories)
 }
 
 /**
- * Removes the manga-payload sections the user disabled from the restore half of a force push.
+ * Removes the manga-payload sections the user disabled from the restore half of a force push,
+ * returning a new backup and leaving [backup] and its entries unchanged.
  *
  * The server's values for those sections were copied into the upload so the forced payloads would
  * not blank them, but they must not be written back locally either: `RestoreOptions` has no flag
  * for history, tracking or custom info, so the restorer would apply them anyway. Categories are
  * already gated by `RestoreOptions.categories`.
  */
-internal fun clearDisabledSectionsForRestore(backup: Backup, settings: SyncSettings) {
-    backup.backupManga.forEach { manga ->
-        if (!settings.history) manga.history = emptyList()
-        if (!settings.tracking) manga.tracking = emptyList()
-        if (!settings.customInfo) {
-            manga.customTitle = null
-            manga.customArtist = null
-            manga.customAuthor = null
-            manga.customThumbnailUrl = null
-            manga.customDescription = null
-            manga.customGenre = null
-            manga.customStatus = 0
-            // KUN -->
-            // A cleared section must not look like an explicit "the user removed every override"
-            // either, or a future restore-flag regression would clear the local file entry.
-            manga.customInfoIncluded = false
-            // KUN <--
-        }
-    }
-}
+internal fun clearDisabledSectionsForRestore(backup: Backup, settings: SyncSettings): Backup =
+    backup.copy(
+        backupManga = backup.backupManga.map { original ->
+            val manga = original.copyForMutation()
+            if (!settings.history) manga.history = emptyList()
+            if (!settings.tracking) manga.tracking = emptyList()
+            if (!settings.customInfo) {
+                manga.customTitle = null
+                manga.customArtist = null
+                manga.customAuthor = null
+                manga.customThumbnailUrl = null
+                manga.customDescription = null
+                manga.customGenre = null
+                manga.customStatus = 0
+                // KUN -->
+                // A cleared section must not look like an explicit "the user removed every
+                // override" either, or a future restore-flag regression would clear the local file
+                // entry.
+                manga.customInfoIncluded = false
+                // KUN <--
+            }
+            manga
+        },
+    )
 
 /**
  * Whether a remote payload differs in the fields that feed the sync version trigger.

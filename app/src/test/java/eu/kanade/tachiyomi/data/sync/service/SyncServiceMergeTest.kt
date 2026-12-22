@@ -18,6 +18,8 @@ import komikun.hitomi.HitomiIdentity
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 
@@ -319,6 +321,81 @@ class SyncServiceMergeTest {
         manga.version shouldBe 5L
         manga.title shouldBe "Local live"
         manga.chapters.map { it.url } shouldContainExactly listOf("/c1", "/c2", "/c3")
+    }
+
+    @Test
+    fun `merge leaves both input snapshots and their chapter objects unchanged`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val legacy = "/doujinshi/slug-123.html"
+        val local = BackupManga(source = delegated, url = canonical, title = "Local", version = 5, lastModifiedAt = 10)
+            .apply {
+                favorite = true
+                favoriteModifiedAt = 100
+                categories = listOf(1)
+                chapters = listOf(
+                    BackupChapter(
+                        url = "/c1",
+                        name = "Local c1",
+                        read = true,
+                        bookmark = false,
+                        lastPageRead = 7,
+                        version = 2,
+                        lastModifiedAt = 20,
+                    ),
+                )
+            }
+        val remote = BackupManga(source = delegated, url = legacy, title = "Remote", version = 3, lastModifiedAt = 5)
+            .apply {
+                favorite = false
+                favoriteModifiedAt = 200
+                categories = listOf(1)
+                chapters = listOf(
+                    BackupChapter(
+                        url = "/c1",
+                        name = "Remote c1",
+                        read = false,
+                        bookmark = true,
+                        lastPageRead = 0,
+                        version = 1,
+                        lastModifiedAt = 10,
+                    ),
+                    BackupChapter(url = "/c2", name = "Remote c2", read = false, version = 1, lastModifiedAt = 10),
+                )
+            }
+        val localChapter = local.chapters.single()
+        val remoteChapters = remote.chapters.toList()
+
+        val merged = mergedManga(local, remote)
+
+        assertEquals(legacy, remote.url)
+        assertEquals(canonical, local.url)
+        assertEquals(listOf("/c1", "/c2"), merged.chapters.map { it.url })
+        // The merged output owns new chapter objects, never aliasing the input children.
+        assertNotSame(local, merged)
+        assertNotSame(localChapter, merged.chapters.first())
+        assertNotSame(remoteChapters[0], merged.chapters.first())
+        assertNotSame(remoteChapters[1], merged.chapters.last())
+        // Both input snapshots keep their fields and children.
+        assertEquals("Local", local.title)
+        assertEquals(5L, local.version)
+        assertTrue(local.favorite)
+        assertEquals(100L, local.favoriteModifiedAt)
+        assertEquals(listOf(1L), local.categories)
+        assertEquals(listOf("/c1"), local.chapters.map { it.url })
+        assertTrue(localChapter.read)
+        assertEquals(7L, localChapter.lastPageRead)
+        assertEquals("Local c1", localChapter.name)
+        assertEquals("Remote", remote.title)
+        assertEquals(3L, remote.version)
+        assertFalse(remote.favorite)
+        assertEquals(200L, remote.favoriteModifiedAt)
+        assertEquals(listOf(1L), remote.categories)
+        assertEquals(listOf("/c1", "/c2"), remote.chapters.map { it.url })
+        assertFalse(remoteChapters[0].read)
+        assertTrue(remoteChapters[0].bookmark)
+        assertEquals(0L, remoteChapters[0].lastPageRead)
+        assertEquals(1L, remoteChapters[1].version)
     }
 
     // KUN -->

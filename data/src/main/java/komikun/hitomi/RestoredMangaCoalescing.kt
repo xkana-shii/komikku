@@ -22,9 +22,17 @@ internal fun coalesceRestoredMangas(
     entries: List<RestoredManga>,
     completeChapterList: Boolean = false,
 ): List<RestoredManga> {
+    if (entries.isEmpty()) return entries
+    if (entries.none { HitomiIdentity.isHitomiSourceId(it.manga.source) }) return entries
+    if (entries.size == 1) {
+        val only = entries.single()
+        val canonical = canonicalizeRestoredManga(only)
+        return if (canonical === only) entries else listOf(canonical)
+    }
+
     val result = ArrayList<RestoredManga>(entries.size)
     val slots = HashMap<Pair<Long, String>, Int>()
-    val groups = HashMap<Pair<Long, String>, MutableList<RestoredManga>>()
+    var groups: HashMap<Pair<Long, String>, MutableList<RestoredManga>>? = null
 
     for (entry in entries) {
         val source = entry.manga.source
@@ -37,17 +45,65 @@ internal fun coalesceRestoredMangas(
         if (slot == null) {
             slots[identity] = result.size
             result.add(entry)
-            groups[identity] = mutableListOf(entry)
         } else {
-            groups.getValue(identity).add(entry)
+            val duplicateGroups = groups ?: HashMap<Pair<Long, String>, MutableList<RestoredManga>>().also {
+                groups = it
+            }
+            duplicateGroups.getOrPut(identity) { mutableListOf(result[slot]) }.add(entry)
         }
     }
 
-    for ((identity, group) in groups) {
-        result[slots.getValue(identity)] = mergeRestoredGroup(identity, group, completeChapterList)
+    if (groups != null) {
+        for ((identity, group) in groups.orEmpty()) {
+            val slot = slots.getValue(identity)
+            result[slot] = mergeRestoredGroup(identity, group, completeChapterList)
+        }
+    }
+
+    // A singleton canonical entry stays the same instance; a singleton legacy entry is a shallow
+    // identity-normalized copy sharing its chapter/history lists, with no merge; a singleton with
+    // internal duplicate children is folded into a new instance like the backup coalescer.
+    val mergedIdentities = groups?.keys
+    for (index in result.indices) {
+        val entry = result[index]
+        if (!HitomiIdentity.isHitomiSourceId(entry.manga.source)) continue
+        val identity = HitomiIdentity.normalizeIdentity(entry.manga.source, entry.manga.url)
+        if (mergedIdentities != null && identity in mergedIdentities) continue
+        result[index] = canonicalizeRestoredManga(entry)
     }
     return result
 }
+
+/**
+ * Canonicalizes a single Hitomi entry without cross-entry coalescing. A duplicate-free canonical
+ * entry is returned as the same instance and a unique legacy one as a shallow identity-normalized
+ * copy sharing its chapter/history lists; an entry carrying internal duplicates (chapters/history
+ * /tracks/merged entries/category ids/scanlators) is folded into a new instance so no duplicate
+ * child survives.
+ */
+private fun canonicalizeRestoredManga(entry: RestoredManga): RestoredManga {
+    if (!HitomiIdentity.isHitomiSourceId(entry.manga.source)) return entry
+    val (source, url) = HitomiIdentity.normalizeIdentity(entry.manga.source, entry.manga.url)
+    val canonical = entry.manga.source == source && entry.manga.url == url
+    if (!entry.hasInternalDuplicates()) {
+        return if (canonical) entry else entry.copy(manga = entry.manga.copy(source = source, url = url))
+    }
+    return mergeRestoredGroup(Pair(source, url), listOf(entry), completeChapterList = false)
+}
+
+private fun <T> List<T>.hasDuplicateKeys(key: (T) -> Any?): Boolean {
+    if (size < 2) return false
+    val seen = HashSet<Any?>(size)
+    return any { !seen.add(key(it)) }
+}
+
+private fun RestoredManga.hasInternalDuplicates(): Boolean =
+    chapters.hasDuplicateKeys { it.url } ||
+        history.hasDuplicateKeys { it.chapterUrl } ||
+        tracks.hasDuplicateKeys { it.trackerId } ||
+        mergedEntries.hasDuplicateKeys { HitomiIdentity.normalizeIdentity(it.mangaSourceId, it.mangaUrl) } ||
+        categoryIds.orEmpty().hasDuplicateKeys { it } ||
+        excludedScanlators.hasDuplicateKeys { it }
 
 private fun mergeRestoredGroup(
     identity: Pair<Long, String>,

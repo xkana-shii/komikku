@@ -911,6 +911,24 @@ AND (
     lower(remote_url) LIKE :slashPattern
     OR lower(remote_url) LIKE :dashPattern
 );
+
+-- Tombstone sweep: lightweight live rows under the candidate Hitomi sources, paged by id. The
+-- caller normalizes each row's identity in Kotlin, so no per-gallery LIKE scan or full mapping
+-- runs and memory stays bounded to one page.
+getMangaTombstoneCandidatePage:
+SELECT id, source_id, remote_url, last_modified_at
+FROM manga
+WHERE source_id IN :sourceIds
+AND id > :afterId
+ORDER BY id
+LIMIT :limit;
+
+-- Exact non-Hitomi tombstone lookup: uses the UNIQUE(source_id, remote_url) index, batched URLs.
+getMangaTombstoneCandidatesBySourceAndUrl:
+SELECT id, source_id, remote_url, last_modified_at
+FROM manga
+WHERE source_id = :sourceId
+AND remote_url IN :urls;
 -- KUN <--
 
 getAll:

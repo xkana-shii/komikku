@@ -1,5 +1,7 @@
 package tachiyomi.domain.sync.repository
 
+import komikun.sync.LiveMangaTombstoneRow
+import komikun.sync.TombstoneIdentity
 import tachiyomi.domain.manga.model.Manga
 
 /**
@@ -50,5 +52,15 @@ interface SyncRepository {
     // KUN -->
     /** Deletes a manga row; chapters, history, category links and merge rows cascade. */
     suspend fun deleteManga(mangaId: Long)
+
+    /**
+     * Live local manga rows that can match one of the queued tombstone [identities]: rows whose
+     * normalized identity equals a candidate's normalized identity. Hitomi legacy/canonical
+     * aliases, the old in-app source id and gallery URLs are resolved. Only identity and
+     * modification-time columns are selected, and an empty input performs no query.
+     */
+    suspend fun getMangaTombstoneCandidates(
+        identities: Collection<TombstoneIdentity>,
+    ): List<LiveMangaTombstoneRow>
     // KUN <--
 }

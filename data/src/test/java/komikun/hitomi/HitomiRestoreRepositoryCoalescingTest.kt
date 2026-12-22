@@ -9,6 +9,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import org.junit.jupiter.api.Assertions.assertNotSame
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -247,6 +249,66 @@ class HitomiRestoreRepositoryCoalescingTest {
         } finally {
             driver.close()
         }
+    }
+
+    @Test
+    fun `restored coalescer returns a canonical singleton itself and a shallow legacy copy`() {
+        val chapters = listOf(chapter("/c1", read = true))
+        val history = listOf(RestoredHistory("/h1", Instant.fromEpochMilliseconds(1_000), 60L))
+        val canonicalEntry = RestoredManga(
+            manga = hitomiManga(
+                source = delegated,
+                url = canonical,
+                title = "Canonical",
+                version = 5L,
+                lastModifiedAt = 100L,
+            ),
+            chapters = chapters,
+            categoryIds = null,
+            history = history,
+            tracks = emptyList(),
+            excludedScanlators = emptyList(),
+        )
+        val legacyEntry = RestoredManga(
+            manga = hitomiManga(
+                source = HitomiIdentity.OLD_SOURCE_ID,
+                url = legacy,
+                title = "Legacy",
+                version = 2L,
+                lastModifiedAt = 20L,
+            ),
+            chapters = chapters,
+            categoryIds = null,
+            history = history,
+            tracks = emptyList(),
+            excludedScanlators = emptyList(),
+        )
+        val nonHitomi = RestoredManga(
+            manga = Manga.create().copy(source = 42L, url = "/other", ogTitle = "Other"),
+            chapters = emptyList(),
+            categoryIds = null,
+            history = emptyList(),
+            tracks = emptyList(),
+            excludedScanlators = emptyList(),
+        )
+
+        assertSame(canonicalEntry, coalesceRestoredMangas(listOf(canonicalEntry)).single())
+
+        val normalized = coalesceRestoredMangas(listOf(legacyEntry)).single()
+        assertNotSame(legacyEntry, normalized)
+        normalized.manga.source shouldBe delegated
+        normalized.manga.url shouldBe canonical
+        normalized.manga.ogTitle shouldBe "Legacy"
+        // Singleton canonicalization is shallow: chapter/history list references are shared.
+        assertSame(chapters, normalized.chapters)
+        assertSame(chapters.single(), normalized.chapters.single())
+        assertSame(history, normalized.history)
+        assertSame(history.single(), normalized.history.single())
+        // The input is untouched.
+        legacyEntry.manga.source shouldBe HitomiIdentity.OLD_SOURCE_ID
+        legacyEntry.manga.url shouldBe legacy
+
+        assertSame(nonHitomi, coalesceRestoredMangas(listOf(nonHitomi)).single())
     }
 
     @Test
@@ -550,6 +612,150 @@ class HitomiRestoreRepositoryCoalescingTest {
         coalesceRestoredMangas(listOf(winner, stale)).single().mergeSettings shouldBe staleSettings
         coalesceRestoredMangas(listOf(winner, stale.copy(mergeSettings = null)))
             .single().mergeSettings shouldBe null
+    }
+
+    @Test
+    fun `restored coalescer folds internal duplicates in a singleton into a new instance`() {
+        fun track(trackerId: Long, score: Double) = Track(
+            id = -1,
+            mangaId = -1,
+            trackerId = trackerId,
+            remoteId = trackerId,
+            libraryId = null,
+            title = "Track $trackerId",
+            lastChapterRead = 1.0,
+            totalChapters = 2,
+            status = 1,
+            score = score,
+            remoteUrl = "",
+            startDate = null,
+            finishDate = null,
+            private = false,
+        )
+
+        fun entry(source: Long, url: String) = RestoredManga(
+            manga = hitomiManga(
+                source = source,
+                url = url,
+                title = "Singleton with duplicates",
+                version = 5L,
+                lastModifiedAt = 100L,
+            ),
+            chapters = listOf(
+                chapter("/c1", read = false, version = 1L, lastModifiedAt = 10L).copy(name = "stale"),
+                chapter(
+                    "/c1",
+                    read = true,
+                    bookmark = true,
+                    lastPageRead = 7,
+                    version = 3L,
+                    lastModifiedAt = 30L,
+                ).copy(name = "winner"),
+            ),
+            categoryIds = listOf(1L, 2L, 1L),
+            history = listOf(
+                RestoredHistory("/h1", Instant.fromEpochMilliseconds(10), 5L),
+                RestoredHistory("/h1", Instant.fromEpochMilliseconds(20), 7L),
+            ),
+            tracks = listOf(track(trackerId = 1L, score = 2.0), track(trackerId = 1L, score = 5.0)),
+            excludedScanlators = listOf("a", "a", "b"),
+            mergedEntries = listOf(
+                RestoredMergedEntry(legacy, HitomiIdentity.OLD_SOURCE_ID, false, false, 1),
+                RestoredMergedEntry(canonical, delegated, true, true, 9),
+            ),
+            mergeSettings = RestoredMergeSettings(2, "/info", 1L, true),
+            customInfoIncluded = true,
+            mergedMangaReferencesIncluded = false,
+        )
+
+        val inputs = listOf(
+            entry(delegated, canonical),
+            entry(HitomiIdentity.OLD_SOURCE_ID, legacy),
+        )
+        for (input in inputs) {
+            for (completeChapterList in listOf(false, true)) {
+                val folded = coalesceRestoredMangas(listOf(input), completeChapterList = completeChapterList).single()
+
+                assertNotSame(input, folded)
+                assertNotSame(input.manga, folded.manga)
+                folded.manga.source shouldBe delegated
+                folded.manga.url shouldBe canonical
+                folded.manga.ogTitle shouldBe "Singleton with duplicates"
+                folded.customInfoIncluded shouldBe true
+                folded.mergedMangaReferencesIncluded shouldBe false
+                folded.mergeSettings shouldBe RestoredMergeSettings(2, "/info", 1L, true)
+
+                folded.chapters.map { it.url } shouldBe listOf("/c1")
+                folded.chapters.single().run {
+                    read shouldBe true
+                    bookmark shouldBe true
+                    lastPageRead shouldBe 7
+                    version shouldBe 3L
+                    lastModifiedAt shouldBe 30L
+                    name shouldBe "winner"
+                }
+                folded.history.map { it.chapterUrl } shouldBe listOf("/h1")
+                folded.history.single().run {
+                    readAt shouldBe Instant.fromEpochMilliseconds(20)
+                    readDuration shouldBe 7L
+                }
+                folded.tracks.map { it.trackerId } shouldBe listOf(1L)
+                folded.tracks.single().score shouldBe 2.0
+                folded.mergedEntries.map { it.mangaUrl } shouldBe listOf(legacy)
+                folded.mergedEntries.single().chapterPriority shouldBe 1
+                folded.categoryIds shouldBe listOf(1L, 2L)
+                folded.excludedScanlators shouldBe listOf("a", "b")
+
+                // The singleton input and its child objects/lists are untouched.
+                assertNotSame(input.chapters, folded.chapters)
+                input.chapters.size shouldBe 2
+                input.chapters.first().read shouldBe false
+                input.chapters.first().name shouldBe "stale"
+                input.history.size shouldBe 2
+                input.categoryIds shouldBe listOf(1L, 2L, 1L)
+                input.tracks.size shouldBe 2
+                input.mergedEntries.size shouldBe 2
+                input.excludedScanlators shouldBe listOf("a", "a", "b")
+                input.manga.source shouldBe if (input.manga.url == canonical) delegated else HitomiIdentity.OLD_SOURCE_ID
+                input.manga.url shouldBe if (input.manga.source == delegated) canonical else legacy
+            }
+        }
+    }
+
+    @Test
+    fun `restored coalescer folds internal duplicates in a canonical entry beside other entries`() {
+        val canonicalEntry = RestoredManga(
+            manga = hitomiManga(delegated, canonical, "Canonical duplicates", version = 5L, lastModifiedAt = 100L),
+            chapters = listOf(
+                chapter("/c1", version = 1L, lastModifiedAt = 10L),
+                chapter("/c1", read = true, version = 2L, lastModifiedAt = 20L),
+            ),
+            categoryIds = listOf(1L, 1L),
+            history = emptyList(),
+            tracks = emptyList(),
+            excludedScanlators = emptyList(),
+        )
+        val nonHitomi = RestoredManga(
+            manga = Manga.create().copy(source = 42L, url = "/other", ogTitle = "Other"),
+            chapters = emptyList(),
+            categoryIds = null,
+            history = emptyList(),
+            tracks = emptyList(),
+            excludedScanlators = emptyList(),
+        )
+
+        val result = coalesceRestoredMangas(listOf(canonicalEntry, nonHitomi))
+
+        result.size shouldBe 2
+        assertSame(nonHitomi, result[1])
+        val folded = result[0]
+        assertNotSame(canonicalEntry, folded)
+        folded.chapters.map { it.url } shouldBe listOf("/c1")
+        folded.chapters.single().read shouldBe true
+        folded.chapters.single().version shouldBe 2L
+        folded.categoryIds shouldBe listOf(1L)
+        canonicalEntry.chapters.size shouldBe 2
+        canonicalEntry.categoryIds shouldBe listOf(1L, 1L)
     }
 
     private fun hitomiManga(

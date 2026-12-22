@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.sync.normalizeHitomiIdentity
 import eu.kanade.tachiyomi.data.sync.siblingNameKey
+import komikun.backup.copyForMutation
 import komikun.hitomi.coalesceHitomiBackupMangas
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -219,6 +220,11 @@ abstract class SyncService(
      * @param localMangaList The list of local BackupManga objects or null.
      * @param remoteMangaList The list of remote BackupManga objects or null.
      * @return A list of BackupManga objects, each representing the most recent version of the manga from either local or remote sources.
+     *
+     * KUN -->
+     * The input lists, entries and child chapters/categories are never mutated: coalescing,
+     * chapter merging and category remapping return new entries (see `copyForMutation`).
+     * KUN <--
      */
     private fun mergeMangaLists(
         localMangaList: List<BackupManga>?,
@@ -254,13 +260,20 @@ abstract class SyncService(
         val remoteCategoriesMapByOrder = remoteCategories.associateBy { it.order }
         val mergedCategoriesMapByName = mergedCategories.associateBy { it.name }
 
-        fun updateCategories(theManga: BackupManga, theMap: Map<Long, BackupCategory>) {
-            theManga.categories = theManga.categories.mapNotNull {
-                theMap[it]?.let { category ->
-                    mergedCategoriesMapByName[category.name]?.order
-                }
+        // KUN -->
+        fun updatedCategories(
+            categories: List<Long>,
+            theMap: Map<Long, BackupCategory>,
+        ): List<Long> = categories.mapNotNull {
+            theMap[it]?.let { category ->
+                mergedCategoriesMapByName[category.name]?.order
             }
         }
+
+        fun updateCategories(theManga: BackupManga, theMap: Map<Long, BackupCategory>) {
+            theManga.categories = updatedCategories(theManga.categories, theMap)
+        }
+        // KUN <--
 
         logcat(LogPriority.DEBUG, logTag) {
             "Starting merge. Local list size: ${localMangaListSafe.size}, Remote list size: ${remoteMangaListSafe.size}"
@@ -285,8 +298,11 @@ abstract class SyncService(
                     // KUN -->
                     if (lastSyncTime == 0L || local.lastModifiedAt == 0L || local.lastModifiedAt > lastSyncTime) {
                         // KUN <--
-                        updateCategories(local, localCategoriesMapByOrder)
-                        local
+                        // KUN -->
+                        val merged = local.copyForMutation()
+                        updateCategories(merged, localCategoriesMapByOrder)
+                        merged
+                        // KUN <--
                     } else {
                         logcat(LogPriority.DEBUG, logTag) { "Dropping local manga deleted on remote: ${local.title}." }
                         null
@@ -298,8 +314,11 @@ abstract class SyncService(
                     // KUN -->
                     if (lastSyncTime == 0L || remote.lastModifiedAt == 0L || remote.lastModifiedAt > lastSyncTime) {
                         // KUN <--
-                        updateCategories(remote, remoteCategoriesMapByOrder)
-                        remote
+                        // KUN -->
+                        val merged = remote.copyForMutation()
+                        updateCategories(merged, remoteCategoriesMapByOrder)
+                        merged
+                        // KUN <--
                     } else {
                         logcat(LogPriority.DEBUG, logTag) { "Dropping deleted remote manga: ${remote.title}." }
                         null
@@ -308,30 +327,29 @@ abstract class SyncService(
                 }
                 local != null && remote != null -> {
                     // Compare versions to decide which manga to keep
-                    /* KMK --> */ val merged = /* KMK <-- */ if (local.version >= remote.version) {
+                    // KUN -->
+                    /* KMK --> */ val localWins = /* KMK <-- */ local.version >= remote.version
+                    val merged = (if (localWins) local else remote).copyForMutation()
+                    merged.chapters = mergeChapters(local.chapters, remote.chapters, lastSyncTime, syncingChapters)
+                    updateCategories(
+                        merged,
+                        if (localWins) localCategoriesMapByOrder else remoteCategoriesMapByOrder,
+                    )
+                    if (localWins) {
                         logcat(LogPriority.DEBUG, logTag) {
                             "Keeping local version of ${local.title} with merged chapters."
                         }
-                        local.chapters = mergeChapters(local.chapters, remote.chapters, lastSyncTime, syncingChapters)
-                        updateCategories(local, localCategoriesMapByOrder)
-                        local
                     } else {
                         logcat(LogPriority.DEBUG, logTag) {
                             "Keeping remote version of ${remote.title} with merged chapters."
                         }
-                        remote.chapters = mergeChapters(local.chapters, remote.chapters, lastSyncTime, syncingChapters)
-                        updateCategories(remote, remoteCategoriesMapByOrder)
-                        remote
                     }
                     // KMK -->
                     // A library update bumps the version of an entry without touching its library state, so the
                     // version alone can undo an add or a removal made later on the other device. Take the
                     // library state from the side that changed it last.
-                    val (other, otherCategoriesMap) = if (merged === local) {
-                        remote to remoteCategoriesMapByOrder
-                    } else {
-                        local to localCategoriesMapByOrder
-                    }
+                    val other = if (localWins) remote else local
+                    val otherCategoriesMap = if (localWins) remoteCategoriesMapByOrder else localCategoriesMapByOrder
                     if ((other.favoriteModifiedAt ?: 0L) > (merged.favoriteModifiedAt ?: 0L)) {
                         logcat(LogPriority.DEBUG, logTag) {
                             "Taking the library state of ${merged.title} from the side that changed it last."
@@ -339,10 +357,10 @@ abstract class SyncService(
                         merged.favorite = other.favorite
                         merged.favoriteModifiedAt = other.favoriteModifiedAt
                         merged.dateAdded = other.dateAdded
-                        updateCategories(other, otherCategoriesMap)
-                        merged.categories = other.categories
+                        merged.categories = updatedCategories(other.categories, otherCategoriesMap)
                     }
                     merged
+                    // KUN <--
                     // KMK <--
                 }
                 else -> null // No manga found for key
@@ -387,7 +405,10 @@ abstract class SyncService(
 
         // SY -->
         if (!syncingChapters) {
-            return remoteChapters // If not syncing chapters, keep remote untouched
+            // KUN -->
+            // Keep the remote chapters' values but return copies, never aliasing input children.
+            return remoteChapters.map { it.copyForMutation() }
+            // KUN <--
         }
         // SY <--
 
@@ -421,7 +442,9 @@ abstract class SyncService(
                     if (lastSyncTime == 0L || localChapter.lastModifiedAt == 0L || localChapter.lastModifiedAt > lastSyncTime) {
                         // KUN <--
                         logcat(LogPriority.DEBUG, logTag) { "Keeping local chapter: ${localChapter.name}." }
-                        localChapter
+                        // KUN -->
+                        localChapter.copyForMutation()
+                        // KUN <--
                     } else {
                         logcat(LogPriority.DEBUG, logTag) { "Dropping local chapter deleted on remote: ${localChapter.name}." }
                         null
@@ -434,7 +457,9 @@ abstract class SyncService(
                     if (lastSyncTime == 0L || remoteChapter.lastModifiedAt == 0L || remoteChapter.lastModifiedAt > lastSyncTime) {
                         // KUN <--
                         logcat(LogPriority.DEBUG, logTag) { "Taking remote chapter: ${remoteChapter.name}." }
-                        remoteChapter
+                        // KUN -->
+                        remoteChapter.copyForMutation()
+                        // KUN <--
                     } else {
                         logcat(LogPriority.DEBUG, logTag) { "Dropping deleted remote chapter: ${remoteChapter.name}." }
                         null
@@ -443,21 +468,21 @@ abstract class SyncService(
                 }
                 localChapter != null && remoteChapter != null -> {
                     // Use version number to decide which chapter to keep
-                    val chosenChapter = if (localChapter.version >= remoteChapter.version) {
-                        // If there mare more chapter on remote, local sourceOrder will need to be updated to maintain correct source order.
-                        if (localChapters.size < remoteChapters.size) {
-                            localChapter.sourceOrder = remoteChapter.sourceOrder
-                        }
-                        localChapter
-                    } else {
-                        remoteChapter
+                    // KUN -->
+                    val localWins = localChapter.version >= remoteChapter.version
+                    val chosenChapter = (if (localWins) localChapter else remoteChapter).copyForMutation()
+                    if (localWins && localChapters.size < remoteChapters.size) {
+                        // If there are more chapters on remote, copy the remote sourceOrder so the
+                        // input chapter stays untouched.
+                        chosenChapter.sourceOrder = remoteChapter.sourceOrder
                     }
                     logcat(LogPriority.DEBUG, logTag) {
                         "Merging chapter: ${chosenChapter.name}. Chosen version from: ${
-                            if (localChapter.version >= remoteChapter.version) "Local" else "Remote"
+                            if (localWins) "Local" else "Remote"
                         }, Local version: ${localChapter.version}, Remote version: ${remoteChapter.version}."
                     }
                     chosenChapter
+                    // KUN <--
                 }
                 else -> {
                     logcat(LogPriority.DEBUG, logTag) {
@@ -521,11 +546,16 @@ abstract class SyncService(
                     result.add(localMatch)
                 } else {
                     logcat(LogPriority.DEBUG, logTag) { "Keeping remote category: ${remote.name} (UID: ${remote.uid})" }
-                    // Preserve Local UID if Remote was 0
-                    if (remote.uid == 0L) {
-                        remote.uid = localMatch.uid
-                    }
-                    result.add(remote)
+                    // KUN -->
+                    // Preserve Local UID if Remote was 0 without mutating the input category.
+                    result.add(
+                        if (remote.uid == 0L) {
+                            remote.copyForMutation().apply { uid = localMatch.uid }
+                        } else {
+                            remote
+                        },
+                    )
+                    // KUN <--
                 }
             } else {
                 val remoteModifiedTimeMillis = remote.lastModifiedAt.seconds.inWholeMilliseconds

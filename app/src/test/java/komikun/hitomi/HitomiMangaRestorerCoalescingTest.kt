@@ -5,9 +5,15 @@ import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.sync.PendingChapterDeletion
+import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
+import eu.kanade.tachiyomi.data.sync.chapterTombstoneKey
+import eu.kanade.tachiyomi.data.sync.mangaTombstoneKey
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -230,6 +236,124 @@ class HitomiMangaRestorerCoalescingTest {
         // entries stay queued.
         assertEquals(setOf("@500|$unrelated"), prefs.pendingDeletedChapterKeys.get())
         assertEquals(setOf("@500|$unrelatedManga"), prefs.pendingDeletedMangaKeys.get())
+    }
+
+    @Test
+    fun `restore asks SyncPreferences to decide pending cancellation under its lock`() = runTest {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val prefs = mockk<SyncPreferences>(relaxed = true)
+        val restoreRepository = mockk<RestoreRepository>(relaxed = true)
+        val getCategories = mockk<GetCategories>()
+        coEvery { getCategories.await() } returns emptyList()
+        val fetchInterval = mockk<FetchInterval>(relaxed = true)
+        val sourceManager = mockk<SourceManager>()
+        coEvery { sourceManager.getOrStub(any()) } returns StubSource(1L, "en", "Source")
+        val restorer = MangaRestorer(
+            restoreRepository = restoreRepository,
+            getCategories = getCategories,
+            fetchInterval = fetchInterval,
+            sourceManager = sourceManager,
+            syncPreferences = prefs,
+        )
+        restorer.isSync = true
+        coEvery {
+            restoreRepository.restoreManga(
+                any(),
+                isSync = true,
+                restoreCategories = true,
+                update = any(),
+            )
+        } returns Unit
+
+        restorer.restore(
+            backupMangas = listOf(
+                BackupManga(
+                    source = delegated,
+                    url = canonical,
+                    title = "Restored",
+                    chapters = listOf(BackupChapter(url = "/ch1", name = "/ch1")),
+                ),
+            ),
+            backupCategories = emptyList(),
+        )
+
+        // The queue read and emptiness check happen inside the new atomic SyncPreferences APIs;
+        // the restorer never pre-reads the pending queues outside the tombstone lock.
+        verify(exactly = 1) { prefs.cancelRestoredMangaTombstones(any()) }
+        verify(exactly = 1) { prefs.cancelRestoredChapterTombstones(any()) }
+        verify(exactly = 0) { prefs.pendingMangaDeletions() }
+        verify(exactly = 0) { prefs.pendingChapterDeletions() }
+        verify(exactly = 0) { prefs.cancelDeletedManga(any()) }
+        verify(exactly = 0) { prefs.cancelDeletedChapters(any()) }
+    }
+
+    @Test
+    fun `restore only builds cancellation keys matching pending identities`() = runTest {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val legacy = "/doujinshi/slug-123.html"
+        val matchingManga = PendingMangaDeletion(mangaTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, legacy), 500)
+        val unrelatedManga = PendingMangaDeletion("1|/other", 500)
+        val matchingChapter = PendingChapterDeletion(
+            chapterTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, legacy, "/ch1"),
+            500,
+        )
+        val unrelatedChapter = PendingChapterDeletion("1|/other\u001f/ch1", 500)
+        val prefs = mockk<SyncPreferences>(relaxed = true)
+        val mangaKeysFor = slot<(List<PendingMangaDeletion>) -> Collection<String>>()
+        var builtMangaKeys: Collection<String> = emptyList()
+        every { prefs.cancelRestoredMangaTombstones(capture(mangaKeysFor)) } answers {
+            builtMangaKeys = mangaKeysFor.captured(listOf(matchingManga, unrelatedManga))
+        }
+        val chapterKeysFor = slot<(List<PendingChapterDeletion>) -> Collection<String>>()
+        var builtChapterKeys: Collection<String> = emptyList()
+        every { prefs.cancelRestoredChapterTombstones(capture(chapterKeysFor)) } answers {
+            builtChapterKeys = chapterKeysFor.captured(listOf(matchingChapter, unrelatedChapter))
+        }
+        val restoreRepository = mockk<RestoreRepository>(relaxed = true)
+        val getCategories = mockk<GetCategories>()
+        coEvery { getCategories.await() } returns emptyList()
+        val fetchInterval = mockk<FetchInterval>(relaxed = true)
+        val sourceManager = mockk<SourceManager>()
+        coEvery { sourceManager.getOrStub(any()) } returns StubSource(1L, "en", "Source")
+        val restorer = MangaRestorer(
+            restoreRepository = restoreRepository,
+            getCategories = getCategories,
+            fetchInterval = fetchInterval,
+            sourceManager = sourceManager,
+            syncPreferences = prefs,
+        )
+        restorer.isSync = true
+        coEvery {
+            restoreRepository.restoreManga(
+                any(),
+                isSync = true,
+                restoreCategories = true,
+                update = any(),
+            )
+        } returns Unit
+
+        restorer.restore(
+            backupMangas = listOf(
+                BackupManga(
+                    source = delegated,
+                    url = canonical,
+                    title = "Restored",
+                    chapters = listOf(
+                        BackupChapter(url = "/ch1", name = "/ch1"),
+                        BackupChapter(url = "/ch2", name = "/ch2"),
+                    ),
+                ),
+            ),
+            backupCategories = emptyList(),
+        )
+
+        assertEquals(setOf(mangaTombstoneKey(delegated, canonical)), builtMangaKeys.toSet())
+        assertEquals(
+            setOf(chapterTombstoneKey(delegated, canonical, "/ch1")),
+            builtChapterKeys.toSet(),
+        )
     }
 
     @Test

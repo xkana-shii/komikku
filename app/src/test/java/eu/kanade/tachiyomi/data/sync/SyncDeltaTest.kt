@@ -309,16 +309,19 @@ class SyncDeltaTest {
         )
         val local = BackupManga(source = delegated, url = canonical, title = "Local title")
 
-        preserveForcePushSections(
+        val uploaded = preserveForcePushSections(
             localManga = listOf(local),
             remoteManga = listOf(remote),
             settings = SyncSettings(history = false, customInfo = false),
-        )
+        ).single()
 
-        assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), local.history)
-        assertEquals("Remote title", local.customTitle)
+        assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), uploaded.history)
+        assertEquals("Remote title", uploaded.customTitle)
+        assertEquals(canonical, uploaded.url)
+        // Inputs stay untouched, including the legacy remote identity.
         assertEquals(canonical, local.url)
-        assertEquals(canonical, remote.url)
+        assertTrue(local.history.isEmpty())
+        assertEquals("/doujinshi/slug-123.html", remote.url)
     }
 
     @Test
@@ -557,7 +560,7 @@ class SyncDeltaTest {
         )
         val local = BackupManga(source = 1, url = "/m", title = "Local title")
 
-        preserveForcePushSections(
+        val uploaded = preserveForcePushSections(
             localManga = listOf(local),
             remoteManga = listOf(remote),
             settings = SyncSettings(
@@ -566,14 +569,21 @@ class SyncDeltaTest {
                 history = false,
                 customInfo = false,
             ),
-        )
+        ).single()
 
-        assertEquals(remote.history, local.history)
-        assertEquals(remote.tracking, local.tracking)
-        assertEquals(remote.categories, local.categories)
-        assertEquals("Remote title", local.customTitle)
-        assertEquals(2, local.customStatus)
-        assertEquals(true, local.customInfoIncluded)
+        assertEquals(remote.history, uploaded.history)
+        assertEquals(remote.tracking, uploaded.tracking)
+        assertEquals(remote.categories, uploaded.categories)
+        assertEquals("Remote title", uploaded.customTitle)
+        assertEquals(2, uploaded.customStatus)
+        assertEquals(true, uploaded.customInfoIncluded)
+        // The local input keeps its enabled payload and the remote input keeps its values.
+        assertTrue(local.history.isEmpty())
+        assertTrue(local.tracking.isEmpty())
+        assertTrue(local.categories.isEmpty())
+        assertEquals(null, local.customTitle)
+        assertEquals(0, local.customStatus)
+        assertEquals(null, local.customInfoIncluded)
     }
 
     @Test
@@ -608,7 +618,7 @@ class SyncDeltaTest {
         val localLegacy = BackupManga(source = HitomiIdentity.OLD_SOURCE_ID, url = legacy, title = "local old")
         val localCanonical = BackupManga(source = delegated, url = canonical, title = "local live")
 
-        preserveForcePushSections(
+        val uploaded = preserveForcePushSections(
             localManga = listOf(localLegacy, localCanonical),
             remoteManga = listOf(remoteStale, remoteLive),
             settings = SyncSettings(
@@ -619,7 +629,7 @@ class SyncDeltaTest {
             ),
         )
 
-        for (local in listOf(localLegacy, localCanonical)) {
+        for (local in uploaded) {
             assertEquals(delegated, local.source)
             assertEquals(canonical, local.url)
             assertEquals(listOf("/old", "/live"), local.history.map { it.url })
@@ -629,6 +639,17 @@ class SyncDeltaTest {
             assertEquals(2, local.customStatus)
             assertEquals(true, local.customInfoIncluded)
         }
+        // Inputs stay untouched: legacy local identity/sections and both remote entries.
+        assertEquals(HitomiIdentity.OLD_SOURCE_ID, localLegacy.source)
+        assertEquals(legacy, localLegacy.url)
+        assertTrue(localLegacy.history.isEmpty())
+        assertEquals(delegated, localCanonical.source)
+        assertEquals(canonical, localCanonical.url)
+        assertTrue(localCanonical.history.isEmpty())
+        assertEquals(HitomiIdentity.OLD_SOURCE_ID, remoteStale.source)
+        assertEquals(legacy, remoteStale.url)
+        assertEquals(delegated, remoteLive.source)
+        assertEquals(canonical, remoteLive.url)
     }
 
     @Test
@@ -643,16 +664,17 @@ class SyncDeltaTest {
         )
         val local = BackupManga(source = 1, url = "/m", title = "Local title")
 
-        preserveForcePushSections(
+        val uploaded = preserveForcePushSections(
             localManga = listOf(local),
             remoteManga = listOf(remote),
             settings = SyncSettings(),
-        )
+        ).single()
 
-        assertTrue(local.history.isEmpty())
-        assertTrue(local.tracking.isEmpty())
-        assertTrue(local.categories.isEmpty())
-        assertEquals(null, local.customTitle)
+        assertTrue(uploaded.history.isEmpty())
+        assertTrue(uploaded.tracking.isEmpty())
+        assertTrue(uploaded.categories.isEmpty())
+        assertEquals(null, uploaded.customTitle)
+        assertEquals("Local title", local.title)
     }
 
     @Test
@@ -672,7 +694,7 @@ class SyncDeltaTest {
             backupCategories = listOf(category),
         )
 
-        applyForcePushVersions(
+        val raised = applyForcePushVersions(
             backup = backup,
             forceVersion = 1_700_000_000_000,
             forceModifiedAt = 1_600_000_000,
@@ -680,14 +702,22 @@ class SyncDeltaTest {
             bumpCategories = true,
         )
 
-        val manga = backup.backupManga.single()
+        val manga = raised.backupManga.single()
         assertEquals(1_700_000_000_000L, manga.version)
         assertEquals(1_600_000_000L, manga.lastModifiedAt)
         assertEquals(1_700_000_001L, manga.favoriteModifiedAt)
         assertEquals(1_700_000_000_000L, manga.chapters.single().version)
         assertEquals(1_600_000_000L, manga.chapters.single().lastModifiedAt)
-        assertEquals(1_700_000_000_000L, category.version)
-        assertEquals(1_600_000_000L, category.lastModifiedAt)
+        assertEquals(1_700_000_000_000L, raised.backupCategories.single().version)
+        assertEquals(1_600_000_000L, raised.backupCategories.single().lastModifiedAt)
+        // The input snapshot and its children are unchanged.
+        assertEquals(3L, backup.backupManga.single().version)
+        assertEquals(10L, backup.backupManga.single().lastModifiedAt)
+        assertEquals(20L, backup.backupManga.single().favoriteModifiedAt)
+        assertEquals(0L, backup.backupManga.single().chapters.single().version)
+        assertEquals(5L, backup.backupManga.single().chapters.single().lastModifiedAt)
+        assertEquals(2L, category.version)
+        assertEquals(10L, category.lastModifiedAt)
     }
 
     @Test
@@ -698,7 +728,7 @@ class SyncDeltaTest {
             backupCategories = listOf(category),
         )
 
-        applyForcePushVersions(
+        val raised = applyForcePushVersions(
             backup = backup,
             forceVersion = 1_700_000_000_000,
             forceModifiedAt = 1_600_000_000,
@@ -707,10 +737,12 @@ class SyncDeltaTest {
         )
 
         // The upload carries the server's categories as-is; only the manga/chapter rows are raised.
-        assertEquals(42L, category.version)
-        assertEquals(99L, category.lastModifiedAt)
-        assertEquals(1_700_000_000_000L, backup.backupManga.single().version)
-        assertEquals(1_600_000_000L, backup.backupManga.single().lastModifiedAt)
+        assertEquals(42L, raised.backupCategories.single().version)
+        assertEquals(99L, raised.backupCategories.single().lastModifiedAt)
+        assertEquals(1_700_000_000_000L, raised.backupManga.single().version)
+        assertEquals(1_600_000_000L, raised.backupManga.single().lastModifiedAt)
+        assertEquals(9L, backup.backupManga.single().version)
+        assertEquals(99L, backup.backupManga.single().lastModifiedAt)
     }
 
     @Test
@@ -733,22 +765,27 @@ class SyncDeltaTest {
         val backup = Backup(backupManga = listOf(manga))
 
         // History and custom info are disabled; tracking and categories are enabled.
-        clearDisabledSectionsForRestore(
+        val cleared = clearDisabledSectionsForRestore(
             backup,
             SyncSettings(history = false, tracking = true, customInfo = false, categories = true),
-        )
+        ).backupManga.single()
 
-        assertTrue(manga.history.isEmpty())
-        assertEquals(listOf(BackupTracking(syncId = 2, title = "track")), manga.tracking)
-        assertEquals(listOf(3L), manga.categories)
-        assertEquals(null, manga.customTitle)
-        assertEquals(null, manga.customArtist)
-        assertEquals(null, manga.customAuthor)
-        assertEquals(null, manga.customThumbnailUrl)
-        assertEquals(null, manga.customDescription)
-        assertEquals(null, manga.customGenre)
-        assertEquals(0, manga.customStatus)
-        assertEquals(false, manga.customInfoIncluded)
+        assertTrue(cleared.history.isEmpty())
+        assertEquals(listOf(BackupTracking(syncId = 2, title = "track")), cleared.tracking)
+        assertEquals(listOf(3L), cleared.categories)
+        assertEquals(null, cleared.customTitle)
+        assertEquals(null, cleared.customArtist)
+        assertEquals(null, cleared.customAuthor)
+        assertEquals(null, cleared.customThumbnailUrl)
+        assertEquals(null, cleared.customDescription)
+        assertEquals(null, cleared.customGenre)
+        assertEquals(0, cleared.customStatus)
+        assertEquals(false, cleared.customInfoIncluded)
+        // The input backup's manga keeps its disabled sections.
+        assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), manga.history)
+        assertEquals("Custom title", manga.customTitle)
+        assertEquals(2, manga.customStatus)
+        assertEquals(true, manga.customInfoIncluded)
     }
 
     @Test
@@ -763,13 +800,16 @@ class SyncDeltaTest {
             customInfoIncluded = true,
         )
 
-        clearDisabledSectionsForRestore(Backup(backupManga = listOf(manga)), SyncSettings())
+        val cleared = clearDisabledSectionsForRestore(Backup(backupManga = listOf(manga)), SyncSettings())
+            .backupManga.single()
 
+        assertEquals(1, cleared.history.size)
+        assertEquals(1, cleared.tracking.size)
+        assertEquals("Custom title", cleared.customTitle)
+        assertEquals(2, cleared.customStatus)
+        assertEquals(true, cleared.customInfoIncluded)
         assertEquals(1, manga.history.size)
-        assertEquals(1, manga.tracking.size)
         assertEquals("Custom title", manga.customTitle)
-        assertEquals(2, manga.customStatus)
-        assertEquals(true, manga.customInfoIncluded)
     }
 
     @Test

@@ -29,7 +29,10 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.webhook.WebhookNotifier
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiIdentityFingerprint
+import komikun.hitomi.canonicalizeHitomiBackupManga
 import komikun.hitomi.coalesceHitomiBackupMangas
+import komikun.hitomi.hitomiIdentityFingerprint
 import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -265,6 +268,12 @@ class BackupRestorer(
                     restoreHistory = options.history,
                     restoreCustomInfo = options.customInfo,
                     categoriesRestoreJob = categoriesRestoreJob,
+                    duplicateHitomiFingerprints = metadata.hitomiDuplicateFingerprints,
+                    // Tests/older decoders that only provide the duplicate count still coalesce by
+                    // falling back to buffering every Hitomi entry; the real decoder always names
+                    // the duplicate identities so unique entries stream.
+                    bufferAllHitomi = metadata.hitomiDuplicates > 0 &&
+                        metadata.hitomiDuplicateFingerprints.isEmpty(),
                 )
                 // KUN <--
                 // SY <--
@@ -359,6 +368,8 @@ class BackupRestorer(
         restoreTracking: Boolean,
         restoreHistory: Boolean,
         restoreCustomInfo: Boolean,
+        duplicateHitomiFingerprints: Set<HitomiIdentityFingerprint>,
+        bufferAllHitomi: Boolean,
         // KUN <--
         // SY -->
         categoriesRestoreJob: Job? = null,
@@ -370,24 +381,32 @@ class BackupRestorer(
 
         // New entries go first, and a merged entry goes last because it resolves its references
         // KUN -->
-        // against entries that must already be in the database. Only Hitomi entries need cross-chunk
-        // coalescing, so only those are buffered; every other entry streams through the original
-        // three-pass order without materializing the whole library in memory. A canonical/legacy
-        // Hitomi duplicate split across chunks is merged before chunking, and the complete chapter
-        // list flag ensures a stale duplicate cannot resurrect a tombstoned chapter.
+        // against entries that must already be in the database. Only Hitomi entries whose
+        // identity actually has duplicates are buffered for cross-chunk coalescing; every other
+        // entry (including unique Hitomi entries, canonicalized immediately) streams through the
+        // original three-pass order without materializing the whole library in memory. A
+        // canonical/legacy Hitomi duplicate split across chunks is merged before chunking, and the
+        // complete chapter list flag ensures a stale duplicate cannot resurrect a tombstoned chapter.
         // KUN <--
         val isExisting = mangaRestorer.getExistingMatcher()
         val existingIndices = BitSet()
         val deferredIndices = BitSet()
         // KUN -->
         val completeChapterList = removeMissingChaptersBefore != null
-        val hitomiEntries = mutableListOf<BackupManga>()
+        val duplicateHitomiEntries = mutableListOf<BackupManga>()
         val backupMangas = flow {
             suspend fun emitHitomiOrStream(manga: BackupManga) {
-                if (HitomiIdentity.isHitomiSourceId(manga.source)) {
-                    hitomiEntries += manga
-                } else {
+                if (!HitomiIdentity.isHitomiSourceId(manga.source)) {
                     emit(manga)
+                    return
+                }
+                val needsCoalescing = bufferAllHitomi ||
+                    hitomiIdentityFingerprint(manga.source, manga.url) in duplicateHitomiFingerprints
+                if (needsCoalescing) {
+                    duplicateHitomiEntries += manga
+                } else {
+                    // Unique identity: canonicalize via the singleton fast path and emit now.
+                    emit(canonicalizeHitomiBackupManga(manga))
                 }
             }
             backupDecoder.decodeEntries(uri).withIndex().collect { (index, manga) ->
@@ -402,14 +421,15 @@ class BackupRestorer(
             backupDecoder.decodeEntries(uri, existingIndices::get).collect { manga ->
                 emitHitomiOrStream(manga)
             }
-            if (hitomiEntries.isNotEmpty()) {
+            if (duplicateHitomiEntries.isNotEmpty()) {
                 val coalesced = coalesceHitomiBackupMangas(
-                    hitomiEntries,
+                    duplicateHitomiEntries,
                     completeChapterList = completeChapterList,
                 )
                 // The duplicate count was already applied to `restoreAmount` from the metadata
                 // pass, so the denominator is correct before this chunk is emitted.
                 coalesced.forEach { emit(it) }
+                duplicateHitomiEntries.clear()
             }
             backupDecoder.decodeEntries(uri, deferredIndices::get).collect { emit(it) }
         }

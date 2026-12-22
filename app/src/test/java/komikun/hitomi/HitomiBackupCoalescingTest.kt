@@ -144,7 +144,22 @@ class HitomiBackupCoalescingTest {
     }
 
     @Test
-    fun `single hitomi entry is returned as a canonical new copy`() {
+    fun `single canonical hitomi entry is returned as the same instance`() {
+        val canonicalManga = BackupManga(
+            source = delegated,
+            url = canonical,
+            title = "Canonical",
+            chapters = listOf(chapter("/c1")),
+            history = listOf(history("/h1", 10)),
+        )
+
+        val result = coalesceHitomiBackupMangas(listOf(canonicalManga))
+
+        assertSame(canonicalManga, result.single())
+    }
+
+    @Test
+    fun `single legacy hitomi entry is a shallow identity-normalized copy sharing lists`() {
         val legacy = BackupManga(
             source = HitomiIdentity.OLD_SOURCE_ID,
             url = legacyUrl,
@@ -159,11 +174,28 @@ class HitomiBackupCoalescingTest {
         assertNotSame(legacy, merged)
         assertEquals(delegated, merged.source)
         assertEquals(canonical, merged.url)
-        assertNotSame(legacy.chapters.single(), merged.chapters.single())
-        assertNotSame(legacy.history.single(), merged.history.single())
+        assertEquals("Legacy", merged.title)
+        // The shallow copy shares the chapter and history lists and their objects; it never
+        // rebuilds them for a singleton.
+        assertSame(legacy.chapters, merged.chapters)
+        assertSame(legacy.chapters.single(), merged.chapters.single())
+        assertSame(legacy.history, merged.history)
+        assertSame(legacy.history.single(), merged.history.single())
         // Inputs are untouched.
         assertEquals(HitomiIdentity.OLD_SOURCE_ID, legacy.source)
         assertEquals(legacyUrl, legacy.url)
+    }
+
+    @Test
+    fun `non-hitomi entries are returned as the same instances without copying`() {
+        val first = BackupManga(source = 42L, url = "/same", title = "One")
+        val second = BackupManga(source = 42L, url = "/same", title = "Two")
+
+        val result = coalesceHitomiBackupMangas(listOf(first, second))
+
+        assertEquals(2, result.size)
+        assertSame(first, result[0])
+        assertSame(second, result[1])
     }
 
     @Test
@@ -174,8 +206,12 @@ class HitomiBackupCoalescingTest {
         val result = coalesceHitomiBackupMangas(listOf(all, en))
 
         assertEquals(2, result.size)
+        assertSame(all, result[0])
         assertEquals(delegated to canonical, result[0].source to result[0].url)
+        assertNotSame(en, result[1])
         assertEquals(english to canonical, result[1].source to result[1].url)
+        assertSame(en.chapters, result[1].chapters)
+        assertSame(en.history, result[1].history)
     }
 
     @Test
@@ -568,6 +604,98 @@ class HitomiBackupCoalescingTest {
         assertEquals(
             null,
             coalesceHitomiBackupMangas(listOf(winner, staleWithoutSettings)).single().mergeSettings,
+        )
+    }
+
+    @Test
+    fun `singleton hitomi entry with internal duplicates is folded into a new instance`() {
+        fun entry(source: Long, url: String) = BackupManga(
+            source = source,
+            url = url,
+            title = "Singles with duplicates",
+            version = 5,
+            lastModifiedAt = 100,
+            favorite = true,
+            dateAdded = 50,
+            chapters = listOf(
+                chapter("/c1", read = false, version = 1, lastModifiedAt = 10, name = "stale"),
+                chapter(
+                    "/c1",
+                    read = true,
+                    bookmark = true,
+                    lastPageRead = 7,
+                    version = 3,
+                    lastModifiedAt = 30,
+                    name = "winner",
+                ),
+            ),
+            history = listOf(
+                history("/h1", lastRead = 10, duration = 5),
+                history("/h1", lastRead = 20, duration = 7),
+            ),
+            categories = listOf(1, 2, 1),
+            mergedEntries = listOf(
+                BackupMergedEntry(mangaSourceId = HitomiIdentity.OLD_SOURCE_ID, mangaUrl = legacyUrl),
+                BackupMergedEntry(mangaSourceId = delegated, mangaUrl = canonical),
+            ),
+            tracking = listOf(
+                BackupTracking(syncId = 1, score = 2F),
+                BackupTracking(syncId = 1, score = 5F),
+            ),
+            excludedScanlators = listOf("a", "a", "b"),
+        )
+
+        val inputs = listOf(
+            entry(delegated, canonical),
+            entry(HitomiIdentity.OLD_SOURCE_ID, legacyUrl),
+        )
+        for (input in inputs) {
+            val folded = coalesceHitomiBackupMangas(listOf(input)).single()
+
+            assertNotSame(input, folded)
+            assertEquals(delegated, folded.source)
+            assertEquals(canonical, folded.url)
+            assertEquals(listOf("/c1"), folded.chapters.map { it.url })
+            val c1 = folded.chapters.single()
+            assertTrue(c1.read)
+            assertTrue(c1.bookmark)
+            assertEquals(7L, c1.lastPageRead)
+            assertEquals(3L, c1.version)
+            assertEquals(30L, c1.lastModifiedAt)
+            assertEquals("winner", c1.name)
+            assertEquals(listOf("/h1"), folded.history.map { it.url })
+            assertEquals(20L, folded.history.single().lastRead)
+            assertEquals(7L, folded.history.single().readDuration)
+            assertEquals(listOf(1L, 2L), folded.categories)
+            assertEquals(1, folded.mergedEntries.size)
+            assertEquals(1, folded.tracking.size)
+            assertEquals(listOf("a", "b"), folded.excludedScanlators)
+            // The singleton input and its child lists are untouched.
+            assertEquals(2, input.chapters.size)
+            assertEquals(2, input.history.size)
+            assertEquals(listOf(1L, 2L, 1L), input.categories)
+            assertEquals(2, input.mergedEntries.size)
+            assertEquals(2, input.tracking.size)
+            assertEquals(listOf("a", "a", "b"), input.excludedScanlators)
+        }
+    }
+
+    @Test
+    fun `hitomi identity fingerprints normalize aliases and distinguish distinct identities`() {
+        val canonicalFingerprint = hitomiIdentityFingerprint(delegated, canonical)
+        assertEquals(canonicalFingerprint, hitomiIdentityFingerprint(HitomiIdentity.OLD_SOURCE_ID, legacyUrl))
+        assertEquals(
+            canonicalFingerprint,
+            hitomiIdentityFingerprint(delegated, "/doujinshi/another-123.html"),
+        )
+        assertTrue(
+            canonicalFingerprint != hitomiIdentityFingerprint(
+                delegated,
+                "https://hitomi.la/galleries/456.html",
+            ),
+        )
+        assertTrue(
+            canonicalFingerprint != hitomiIdentityFingerprint(english, canonical),
         )
     }
 

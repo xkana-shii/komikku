@@ -139,6 +139,19 @@ FROM chapter
 WHERE manga_id IN :mangaIds
 ORDER BY manga_id, remote_url;
 
+-- KUN -->
+-- Tombstone sweep: lightweight live chapters under the candidate manga ids, paged by the unique
+-- (manga_id, remote_url) index. The caller filters the pending chapter URLs in Kotlin, so memory
+-- stays bounded to one page and there is no pending-URL cross-product.
+getChapterTombstoneCandidatePage:
+SELECT manga_id, remote_url, last_modified_at
+FROM chapter
+WHERE manga_id IN :mangaIds
+AND (manga_id > :afterMangaId OR (manga_id = :afterMangaId AND remote_url > :afterUrl))
+ORDER BY manga_id, remote_url
+LIMIT :limit;
+-- KUN <--
+
 getChapterSummaryByMangaId:
 -- KUN -->
 -- Parses lettered chapter numbers the same way `merged.sq` and ChapterRecognition do: a trailing

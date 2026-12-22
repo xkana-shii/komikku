@@ -4,6 +4,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import io.kotest.matchers.shouldBe
 import komikun.hitomi.HitomiIdentity
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -450,6 +451,29 @@ class SyncHitomiTombstoneQueueTest {
     }
 
     @Test
+    fun `empty pending queues return before iterating incoming keys or live rows`() {
+        val prefs = syncPreferences()
+        val untouchedKeys = object : AbstractCollection<String>() {
+            override val size: Int get() = error("incoming keys iterated")
+            override fun isEmpty(): Boolean = false
+            override fun iterator(): Iterator<String> = error("incoming keys iterated")
+        }
+        val untouchedLiveRows = object : AbstractCollection<LiveTombstoneKey>() {
+            override val size: Int get() = error("live rows iterated")
+            override fun isEmpty(): Boolean = error("live rows checked")
+            override fun iterator(): Iterator<LiveTombstoneKey> = error("live rows iterated")
+        }
+
+        prefs.cancelDeletedChapters(untouchedKeys)
+        prefs.cancelDeletedManga(untouchedKeys)
+        prefs.cancelDeletedChaptersForNewerRows(untouchedLiveRows)
+        prefs.cancelDeletedMangaForNewerRows(untouchedLiveRows)
+
+        assertTrue(prefs.pendingDeletedChapterKeys.get().isEmpty())
+        assertTrue(prefs.pendingDeletedMangaKeys.get().isEmpty())
+    }
+
+    @Test
     fun `an untimed legacy entry stays readable as untimed`() {
         val prefs = syncPreferences(
             chapterKeys = setOf(legacyChapter),
@@ -465,5 +489,57 @@ class SyncHitomiTombstoneQueueTest {
             prefs.pendingMangaDeletions(),
         )
         assertNull(parsePendingMangaDeletion(canonical456))
+    }
+
+    @Test
+    fun `restored cancellation reads pending queues lazily under the lock`() {
+        val empty = syncPreferences()
+        var invoked = 0
+        empty.cancelRestoredMangaTombstones {
+            invoked++
+            emptyList()
+        }
+        empty.cancelRestoredChapterTombstones {
+            invoked++
+            emptyList()
+        }
+        // Empty queues skip decoding and never invoke the key-building lambdas.
+        assertEquals(0, invoked)
+
+        val prefs = syncPreferences(
+            chapterKeys = setOf("@500|$legacyChapter"),
+            mangaKeys = setOf("@500|$legacyManga123"),
+        )
+        prefs.cancelRestoredMangaTombstones { pending ->
+            invoked++
+            assertEquals(listOf(PendingMangaDeletion(legacyManga123, 500)), pending)
+            setOf(canonicalManga123)
+        }
+        prefs.cancelRestoredChapterTombstones { pending ->
+            invoked++
+            assertEquals(listOf(PendingChapterDeletion(legacyChapter, 500)), pending)
+            setOf(canonicalChapter)
+        }
+        assertEquals(2, invoked)
+        assertTrue(prefs.pendingDeletedMangaKeys.get().isEmpty())
+        assertTrue(prefs.pendingDeletedChapterKeys.get().isEmpty())
+    }
+
+    @Test
+    fun `live sweep apply is rejected when a pending queue changed during candidate lookup`() {
+        val prefs = syncPreferences(mangaKeys = setOf("@500|$legacyManga123"))
+        val snapshot = prefs.pendingTombstoneSnapshot()
+        assertEquals(setOf("@500|$legacyManga123"), snapshot.mangaKeys)
+        prefs.pendingDeletedMangaKeys.set(setOf("@500|$legacyManga123", "@500|1|/new"))
+        val liveRows = listOf(LiveTombstoneKey(legacyManga123, 800L))
+
+        // The stale snapshot is rejected without cancelling anything.
+        assertFalse(prefs.applyLiveTombstoneSweep(snapshot, liveRows, emptyList()))
+        assertEquals(2, prefs.pendingDeletedMangaKeys.get().size)
+
+        // Retrying from the fresh snapshot applies the same live rows.
+        val fresh = prefs.pendingTombstoneSnapshot()
+        assertTrue(prefs.applyLiveTombstoneSweep(fresh, liveRows, emptyList()))
+        assertEquals(setOf("@500|1|/new"), prefs.pendingDeletedMangaKeys.get())
     }
 }

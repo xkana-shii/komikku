@@ -107,6 +107,12 @@ internal suspend fun historyIdsMissingFromFullSnapshot(
     uploadedManga: List<BackupManga>,
     syncRepository: SyncRepository,
     historyRepository: HistoryRepository,
+    // KUN -->
+    // SyncManager already coalesced both lists (the remote answer and the upload snapshot), so
+    // the large full-library coalescing pass is skipped there; direct callers/tests still get
+    // coalescing from the default.
+    entriesAlreadyCoalesced: Boolean = false,
+    // KUN <--
 ): List<Long> {
     if (!canApplySnapshotHistoryPrune(full, protocolV2, libraryEntries, historySyncEnabled)) return emptyList()
     if (remoteManga.isEmpty()) return emptyList()
@@ -114,8 +120,10 @@ internal suspend fun historyIdsMissingFromFullSnapshot(
     // Grouping (not associateBy) keeps every duplicate: a stale duplicate must not hide history
     // URLs carried by another entry of the same identity, and the upload comparison needs the
     // strongest copy on each side.
-    val remoteByKey = coalesceHitomiBackupMangas(remoteManga).groupBy { normalizedMangaKey(it.source, it.url) }
-    val uploadedByKey = coalesceHitomiBackupMangas(uploadedManga).groupBy { normalizedMangaKey(it.source, it.url) }
+    val remoteEntries = if (entriesAlreadyCoalesced) remoteManga else coalesceHitomiBackupMangas(remoteManga)
+    val uploadedEntries = if (entriesAlreadyCoalesced) uploadedManga else coalesceHitomiBackupMangas(uploadedManga)
+    val remoteByKey = remoteEntries.groupBy { normalizedMangaKey(it.source, it.url) }
+    val uploadedByKey = uploadedEntries.groupBy { normalizedMangaKey(it.source, it.url) }
     // KUN <--
     // `read_at` is stored in epoch millis, the sync epoch in seconds.
     val syncStartMillis = syncStart * 1000
