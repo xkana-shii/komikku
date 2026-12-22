@@ -9,6 +9,8 @@ import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.sync.LiveTombstoneKey
+import eu.kanade.tachiyomi.data.sync.PendingChapterDeletion
 import eu.kanade.tachiyomi.data.sync.chapterTombstoneKey
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -313,8 +315,19 @@ class SyncChaptersWithSource(
         val tombstoneKey = { chapter: Chapter -> chapterTombstoneKey(manga.source, manga.url, chapter.url) }
         // KUN -->
         // A chapter the source dropped must be tombstoned on the server; one it re-added must not.
+        // The row's own modification time rides along so a peer can tell whether its copy is newer,
+        // and legacy Hitomi rows queue both their raw key and canonical alias.
+        //
+        // The tombstone is queued before the delete so the removed row's own time is still known.
+        // That ordering is safe against the per-sync live-row sweep: the sweep only cancels a
+        // tombstone the live row is strictly newer than, and a snapshot taken before the delete
+        // carries the same time the tombstone does, so it leaves the fresh tombstone queued.
+        syncPreferences.rememberDeletedChapters(
+            removedChapters.map { chapter ->
+                PendingChapterDeletion(tombstoneKey(chapter), chapter.lastModifiedAt.takeIf { it > 0 })
+            },
+        )
         // KUN <--
-        syncPreferences.rememberDeletedChapters(removedChapters.map(tombstoneKey))
         // SY <--
         val added = chapterRepository.updateFromRemote(
             removedIds = removedChapters.map { it.id },
@@ -322,7 +335,21 @@ class SyncChaptersWithSource(
             updated = updatedChapters,
         )
         // SY -->
-        syncPreferences.forgetDeletedChapters(added.map(tombstoneKey))
+        // KUN -->
+        // A re-added local row cancels both its raw and canonical pending aliases, but only a
+        // tombstone the row is strictly newer than: a deletion queued concurrently with this update
+        // carries the row's own (now equal) time and must not be lost. The rows are read back after
+        // the commit so the comparison uses the database's `last_modified_at`, which the insert
+        // query stamps and the returned copy does not carry.
+        if (added.isNotEmpty()) {
+            val addedIds = added.mapTo(HashSet()) { it.id }
+            val liveAddedRows = chapterRepository.getChapterByMangaId(manga.id)
+                .filter { it.id in addedIds }
+            syncPreferences.cancelDeletedChaptersForNewerRows(
+                liveAddedRows.map { LiveTombstoneKey(tombstoneKey(it), it.lastModifiedAt) },
+            )
+        }
+        // KUN <--
         if (inheritedReadUrls.isNotEmpty()) {
             val inheritedHistory = added.mapNotNull { chapter ->
                 if (chapter.url in inheritedReadUrls) {

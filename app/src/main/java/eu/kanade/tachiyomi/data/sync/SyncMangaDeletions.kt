@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync
 
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import komikun.hitomi.coalesceHitomiBackupMangas
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.sync.repository.SyncRepository
@@ -110,8 +111,11 @@ internal suspend fun historyIdsMissingFromFullSnapshot(
     if (!canApplySnapshotHistoryPrune(full, protocolV2, libraryEntries, historySyncEnabled)) return emptyList()
     if (remoteManga.isEmpty()) return emptyList()
     // KUN -->
-    val remoteByKey = remoteManga.associateBy { normalizedMangaKey(it.source, it.url) }
-    val uploadedByKey = uploadedManga.associateBy { normalizedMangaKey(it.source, it.url) }
+    // Grouping (not associateBy) keeps every duplicate: a stale duplicate must not hide history
+    // URLs carried by another entry of the same identity, and the upload comparison needs the
+    // strongest copy on each side.
+    val remoteByKey = coalesceHitomiBackupMangas(remoteManga).groupBy { normalizedMangaKey(it.source, it.url) }
+    val uploadedByKey = coalesceHitomiBackupMangas(uploadedManga).groupBy { normalizedMangaKey(it.source, it.url) }
     // KUN <--
     // `read_at` is stored in epoch millis, the sync epoch in seconds.
     val syncStartMillis = syncStart * 1000
@@ -119,11 +123,19 @@ internal suspend fun historyIdsMissingFromFullSnapshot(
     val remoteUrlsByMangaId = syncRepository.getAllManga().mapNotNull { manga ->
         // KUN -->
         val key = normalizedMangaKey(manga.source, manga.url)
-        // KUN <--
-        val remote = remoteByKey[key] ?: return@mapNotNull null
-        val uploaded = uploadedByKey[key] ?: return@mapNotNull null
+        val remoteEntries = remoteByKey[key] ?: return@mapNotNull null
+        val uploadedEntries = uploadedByKey[key] ?: return@mapNotNull null
+        val remote = remoteEntries.maxWith(
+            compareBy<BackupManga>({ it.version }, { it.lastModifiedAt }),
+        )
+        val uploaded = uploadedEntries.maxWith(
+            compareBy<BackupManga>({ it.version }, { it.lastModifiedAt }),
+        )
         if (!uploadedMangaWonMerge(uploaded, remote)) return@mapNotNull null
-        manga.id to remote.history.mapTo(HashSet()) { it.url }
+        val remoteUrls = HashSet<String>()
+        remoteEntries.forEach { entry -> entry.history.mapTo(remoteUrls) { it.url } }
+        manga.id to remoteUrls
+        // KUN <--
     }.toMap()
     if (remoteUrlsByMangaId.isEmpty()) return emptyList()
 

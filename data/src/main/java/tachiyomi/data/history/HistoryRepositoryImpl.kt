@@ -2,10 +2,12 @@ package tachiyomi.data.history
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
+import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import komikun.hitomi.HitomiIdentity
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.toLong
@@ -112,15 +114,17 @@ class HistoryRepositoryImpl(
             // the transaction keeps the chunks all-or-nothing.
             database.transaction {
                 // KUN -->
-                // The tombstone is queued before the rows are reset: it copies the urls out of the
+                // The tombstone is queued before the rows are reset: its identities come from the
                 // joined chapter and manga, which the row still reaches. Same transaction, so a
                 // removal is either queued and reset, or neither.
                 if (queueForSync) {
-                    historyIds.chunked(MAX_BOUND_IDS).forEach {
-                        database.historyQueries.queuePendingHistoryDeletionsByIds(
-                            removedAtMs = removedAtMs,
-                            historyIds = it,
-                        )
+                    historyIds.chunked(MAX_BOUND_IDS).forEach { chunk ->
+                        val targets = database.historyQueries
+                            .getHistoryDeletionTargetsByIds(chunk) { sourceId, mangaUrl, chapterUrl ->
+                                HistoryIdentity(sourceId, mangaUrl, chapterUrl)
+                            }
+                            .awaitAsList()
+                        queueHistoryDeletions(targets, removedAtMs)
                     }
                 }
                 // KUN <--
@@ -141,11 +145,13 @@ class HistoryRepositoryImpl(
             database.transaction {
                 // KUN -->
                 if (queueForSync) {
-                    mangaIds.chunked(MAX_BOUND_IDS).forEach {
-                        database.historyQueries.queuePendingHistoryDeletionsByMangaIds(
-                            removedAtMs = removedAtMs,
-                            mangaIds = it,
-                        )
+                    mangaIds.chunked(MAX_BOUND_IDS).forEach { chunk ->
+                        val targets = database.historyQueries
+                            .getHistoryDeletionTargetsByMangaIds(chunk) { sourceId, mangaUrl, chapterUrl ->
+                                HistoryIdentity(sourceId, mangaUrl, chapterUrl)
+                            }
+                            .awaitAsList()
+                        queueHistoryDeletions(targets, removedAtMs)
                     }
                 }
                 // KUN <--
@@ -172,9 +178,12 @@ class HistoryRepositoryImpl(
                 database.transaction {
                     // KUN -->
                     if (queueForSync) {
-                        database.historyQueries.queueAllPendingHistoryDeletions(
-                            removedAtMs = Clock.System.now().toEpochMilliseconds(),
-                        )
+                        val targets = database.historyQueries
+                            .getAllHistoryDeletionTargets { sourceId, mangaUrl, chapterUrl ->
+                                HistoryIdentity(sourceId, mangaUrl, chapterUrl)
+                            }
+                            .awaitAsList()
+                        queueHistoryDeletions(targets, Clock.System.now().toEpochMilliseconds())
                     }
                     // KUN <--
                     database.historyQueries.removeAllHistory()
@@ -271,7 +280,7 @@ class HistoryRepositoryImpl(
                     readAt = historyUpdate.readAt,
                     readDuration = historyUpdate.sessionReadDuration,
                 )
-                database.historyQueries.deletePendingHistoryDeletionByChapterId(chapterId = historyUpdate.chapterId)
+                cancelPendingHistoryDeletion(chapterId = historyUpdate.chapterId)
             }
             // KUN <--
         } catch (e: Exception) {
@@ -290,9 +299,7 @@ class HistoryRepositoryImpl(
                         readDuration = historyUpdate.sessionReadDuration,
                     )
                     // KUN -->
-                    database.historyQueries.deletePendingHistoryDeletionByChapterId(
-                        chapterId = historyUpdate.chapterId,
-                    )
+                    cancelPendingHistoryDeletion(chapterId = historyUpdate.chapterId)
                     // KUN <--
                 }
             }
@@ -301,6 +308,86 @@ class HistoryRepositoryImpl(
         }
     }
     // SY <--
+
+    // KUN -->
+    /**
+     * The `(source id, manga url, chapter url)` identity of a history tombstone row.
+     */
+    private data class HistoryIdentity(
+        val sourceId: Long,
+        val mangaUrl: String,
+        val chapterUrl: String,
+    )
+
+    /**
+     * The identities a removed local history row queues: its raw identity, plus the canonical
+     * Hitomi alias when it is a legacy row, so both forms are covered with the same removal time.
+     */
+    private fun historyDeletionIdentities(identity: HistoryIdentity): List<HistoryIdentity> {
+        val (canonicalSourceId, canonicalMangaUrl) =
+            HitomiIdentity.normalizeIdentity(identity.sourceId, identity.mangaUrl)
+        return if (canonicalSourceId == identity.sourceId && canonicalMangaUrl == identity.mangaUrl) {
+            listOf(identity)
+        } else {
+            listOf(
+                identity,
+                HistoryIdentity(canonicalSourceId, canonicalMangaUrl, identity.chapterUrl),
+            )
+        }
+    }
+
+    /** Inserts the queue rows of one removal, raw and canonical alias sharing [removedAtMs]. */
+    private suspend fun queueHistoryDeletions(targets: List<HistoryIdentity>, removedAtMs: Long) {
+        targets.forEach { target ->
+            historyDeletionIdentities(target).forEach { identity ->
+                database.historyQueries.queuePendingHistoryDeletion(
+                    sourceId = identity.sourceId,
+                    mangaUrl = identity.mangaUrl,
+                    chapterUrl = identity.chapterUrl,
+                    removedAtMs = removedAtMs,
+                )
+            }
+        }
+    }
+
+    /**
+     * Drops the queued removals a real read supersedes: the raw identity, the canonical Hitomi
+     * alias, and any Hitomi queue row whose own canonicalized identity matches the current chapter.
+     * The last pass finds a legacy alias left queued after the manga row was canonicalised, which
+     * the current identity alone cannot name.
+     */
+    private suspend fun cancelPendingHistoryDeletion(chapterId: Long) {
+        val identity = database.historyQueries
+            .getChapterHistoryIdentity(chapterId) { sourceId, mangaUrl, chapterUrl ->
+                HistoryIdentity(sourceId, mangaUrl, chapterUrl)
+            }
+            .awaitAsOneOrNull() ?: return
+        historyDeletionIdentities(identity).forEach { alias ->
+            database.historyQueries.deletePendingHistoryDeletionByKey(
+                sourceId = alias.sourceId,
+                mangaUrl = alias.mangaUrl,
+                chapterUrl = alias.chapterUrl,
+            )
+        }
+        if (!HitomiIdentity.isHitomiSourceId(identity.sourceId)) return
+        val currentIdentity = HitomiIdentity.normalizeIdentity(identity.sourceId, identity.mangaUrl)
+        database.historyQueries
+            .getPendingHistoryDeletionsByChapterUrl(identity.chapterUrl) { sourceId, mangaUrl, chapterUrl ->
+                HistoryIdentity(sourceId, mangaUrl, chapterUrl)
+            }
+            .awaitAsList()
+            .filter { pending ->
+                HitomiIdentity.normalizeIdentity(pending.sourceId, pending.mangaUrl) == currentIdentity
+            }
+            .forEach { pending ->
+                database.historyQueries.deletePendingHistoryDeletionByKey(
+                    sourceId = pending.sourceId,
+                    mangaUrl = pending.mangaUrl,
+                    chapterUrl = pending.chapterUrl,
+                )
+            }
+    }
+    // KUN <--
 }
 
 // KUN -->

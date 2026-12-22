@@ -12,6 +12,7 @@ import exh.metadata.metadata.withSyMetadata
 import exh.source.MERGED_SOURCE_ID
 import komikun.hitomi.HitomiIdentity
 import komikun.hitomi.HitomiUrl
+import komikun.hitomi.coalesceRestoredMangas
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import logcat.LogPriority
@@ -74,21 +75,35 @@ class RestoreRepositoryImpl(
      */
     private suspend fun findMangaBySourceAndUrl(sourceId: Long, url: String): Manga? {
         val (canonicalSource, canonicalUrl) = HitomiIdentity.normalizeIdentity(sourceId, url)
+        // This lookup already covers the canonical source's exact row and its legacy aliases.
         mangaRepository.getMangaByUrlAndSourceId(canonicalUrl, canonicalSource)?.let { return it }
         if (!HitomiIdentity.isHitomiSourceId(sourceId)) return null
 
-        // The repository lookup may not see a legacy local row; scan the Hitomi family rows.
-        val sources = listOf(canonicalSource, HitomiIdentity.OLD_SOURCE_ID).distinct()
-        for (candidateSource in sources) {
-            val rows = database.mangaQueries
-                .getBySource(candidateSource, MangaMapper::mapManga)
+        // Residual rows still carrying the old in-app source id are the only ones left to find;
+        // narrow them in SQL by gallery id instead of scanning the old source's whole library.
+        val galleryId = HitomiUrl.hlIdFromUrl(canonicalUrl)
+        val rows = if (galleryId == null) {
+            // A URL with no gallery id can only match a row carrying it verbatim; the unique key
+            // makes that an exact lookup, not a scan.
+            listOfNotNull(
+                database.mangaQueries
+                    .getMangaByUrlAndSource(HitomiIdentity.OLD_SOURCE_ID, canonicalUrl, MangaMapper::mapManga)
+                    .awaitAsOneOrNull(),
+            )
+        } else {
+            database.mangaQueries
+                .getHitomiLegacyCandidates(
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    slashPattern = "%/$galleryId.html%",
+                    dashPattern = "%-$galleryId.html%",
+                    mapper = MangaMapper::mapManga,
+                )
                 .awaitAsList()
-            rows.firstOrNull { row ->
-                val (rowSource, rowUrl) = HitomiIdentity.normalizeIdentity(row.source, row.url)
-                rowSource == canonicalSource && rowUrl == canonicalUrl
-            }?.let { return it }
         }
-        return null
+        return rows.firstOrNull { row ->
+            val (rowSource, rowUrl) = HitomiIdentity.normalizeIdentity(row.source, row.url)
+            rowSource == canonicalSource && rowUrl == canonicalUrl
+        }
     }
 
     private fun RestoredManga.withNormalizedHitomiIdentity(): RestoredManga {
@@ -118,8 +133,18 @@ class RestoreRepositoryImpl(
         // 1 while applying a sync so the triggers neither bump versions nor stamp last_modified_at
         val syncingFlag = if (isSync) SYNCING else NOT_SYNCING
         // SY <--
+        // KUN -->
+        // Coalesce duplicate Hitomi entries before the sequential apply: a stale or empty
+        // duplicate must not prune the complete entry's chapters/history or overwrite its row.
+        val coalescedEntries = coalesceRestoredMangas(
+            entries,
+            completeChapterList = removeMissingChaptersBefore != null,
+        )
+        // KUN <--
         database.transaction {
-            entries.forEach { entry ->
+            // KUN -->
+            coalescedEntries.forEach { entry ->
+                // KUN <--
                 // A cancelled restore stops between entries and rolls the whole batch back
                 currentCoroutineContext().ensureActive()
                 // KUN -->
@@ -783,6 +808,7 @@ class RestoreRepositoryImpl(
         // Read the entry's chapters and history once and match the backup entries in memory, instead
         // of looking up the history row (and, failing that, the chapter) for every backup item.
         val chapterIdsByUrl = chapterRepository.getChapterByMangaId(manga.id).associate { it.url to it.id }
+        val chapterUrlsById = chapterIdsByUrl.entries.associate { (url, id) -> id to url }
         val dbHistoryByChapterId = database.historyQueries
             .getHistoryByMangaId(manga.id, HistoryMapper::mapHistory)
             .awaitAsList()
@@ -806,27 +832,58 @@ class RestoreRepositoryImpl(
         // section. Absent entries are therefore preserved; deletion propagation needs a
         // protocol-level tombstone design.
         val payloadWins = isSync && incomingIsNewerOrEqual
+        val (mangaSourceId, mangaUrl) = HitomiIdentity.normalizeIdentity(manga.source, manga.url)
+        // Load every pending removal these incoming entries could match in one query (per manga)
+        // instead of scanning the queue once per history entry inside the transaction.
+        val currentIdentity = HitomiIdentity.normalizeIdentity(mangaSourceId, mangaUrl)
+        val incomingChapterUrls = incomingByChapterId.keys.mapNotNull { chapterUrlsById[it] }.distinct()
         database.transaction {
+            val blockedChapterUrls = pendingDeletionChapterUrls(incomingChapterUrls, currentIdentity)
             applyHistoryEntries(
                 incomingByChapterId,
                 dbHistoryByChapterId,
+                chapterUrlsById,
+                blockedChapterUrls,
                 allowRemoval = payloadWins,
             )
         }
     }
 
+    /**
+     * The incoming chapter URLs whose queued removal matches the manga's normalized identity. A
+     * legacy alias left queued after canonicalisation still protects the canonical local row.
+     */
+    private suspend fun pendingDeletionChapterUrls(
+        chapterUrls: List<String>,
+        currentIdentity: Pair<Long, String>,
+    ): Set<String> {
+        if (chapterUrls.isEmpty()) return emptySet()
+        return chapterUrls.chunked(500).flatMap { chunk ->
+            database.historyQueries
+                .getPendingHistoryDeletionsByChapterUrls(chunk) { sourceId, rowMangaUrl, chapterUrl ->
+                    HitomiIdentity.normalizeIdentity(sourceId, rowMangaUrl) to chapterUrl
+                }
+                .awaitAsList()
+        }.filter { it.first == currentIdentity }
+            .mapTo(mutableSetOf()) { it.second }
+    }
+
     private suspend fun applyHistoryEntries(
         incomingByChapterId: Map<Long, Pair<Instant?, Long>>,
         dbHistoryByChapterId: Map<Long, History>,
+        chapterUrlsById: Map<Long, String>,
+        blockedChapterUrls: Set<String>,
         allowRemoval: Boolean,
     ) {
         incomingByChapterId.forEach { (chapterId, incoming) ->
             val (incomingReadAt, incomingDuration) = incoming
             val dbHistory = dbHistoryByChapterId[chapterId]
+            val chapterUrl = chapterUrlsById[chapterId]
+            val blockedByPendingDeletion = chapterUrl != null && chapterUrl in blockedChapterUrls
             when {
                 dbHistory == null -> {
                     // A tombstone for an entry that never existed locally has nothing to preserve.
-                    if (incomingReadAt != null) {
+                    if (incomingReadAt != null && !blockedByPendingDeletion) {
                         // KUN -->
                         // A removal still owed to the server is queued here even with no history row
                         // in front of it: the queue outlives the row ("clear database" drops reset
@@ -834,21 +891,16 @@ class RestoreRepositoryImpl(
                         // read exactly as `setHistoryFromRestore` refuses it below, or whether an
                         // arbitrary restore cancels a pending removal would depend on that row still
                         // being there. Only a local read cancels a queued removal.
-                        val queued = database.historyQueries
-                            .countPendingHistoryDeletionsByChapterId(chapterId)
-                            .awaitAsOne()
-                        if (queued == 0L) {
-                            database.historyQueries.upsert(
-                                chapterId = chapterId,
-                                readAt = incomingReadAt,
-                                readDuration = incomingDuration,
-                            )
-                        }
+                        database.historyQueries.upsert(
+                            chapterId = chapterId,
+                            readAt = incomingReadAt,
+                            readDuration = incomingDuration,
+                        )
                         // KUN <--
                     }
                 }
                 incomingReadAt == null -> {
-                    if (allowRemoval) {
+                    if (allowRemoval && !blockedByPendingDeletion) {
                         // lastRead == 0 means this specific entry was removed. Write NULL, never
                         // epoch 0, and keep the duration so the removal is not mistaken for a
                         // chapter that was never read. Match on the chapter id, never the history
@@ -862,13 +914,15 @@ class RestoreRepositoryImpl(
                     // Manual/losing payload: an old backup predates the local read, so skip it.
                 }
                 else -> {
-                    database.historyQueries.setHistoryFromRestore(
-                        // Never move a read timestamp backwards, even when the payload wins: an
-                        // older payload could otherwise overwrite a newer local read date.
-                        readAt = listOfNotNull(incomingReadAt, dbHistory.readAt).maxOrNull(),
-                        readDuration = incomingDuration,
-                        chapterId = chapterId,
-                    )
+                    if (!blockedByPendingDeletion) {
+                        database.historyQueries.setHistoryFromRestore(
+                            // Never move a read timestamp backwards, even when the payload wins: an
+                            // older payload could otherwise overwrite a newer local read date.
+                            readAt = listOfNotNull(incomingReadAt, dbHistory.readAt).maxOrNull(),
+                            readDuration = incomingDuration,
+                            chapterId = chapterId,
+                        )
+                    }
                 }
             }
         }

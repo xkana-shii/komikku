@@ -4,11 +4,14 @@ import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupDeletedItem
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.sync.service.DeletionItem
+import eu.kanade.tachiyomi.data.sync.service.deletionItems
 import komikun.hitomi.HitomiIdentity
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -139,45 +142,158 @@ class SyncDeltaTest {
 
     // KUN -->
     @Test
-    fun `hitomi tombstone keys normalize legacy urls and the old source id`() {
+    fun `hitomi tombstone keys keep the raw source id and url`() {
         val delegated = HitomiIdentity.SOURCE_IDS.first()
         val english = HitomiIdentity.SOURCE_IDS[1]
         val canonical = "https://hitomi.la/galleries/123.html"
 
+        // Opaque keys: the tombstone key builders never rewrite a legacy Hitomi identity.
         assertEquals(
-            "$delegated|$canonical",
+            "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html",
             mangaTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html"),
         )
-        assertEquals("$delegated|$canonical", mangaTombstoneKey(delegated, "/manga/legacy-slug-123.html"))
-        assertEquals("$delegated|$canonical", mangaTombstoneKey(delegated, "/imageset/other-123.html"))
+        assertEquals("$delegated|/manga/legacy-slug-123.html", mangaTombstoneKey(delegated, "/manga/legacy-slug-123.html"))
+        assertEquals("$delegated|/imageset/other-123.html", mangaTombstoneKey(delegated, "/imageset/other-123.html"))
         assertEquals(
-            "$delegated|$canonical\u001f/m/ch1",
+            "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html\u001f/m/ch1",
             chapterTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html", "/m/ch1"),
         )
-
-        // Another Hitomi language source keeps its own id.
-        assertEquals("$english|$canonical", mangaTombstoneKey(english, "/doujinshi/slug-123.html"))
+        assertEquals("$english|$canonical", mangaTombstoneKey(english, canonical))
         // Non-Hitomi keys stay byte for byte exact.
         assertEquals("42|/manga/slug-123.html", mangaTombstoneKey(42, "/manga/slug-123.html"))
         assertEquals("42|/manga/x\u001f/c", chapterTombstoneKey(42, "/manga/x", "/c"))
     }
 
     @Test
-    fun `pending manga parse normalizes hitomi keys and keeps atSeconds`() {
+    fun `a legacy hitomi local deletion queues both its raw key and its canonical alias`() {
         val delegated = HitomiIdentity.SOURCE_IDS.first()
         val canonical = "https://hitomi.la/galleries/123.html"
 
         assertEquals(
-            PendingMangaDeletion("$delegated|$canonical", 1_700_000_000),
+            listOf(
+                "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html",
+                "$delegated|$canonical",
+            ),
+            mangaDeletionKeys(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html"),
+        )
+        assertEquals(
+            listOf(
+                "$delegated|/manga/legacy-slug-123.html",
+                "$delegated|$canonical",
+            ),
+            mangaDeletionKeys("$delegated|/manga/legacy-slug-123.html"),
+        )
+        // A canonical Hitomi row and a non-Hitomi row queue only their own key.
+        assertEquals(listOf("$delegated|$canonical"), mangaDeletionKeys(delegated, canonical))
+        assertEquals(listOf("42|/manga/x"), mangaDeletionKeys(42, "/manga/x"))
+
+        assertEquals(
+            listOf(
+                "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html\u001f/m/ch1",
+                "$delegated|$canonical\u001f/m/ch1",
+            ),
+            chapterDeletionKeys(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html", "/m/ch1"),
+        )
+        assertEquals(
+            listOf("$delegated|$canonical\u001f/m/ch1"),
+            chapterDeletionKeys(delegated, canonical, "/m/ch1"),
+        )
+        assertEquals(listOf("42|/manga/x\u001f/c"), chapterDeletionKeys(42, "/manga/x", "/c"))
+    }
+
+    @Test
+    fun `pending manga parse keeps raw hitomi keys and keeps atSeconds`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+
+        // Parsing is opaque: a legacy key stays exactly as queued, timed or untimed.
+        assertEquals(
+            PendingMangaDeletion(
+                "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html",
+                1_700_000_000,
+            ),
             parsePendingMangaDeletion("@1700000000|${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html"),
         )
         assertEquals(
-            PendingMangaDeletion("$delegated|$canonical", null),
+            PendingMangaDeletion("${HitomiIdentity.OLD_SOURCE_ID}|/manga/legacy-slug-123.html", null),
             parsePendingMangaDeletion("${HitomiIdentity.OLD_SOURCE_ID}|/manga/legacy-slug-123.html"),
         )
+        assertEquals(PendingMangaDeletion("$delegated|$canonical", null), parsePendingMangaDeletion("$delegated|$canonical"))
         // Non-Hitomi and unreadable entries keep their existing behavior.
         assertEquals(PendingMangaDeletion("1|/a", null), parsePendingMangaDeletion("1|/a"))
         assertNull(parsePendingMangaDeletion("@1700|no-separator"))
+    }
+
+    @Test
+    fun `pending chapter deletion round-trips timed and untimed raw keys`() {
+        val legacyKey =
+            "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html\u001f/m/ch1"
+
+        assertEquals(
+            PendingChapterDeletion(legacyKey, 1_700_000_000),
+            parsePendingChapterDeletion(PendingChapterDeletion(legacyKey, 1_700_000_000).encode()),
+        )
+        assertEquals(
+            PendingChapterDeletion(legacyKey, 1_700_000_000).encode(),
+            "@1700000000|$legacyKey",
+        )
+        // A bare legacy key from an older build decodes as untimed and stays raw.
+        assertEquals(PendingChapterDeletion(legacyKey, null), parsePendingChapterDeletion(legacyKey))
+        assertEquals(legacyKey, PendingChapterDeletion(legacyKey, null).encode())
+        assertEquals(legacyKey, PendingChapterDeletion(legacyKey, 0).encode())
+        // Unreadable entry forms are dropped rather than guessed.
+        assertNull(parsePendingChapterDeletion("garbage"))
+        assertNull(parsePendingChapterDeletion("@1700000000|no-separator"))
+        assertNull(parsePendingChapterDeletion("@0|1|/m\u001f/m/ch1"))
+    }
+
+    @Test
+    fun `a wire chapter tombstone keeps its action time`() {
+        // field 1 (kind) as "chapter", then `int64 at = 4` = 1234.
+        val payload = byteArrayOf(0x0A, 0x07) + "chapter".toByteArray() + byteArrayOf(0x20, 0xD2.toByte(), 0x09)
+        val item = ProtoBuf.decodeFromByteArray(BackupDeletedItem.serializer(), payload)
+
+        assertEquals("chapter", item.kind)
+        assertEquals(1234L, item.at)
+        assertEquals(
+            listOf(ChapterTombstone(1, "/m", "/m/ch1", atSeconds = 1234)),
+            deletionPlan(listOf(item.copy(key = "1|/m\u001f/m/ch1"))).chapters,
+        )
+    }
+
+    @Test
+    fun `a timed chapter deletion item carries at and an untimed one omits it`() {
+        val json = Json { encodeDefaults = true }
+        val serializer = ListSerializer(DeletionItem.serializer())
+        val timed = deletionItems(
+            chapters = listOf(PendingChapterDeletion("c1", 1_700_000_000)),
+            mangas = emptyList(),
+        )
+        assertEquals(
+            listOf(DeletionItem("chapter", "c1", at = 1_700_000_000)),
+            timed,
+        )
+        assertEquals(
+            """[{"kind":"chapter","key":"c1","at":1700000000}]""",
+            json.encodeToString(serializer, timed),
+        )
+
+        val untimed = deletionItems(
+            chapters = listOf(PendingChapterDeletion("c1", null)),
+            mangas = emptyList(),
+        )
+        assertEquals(
+            """[{"kind":"chapter","key":"c1"}]""",
+            json.encodeToString(serializer, untimed),
+        )
+        val zeroTime = deletionItems(
+            chapters = listOf(PendingChapterDeletion("c1", 0)),
+            mangas = emptyList(),
+        )
+        assertEquals(
+            """[{"kind":"chapter","key":"c1"}]""",
+            json.encodeToString(serializer, zeroTime),
+        )
     }
 
     @Test
@@ -458,6 +574,61 @@ class SyncDeltaTest {
         assertEquals("Remote title", local.customTitle)
         assertEquals(2, local.customStatus)
         assertEquals(true, local.customInfoIncluded)
+    }
+
+    @Test
+    fun `force push copies disabled sections from coalesced duplicate remote entries`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val legacy = "/doujinshi/slug-123.html"
+        val remoteStale = BackupManga(
+            source = HitomiIdentity.OLD_SOURCE_ID,
+            url = legacy,
+            title = "old",
+            version = 2,
+            lastModifiedAt = 20,
+            history = listOf(BackupHistory(url = "/old", lastRead = 10)),
+            categories = listOf(1),
+            customTitle = "old",
+            customStatus = 1,
+        )
+        val remoteLive = BackupManga(
+            source = delegated,
+            url = canonical,
+            title = "live",
+            version = 5,
+            lastModifiedAt = 50,
+            history = listOf(BackupHistory(url = "/live", lastRead = 20)),
+            tracking = listOf(BackupTracking(syncId = 2, title = "track")),
+            categories = listOf(3),
+            customTitle = "live",
+            customStatus = 2,
+            customInfoIncluded = true,
+        )
+        val localLegacy = BackupManga(source = HitomiIdentity.OLD_SOURCE_ID, url = legacy, title = "local old")
+        val localCanonical = BackupManga(source = delegated, url = canonical, title = "local live")
+
+        preserveForcePushSections(
+            localManga = listOf(localLegacy, localCanonical),
+            remoteManga = listOf(remoteStale, remoteLive),
+            settings = SyncSettings(
+                categories = false,
+                tracking = false,
+                history = false,
+                customInfo = false,
+            ),
+        )
+
+        for (local in listOf(localLegacy, localCanonical)) {
+            assertEquals(delegated, local.source)
+            assertEquals(canonical, local.url)
+            assertEquals(listOf("/old", "/live"), local.history.map { it.url })
+            assertEquals(remoteLive.tracking, local.tracking)
+            assertEquals(listOf(1L, 3L), local.categories)
+            assertEquals("live", local.customTitle)
+            assertEquals(2, local.customStatus)
+            assertEquals(true, local.customInfoIncluded)
+        }
     }
 
     @Test

@@ -5,10 +5,14 @@ import android.net.Uri
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.countHitomiDuplicateIdentities
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.serialization.protobuf.ProtoNumber
 import okio.BufferedSource
 import okio.buffer
 import okio.gzip
@@ -37,6 +41,42 @@ class BackupDecoder(
             }
         }
     }
+
+    // KUN -->
+    /**
+     * Like [decodeMetadata], but also counts the Hitomi entries [coalesceHitomiBackupMangas] will
+     * coalesce away (see [countHitomiDuplicateIdentities]), so a restore can size its progress with
+     * the coalesced total before the first chunk is restored. Each entry is read for only its
+     * source and url; every other field is skipped.
+     */
+    fun decodeRestoreMetadata(uri: Uri): Metadata {
+        return read(uri) { reader ->
+            orInvalid {
+                var entryCount = 0
+                val hitomiIdentities = mutableListOf<Pair<Long, String>>()
+                while (reader.nextEntry()) {
+                    val identity = reader.readEntry(EntryIdentity.serializer())
+                    if (HitomiIdentity.isHitomiSourceId(identity.source)) {
+                        hitomiIdentities += identity.source to identity.url
+                    }
+                    entryCount++
+                }
+                Metadata(
+                    entryCount = entryCount,
+                    backup = reader.readMetadata(),
+                    hitomiDuplicates = countHitomiDuplicateIdentities(hitomiIdentities),
+                )
+            }
+        }
+    }
+
+    /** The fields a restore progress count needs from one entry: its Hitomi identity only. */
+    @Serializable
+    private class EntryIdentity(
+        @ProtoNumber(1) val source: Long = 0,
+        @ProtoNumber(2) val url: String = "",
+    )
+    // KUN <--
 
     /**
      * Like [decodeMetadata], but hands each entry to [onEntry] decoded as [entry], which can declare only the fields
@@ -107,6 +147,13 @@ class BackupDecoder(
     data class Metadata(
         val entryCount: Int,
         val backup: Backup,
+        // KUN -->
+        /**
+         * How many Hitomi entries duplicate another entry's normalized identity and are coalesced
+         * away before chunking; 0 for the plain [BackupDecoder.decodeMetadata] count.
+         */
+        val hitomiDuplicates: Int = 0,
+        // KUN <--
     )
 
     companion object {

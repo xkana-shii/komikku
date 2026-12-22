@@ -6,6 +6,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.sync.ITEM_KIND_SOURCE_CATEGORY
+import eu.kanade.tachiyomi.data.sync.PendingChapterDeletion
 import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
 import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
@@ -717,9 +718,9 @@ class SyncYomiSyncService(
         }
         // KUN <--
         // KUN -->
-        // Normalize legacy Hitomi chapter keys in place before sending/acknowledging, so an old
-        // queued entry is sent under the canonical key and removed when that key is acknowledged.
-        val chapters = syncPreferences.pendingDeletedChapters()
+        // Queued chapter tombstones keep their raw key; a timed entry carries its action time to
+        // the server, while an untimed legacy entry is sent without `at`.
+        val chapters = syncPreferences.pendingChapterDeletions()
         // KUN <--
         // KUN -->
         // Source category deletions only have the `items` shape; a server that does not list the
@@ -743,7 +744,7 @@ class SyncYomiSyncService(
             } else {
                 emptyList()
             }
-            val batchChapters = if (firstBatch) chapters else emptySet()
+            val batchChapters = if (firstBatch) chapters else emptyList()
             val batchMangas = if (firstBatch) mangas else emptyList()
             val batchSourceCategories = if (firstBatch) sourceCategories else emptyList()
             if (historyRows.isEmpty() && batchChapters.isEmpty() && batchMangas.isEmpty() &&
@@ -775,7 +776,7 @@ class SyncYomiSyncService(
             // them.
             val acknowledged = acknowledgedDeletions(
                 responseBody,
-                batchChapters,
+                batchChapters.map { it.key },
                 batchMangas.map { it.key },
                 historyKeys,
                 batchSourceCategories.map { it.uid.toString() },
@@ -834,7 +835,7 @@ class SyncYomiSyncService(
     private suspend fun postDeletions(
         host: String,
         apiKey: String,
-        chapters: Collection<String>,
+        chapters: Collection<PendingChapterDeletion>,
         mangas: Collection<PendingMangaDeletion>,
         histories: List<HistoryTombstone>,
         sourceCategories: Collection<PendingSourceCategoryDeletion> = emptyList(),
@@ -849,7 +850,7 @@ class SyncYomiSyncService(
                     DeletionRequest(
                         items = deletionItems(chapters, mangas, histories, sourceCategories, nowSeconds),
                         // An older server only reads the legacy shape; it merges and dedupes both.
-                        deletedChapters = chapters.toList(),
+                        deletedChapters = chapters.map { it.key },
                     ),
                 )
                 .toRequestBody("application/json; charset=utf-8".toMediaType()),
@@ -1003,7 +1004,11 @@ internal data class DeletionRequest(
 // before it forgets the manga they belong to. History entries go with the chapters: they are keyed
 // by a chapter too, and a manga tombstone takes them with it.
 internal fun deletionItems(
-    chapters: Collection<String>,
+    // KUN -->
+    // Both the typed timed entries and raw keys are accepted, so older callers and tests that build
+    // a request from bare chapter keys keep their two-field items.
+    chapters: Collection<Any>,
+    // KUN <--
     mangas: Collection<PendingMangaDeletion>,
     histories: List<HistoryTombstone> = emptyList(),
     // KUN -->
@@ -1011,7 +1016,16 @@ internal fun deletionItems(
     nowSeconds: Long = 0,
     // KUN <--
 ): List<DeletionItem> =
-    chapters.map { DeletionItem("chapter", it) } +
+    // KUN -->
+    chapters.mapNotNull { chapter ->
+        when (chapter) {
+            is PendingChapterDeletion ->
+                DeletionItem("chapter", chapter.key, at = chapter.atSeconds?.takeIf { it > 0 })
+            is String -> DeletionItem("chapter", chapter)
+            else -> null
+        }
+    } +
+        // KUN <--
         histories.map { DeletionItem("history", it.key, at = it.removedAtSeconds) } +
         // A queued deletion this device has no time for is sent without `at`, as before.
         mangas.map { DeletionItem("manga", it.key, at = it.atSeconds) } +

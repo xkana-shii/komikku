@@ -19,16 +19,16 @@ import tachiyomi.data.source.SourceMigrationRepositoryImpl
 /**
  * `75.sqm` canonicalised Hitomi rows once, but rows written after it (or restored from a legacy
  * backup) can still carry a legacy URL form or a duplicate. The cleanup migration canonicalises
- * every Hitomi source id separately, folds colliding rows and queued history tombstones, leaves
- * unparseable URLs and non-Hitomi rows untouched, preserves sync versions/timestamps (and hence
- * the trigger-driven sync state), and re-keys queued SyncYomi tombstones.
+ * every Hitomi source id separately, folds colliding rows, leaves unparseable URLs and non-Hitomi
+ * rows untouched, and preserves sync versions/timestamps (and hence the trigger-driven sync
+ * state). Pending tombstone queues and `pending_history_deletion` rows stay opaque: cleanup never
+ * re-keys them in place.
  */
 class HitomiCleanupMigrationTest {
 
     private val hitomiA = HitomiIdentity.SOURCE_IDS[1]
     private val hitomiB = HitomiIdentity.SOURCE_IDS[2]
     private val oldHitomi = HitomiIdentity.OLD_SOURCE_ID
-    private val allHitomi = HitomiIdentity.SOURCE_IDS.first()
 
     @Test
     fun `cleanup canonicalises hitomi rows per source merges collisions and keeps sync state`() {
@@ -49,13 +49,16 @@ class HitomiCleanupMigrationTest {
                     "SELECT source_id, category_id FROM source_category_assignment ORDER BY source_id, category_id",
                     2,
                 )
+                val pendingHistoryBefore = driver.scalarRow(
+                    "SELECT id, source_id, manga_url, chapter_url, removed_at_ms FROM pending_history_deletion ORDER BY id",
+                    5,
+                )
 
-                val syncPreferences = SyncPreferences(InMemoryPreferenceStore())
                 val repository = SourceMigrationRepositoryImpl(
                     DatabaseBindings.providesDatabase(driver),
                     lazyOf(driver),
                 )
-                val migration = HitomiCleanupMigration(repository, syncPreferences)
+                val migration = HitomiCleanupMigration(repository)
 
                 migration.invoke(MigrationContext(dryrun = false, previousVersion = 90)) shouldBe true
 
@@ -131,37 +134,17 @@ class HitomiCleanupMigrationTest {
                 driver.scalarString("SELECT remote_url FROM manga WHERE id = 40") shouldBe canonical(115)
                 driver.scalarLong("SELECT source_id FROM manga WHERE id = 40") shouldBe oldHitomi
 
-                // Pending history tombstones: parsed per source, duplicates collapsed to the latest
-                // removal time, unparseable/non-Hitomi rows untouched.
+                // Pending history tombstones stay opaque: cleanup does not re-key, collapse or
+                // otherwise rewrite a queued deletion row.
+                driver.scalarLong("SELECT count(*) FROM pending_history_deletion") shouldBe 7L
+                driver.scalarRow(
+                    "SELECT id, source_id, manga_url, chapter_url, removed_at_ms FROM pending_history_deletion ORDER BY id",
+                    5,
+                ) shouldBe pendingHistoryBefore
                 driver.scalarLong(
                     "SELECT count(*) FROM pending_history_deletion WHERE source_id = $hitomiA " +
-                        "AND manga_url = '${canonical(111)}' AND chapter_url = '/c/1'",
+                        "AND manga_url = '/doujinshi/some-slug-111.html' AND chapter_url = '/c/1' AND removed_at_ms = 300",
                 ) shouldBe 1L
-                driver.scalarLong(
-                    "SELECT removed_at_ms FROM pending_history_deletion WHERE source_id = $hitomiA " +
-                        "AND manga_url = '${canonical(111)}' AND chapter_url = '/c/1'",
-                ) shouldBe 300L
-                driver.scalarLong(
-                    "SELECT count(*) FROM pending_history_deletion WHERE source_id = $hitomiA " +
-                        "AND manga_url = '${canonical(112)}' AND chapter_url = '/c/9' AND removed_at_ms = 500",
-                ) shouldBe 1L
-                driver.scalarLong(
-                    "SELECT count(*) FROM pending_history_deletion WHERE source_id = $hitomiA " +
-                        "AND manga_url = '/manga/not-a-number.html' AND chapter_url = '/c/x' AND removed_at_ms = 50",
-                ) shouldBe 1L
-                driver.scalarLong(
-                    "SELECT count(*) FROM pending_history_deletion WHERE source_id = $hitomiB " +
-                        "AND manga_url = '${canonical(111)}' AND chapter_url = '/c/1' AND removed_at_ms = 700",
-                ) shouldBe 1L
-                driver.scalarLong(
-                    "SELECT count(*) FROM pending_history_deletion WHERE source_id = 100 " +
-                        "AND manga_url = '/doujinshi/some-slug-111.html' AND removed_at_ms = 900",
-                ) shouldBe 1L
-                driver.scalarLong(
-                    "SELECT count(*) FROM pending_history_deletion WHERE source_id = $oldHitomi " +
-                        "AND manga_url = '${canonical(115)}' AND chapter_url = '/c/old' AND removed_at_ms = 60",
-                ) shouldBe 1L
-                driver.scalarLong("SELECT count(*) FROM pending_history_deletion") shouldBe 6L
 
                 // Saved searches, feeds, source-category assignments and category sync state are
                 // not moved or merged by the URL cleanup.
@@ -192,62 +175,104 @@ class HitomiCleanupMigrationTest {
     }
 
     @Test
-    fun `pending tombstone preference keys are re-keyed leaving unreadable and other sources alone`() {
+    fun `pending tombstone preference queues stay opaque and untouched`() {
         runBlocking {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
             try {
                 Database.Schema.create(driver).await()
                 val store = InMemoryPreferenceStore()
                 val syncPreferences = SyncPreferences(store)
-                syncPreferences.pendingDeletedMangaKeys.set(
-                    setOf(
-                        "$oldHitomi|/manga/old-111.html",
-                        "@12345|$hitomiA|/doujinshi/some-slug-111.html",
-                        "@999|$hitomiA|${canonical(111)}",
-                        "@500|$hitomiA|${canonical(222)}",
-                        "100|/doujinshi/some-slug-111.html",
-                        "not-a-key",
-                    ),
+                val mangaKeys = setOf(
+                    "$oldHitomi|/manga/old-111.html",
+                    "@12345|$hitomiA|/doujinshi/some-slug-111.html",
+                    "@999|$hitomiA|${canonical(111)}",
+                    "@500|$hitomiA|${canonical(222)}",
+                    "100|/doujinshi/some-slug-111.html",
+                    "not-a-key",
                 )
-                syncPreferences.pendingDeletedChapterKeys.set(
-                    setOf(
-                        "$oldHitomi|/manga/old-333.html\u001f/chapter/1",
-                        "$hitomiA|/imageset/slug-334.html\u001f/chapter/2",
-                        "$hitomiA|${canonical(335)}\u001f/chapter/3",
-                        "$hitomiA|/manga/slug-335.html\u001f/chapter/3",
-                        "100|/doujinshi/slug-336.html\u001f/chapter/4",
-                        "garbage",
-                    ),
+                val chapterKeys = setOf(
+                    "$oldHitomi|/manga/old-333.html\u001f/chapter/1",
+                    "$hitomiA|/imageset/slug-334.html\u001f/chapter/2",
+                    "$hitomiA|${canonical(335)}\u001f/chapter/3",
+                    "$hitomiA|/manga/slug-335.html\u001f/chapter/3",
+                    "100|/doujinshi/slug-336.html\u001f/chapter/4",
+                    "garbage",
+                )
+                syncPreferences.pendingDeletedMangaKeys.set(mangaKeys)
+                syncPreferences.pendingDeletedChapterKeys.set(chapterKeys)
+
+                val repository = SourceMigrationRepositoryImpl(
+                    DatabaseBindings.providesDatabase(driver),
+                    lazyOf(driver),
+                )
+                val migration = HitomiCleanupMigration(repository)
+                migration.invoke(MigrationContext(dryrun = false, previousVersion = 90)) shouldBe true
+
+                // Every entry, Hitomi or not, readable or not, keeps its exact stored encoding.
+                syncPreferences.pendingDeletedMangaKeys.get() shouldBe mangaKeys
+                syncPreferences.pendingDeletedChapterKeys.get() shouldBe chapterKeys
+
+                // A second run changes nothing either.
+                migration.invoke(MigrationContext(dryrun = false, previousVersion = 90)) shouldBe true
+                syncPreferences.pendingDeletedMangaKeys.get() shouldBe mangaKeys
+                syncPreferences.pendingDeletedChapterKeys.get() shouldBe chapterKeys
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `merge keeps the surviving row filter flags and only falls back when they are zero`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+                driver.execute(null, "DROP TRIGGER IF EXISTS insert_manga_category_update_version", 0).await()
+                driver.execute(null, "DROP TRIGGER IF EXISTS insert_manga_track_update_version", 0).await()
+
+                // Gallery 120: the surviving favourite already has filter flags. The duplicate's
+                // larger values must not be max-merged over them.
+                driver.insertManga(
+                    id = 10, sourceId = hitomiA, url = canonical(120),
+                    favoriteAt = 1000, favoriteModifiedAt = 500, notes = "",
+                    readerFlags = 1, chapterFlags = 2, coverLastModified = 0,
+                    lastModifiedAt = 100, version = 1, remoteCover = null,
+                )
+                driver.insertManga(
+                    id = 20, sourceId = hitomiA, url = "/manga/some-slug-120.html",
+                    favoriteAt = null, favoriteModifiedAt = null, notes = "",
+                    readerFlags = 8, chapterFlags = 4, coverLastModified = 0,
+                    lastModifiedAt = 100, version = 1, remoteCover = null,
+                )
+                // Gallery 121: the survivor has no flags of its own, so the duplicate's fill the gap.
+                driver.insertManga(
+                    id = 11, sourceId = hitomiA, url = canonical(121),
+                    favoriteAt = 1000, favoriteModifiedAt = 500, notes = "",
+                    readerFlags = 0, chapterFlags = 0, coverLastModified = 0,
+                    lastModifiedAt = 100, version = 1, remoteCover = null,
+                )
+                driver.insertManga(
+                    id = 21, sourceId = hitomiA, url = "/manga/some-slug-121.html",
+                    favoriteAt = null, favoriteModifiedAt = null, notes = "",
+                    readerFlags = 6, chapterFlags = 9, coverLastModified = 0,
+                    lastModifiedAt = 100, version = 1, remoteCover = null,
                 )
 
                 val repository = SourceMigrationRepositoryImpl(
                     DatabaseBindings.providesDatabase(driver),
                     lazyOf(driver),
                 )
-                val migration = HitomiCleanupMigration(repository, syncPreferences)
+                val migration = HitomiCleanupMigration(repository)
                 migration.invoke(MigrationContext(dryrun = false, previousVersion = 90)) shouldBe true
 
-                syncPreferences.pendingDeletedMangaKeys.get() shouldBe setOf(
-                    "$allHitomi|${canonical(111)}",
-                    "@12345|$hitomiA|${canonical(111)}",
-                    "@500|$hitomiA|${canonical(222)}",
-                    "100|/doujinshi/some-slug-111.html",
-                    "not-a-key",
-                )
-                syncPreferences.pendingDeletedChapterKeys.get() shouldBe setOf(
-                    "$allHitomi|${canonical(333)}\u001f/chapter/1",
-                    "$hitomiA|${canonical(334)}\u001f/chapter/2",
-                    "$hitomiA|${canonical(335)}\u001f/chapter/3",
-                    "100|/doujinshi/slug-336.html\u001f/chapter/4",
-                    "garbage",
-                )
-
-                // A second run leaves the already-normalised queues byte-for-byte identical.
-                val mangaKeys = syncPreferences.pendingDeletedMangaKeys.get()
-                val chapterKeys = syncPreferences.pendingDeletedChapterKeys.get()
-                migration.invoke(MigrationContext(dryrun = false, previousVersion = 90)) shouldBe true
-                syncPreferences.pendingDeletedMangaKeys.get() shouldBe mangaKeys
-                syncPreferences.pendingDeletedChapterKeys.get() shouldBe chapterKeys
+                driver.scalarLong("SELECT count(*) FROM manga WHERE id = 20") shouldBe 0L
+                driver.scalarLong("SELECT user_reader_flags FROM manga WHERE id = 10") shouldBe 1L
+                driver.scalarLong("SELECT user_chapter_flags FROM manga WHERE id = 10") shouldBe 2L
+                driver.scalarLong("SELECT count(*) FROM manga WHERE id = 21") shouldBe 0L
+                driver.scalarLong("SELECT user_reader_flags FROM manga WHERE id = 11") shouldBe 6L
+                driver.scalarLong("SELECT user_chapter_flags FROM manga WHERE id = 11") shouldBe 9L
             } finally {
                 driver.close()
             }

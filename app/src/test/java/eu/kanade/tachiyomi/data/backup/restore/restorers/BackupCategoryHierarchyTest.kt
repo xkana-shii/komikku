@@ -90,6 +90,7 @@ class BackupCategoryHierarchyTest {
             getCategories = getCategories,
             fetchInterval = mockk(relaxed = true),
             sourceManager = mockk(relaxed = true),
+            syncPreferences = mockk(relaxed = true),
         )
         restorer.isSync = false
 

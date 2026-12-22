@@ -5,19 +5,21 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.sync.ItemId
+import eu.kanade.tachiyomi.data.sync.LiveTombstoneKey
+import eu.kanade.tachiyomi.data.sync.PendingChapterDeletion
 import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
 import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
 import eu.kanade.tachiyomi.data.sync.SettingsRecord
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncedItem
-import eu.kanade.tachiyomi.data.sync.canonicalChapterKey
+import eu.kanade.tachiyomi.data.sync.chapterDeletionKeys
 import eu.kanade.tachiyomi.data.sync.decodeSyncedItems
 import eu.kanade.tachiyomi.data.sync.decodeSyncedSettings
 import eu.kanade.tachiyomi.data.sync.encodeEntries
 import eu.kanade.tachiyomi.data.sync.encodeSettingEntries
-import eu.kanade.tachiyomi.data.sync.mangaKeyOf
-import eu.kanade.tachiyomi.data.sync.mangaTombstoneKey
+import eu.kanade.tachiyomi.data.sync.mangaDeletionKeys
 import eu.kanade.tachiyomi.data.sync.models.SyncTriggerOptions
+import eu.kanade.tachiyomi.data.sync.parsePendingChapterDeletion
 import eu.kanade.tachiyomi.data.sync.parsePendingMangaDeletion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -107,7 +109,13 @@ class SyncPreferences(
     )
     // KUN <--
     // KUN -->
-    /** Chapter keys a source dropped, kept until the server acknowledges the tombstone. */
+    /**
+     * Chapter keys a source dropped, kept until the server acknowledges the tombstone.
+     *
+     * Each entry is a [PendingChapterDeletion] encoding (`@<atSeconds>|<key>` or a bare key written
+     * by an older build, which decodes as untimed). Keys stay opaque and are never normalized on
+     * read.
+     */
     val pendingDeletedChapterKeys = preferenceStore.getStringSet(
         Preference.appStateKey("sync_pending_deleted_chapter_keys"),
         emptySet(),
@@ -121,6 +129,15 @@ class SyncPreferences(
     val pendingDeletedMangaKeys = preferenceStore.getStringSet(
         Preference.appStateKey("sync_pending_deleted_manga_keys"),
         emptySet(),
+    )
+
+    /**
+     * Whether the one-time Hitomi repair has already quarantined the ambiguous pre-fix Hitomi
+     * manga/chapter tombstone queues. App-state only, so it never lands in a backup or a sync.
+     */
+    private val hitomiPendingQueueQuarantined = preferenceStore.getBoolean(
+        Preference.appStateKey("sync_hitomi_pending_queue_quarantined"),
+        false,
     )
 
     // The history tombstones are not kept here: they are rows of `pending_history_deletion`, so
@@ -245,6 +262,53 @@ class SyncPreferences(
 
     /** Serialises the read-modify-write of the tombstone sets so concurrent edits are not lost. */
     private val tombstoneLock = Any()
+
+    /**
+     * Keeps the newest timestamp for one tombstone key: a timed entry always beats an untimed
+     * one, and equal timestamps keep the existing entry unchanged.
+     */
+    private fun <T> MutableMap<String, T>.mergeNewest(candidate: T, atSeconds: (T) -> Long?) {
+        val key = when (candidate) {
+            is PendingChapterDeletion -> candidate.key
+            is PendingMangaDeletion -> candidate.key
+            else -> error("unexpected tombstone type")
+        }
+        val current = this[key]
+        if (current == null) {
+            this[key] = candidate
+            return
+        }
+        val currentAt = atSeconds(current) ?: Long.MIN_VALUE
+        val candidateAt = atSeconds(candidate) ?: Long.MIN_VALUE
+        if (candidateAt > currentAt) this[key] = candidate
+    }
+
+    /**
+     * Expands live row keys to the same raw/canonical tombstone key space as the pending queue and
+     * maps each target to the newest modification time seen for it (0 when the row has none).
+     */
+    private fun liveRowTimesByTombstoneKey(
+        liveRows: Collection<LiveTombstoneKey>,
+        deletionKeys: (String) -> List<String>,
+    ): Map<String, Long> {
+        val times = HashMap<String, Long>()
+        liveRows.forEach { row ->
+            val at = row.lastModifiedAt
+            deletionKeys(row.key).forEach { target ->
+                val current = times[target]
+                if (current == null || at > current) times[target] = at
+            }
+        }
+        return times
+    }
+
+    /**
+     * Whether a live row modified at this time is provably newer than a queued tombstone. A row
+     * without a positive time is never newer; an untimed tombstone counts as time 0, so only a
+     * live row that is known to have been modified after it cancels it.
+     */
+    private fun Long.isNewerThanTombstone(tombstoneAtSeconds: Long?): Boolean =
+        this > 0 && this > (tombstoneAtSeconds ?: 0L)
     // KUN <--
 
     // SY -->
@@ -315,76 +379,167 @@ class SyncPreferences(
     // KUN -->
     /**
      * Remembers the chapters a source dropped, so the next SyncYomi v2 request can tombstone them.
+     *
+     * Kept as the untimed entry point for older callers; a legacy Hitomi chapter key queues both
+     * its raw key and its canonical alias, untimed.
      */
     // KUN <--
     fun rememberDeletedChapters(keys: Collection<String>) {
         // KUN -->
-        if (keys.isEmpty() || !isSyncYomiV2()) return
-        synchronized(tombstoneLock) {
-            val incoming = keys.mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
-            val pending = pendingDeletedChapterKeys.get()
-                .mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
-            pendingDeletedChapterKeys.set(pending + incoming)
-        }
+        rememberDeletedChapters(keys.map { PendingChapterDeletion(it, null) })
         // KUN <--
     }
 
     // KUN -->
     /**
-     * The queued chapter tombstones with Hitomi identities normalized. A legacy Hitomi key is
-     * rewritten in place, idempotently, so the canonical key the server acknowledges also removes
-     * the entry an older build queued. Unreadable and non-Hitomi keys stay untouched.
+     * Remembers locally deleted chapter rows, with the action time each was deleted at.
+     *
+     * A legacy Hitomi row queues both its own raw key and its canonical alias with the same action
+     * time; a canonical Hitomi row and every non-Hitomi row queue only their own key. Entries are
+     * opaque: nothing already queued is rewritten, and unreadable entries are kept as they are.
      */
-    internal fun pendingDeletedChapters(): Set<String> {
+    internal fun rememberDeletedChapters(deletions: List<PendingChapterDeletion>) {
+        if (deletions.isEmpty() || !isSyncYomiV2()) return
+        val expanded = linkedMapOf<String, PendingChapterDeletion>()
+        deletions.forEach { deletion ->
+            chapterDeletionKeys(deletion.key).forEach { key ->
+                // Duplicate legacy and canonical inputs can carry different times for the same
+                // alias; never let the older one overwrite the newest time this device knows.
+                expanded.mergeNewest(PendingChapterDeletion(key, deletion.atSeconds)) { it.atSeconds }
+            }
+        }
+        val rememberedKeys = expanded.keys
         synchronized(tombstoneLock) {
             val pending = pendingDeletedChapterKeys.get()
-            val normalized = pending.mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
-            if (normalized != pending) pendingDeletedChapterKeys.set(normalized)
-            return normalized
+            val kept = pending.filterNot { encoded ->
+                // An unreadable entry is kept as it is: filterNot drops only an entry the predicate
+                // says to remove, so `false` preserves it.
+                val parsed = parsePendingChapterDeletion(encoded) ?: return@filterNot false
+                parsed.key in rememberedKeys
+            }
+            val newest = expanded.toMutableMap()
+            pending.forEach { encoded ->
+                val parsed = parsePendingChapterDeletion(encoded) ?: return@forEach
+                if (parsed.key in rememberedKeys) {
+                    newest.mergeNewest(parsed) { it.atSeconds }
+                }
+            }
+            val encodedIncoming = newest.values.mapTo(mutableSetOf()) { it.encode() }
+            pendingDeletedChapterKeys.set(kept.toSet() + encodedIncoming)
         }
     }
 
     /**
-     * Rewrites the pending manga and chapter tombstone queues under the tombstone lock, so a
-     * concurrent queue edit cannot be lost between the read and the write. Each queue is written
-     * back only when its rewrite actually changed it.
+     * The queued chapter deletions with their action times, decoded. An entry that cannot be read
+     * is left out; untimed legacy entries decode with a null time.
      */
-    internal fun rewritePendingTombstones(
+    internal fun pendingChapterDeletions(): List<PendingChapterDeletion> =
+        pendingDeletedChapterKeys.get().mapNotNull(::parsePendingChapterDeletion)
+
+    /**
+     * The queued chapter keys, raw and without normalization. Unreadable entries stay in the set
+     * as they are, so callers that only need the key set keep seeing the whole queue.
+     */
+    internal fun pendingDeletedChapters(): Set<String> =
+        pendingDeletedChapterKeys.get().mapTo(mutableSetOf()) { encoded ->
+            parsePendingChapterDeletion(encoded)?.key ?: encoded
+        }
+
+    /**
+     * Runs the one-time quarantine of the pending manga and chapter tombstone queues under the
+     * tombstone lock and records it with an app-state marker, so a concurrent queue edit cannot be
+     * lost and a later repair rerun no longer touches queues written by the fixed build. Each queue
+     * is written back only when its rewrite actually changed it. Returns whether it ran.
+     */
+    internal fun quarantinePreFixHitomiTombstones(
         manga: (Set<String>) -> Set<String>,
         chapters: (Set<String>) -> Set<String>,
-    ) {
+    ): Boolean {
         synchronized(tombstoneLock) {
+            if (hitomiPendingQueueQuarantined.get()) return false
             val currentManga = pendingDeletedMangaKeys.get()
             val rewrittenManga = manga(currentManga)
             if (rewrittenManga != currentManga) pendingDeletedMangaKeys.set(rewrittenManga)
             val currentChapters = pendingDeletedChapterKeys.get()
             val rewrittenChapters = chapters(currentChapters)
             if (rewrittenChapters != currentChapters) pendingDeletedChapterKeys.set(rewrittenChapters)
+            hitomiPendingQueueQuarantined.set(true)
+            return true
         }
     }
 
     /**
-     * Forgets chapters a source re-added before they were sent, so a live chapter is never tombstoned.
+     * Forgets exact chapter keys the server acknowledged, so a live chapter is never tombstoned.
+     * Matching is exact on the stored raw key: no alias normalization and no in-place rewrite.
      */
     // KUN <--
     fun forgetDeletedChapters(keys: Collection<String>) {
         // KUN -->
+        if (keys.isEmpty()) return
+        val forgotten = keys.toSet()
         synchronized(tombstoneLock) {
-            val forgottenRaw = keys.toSet()
-            val forgottenCanonical = keys.mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
             val pending = pendingDeletedChapterKeys.get()
-            val remaining = pending
-                .filterNot { existing ->
-                    existing in forgottenRaw ||
-                        (canonicalChapterKey(existing) ?: existing) in forgottenCanonical
-                }
-                .mapTo(mutableSetOf()) { canonicalChapterKey(it) ?: it }
-            if (remaining != pending) pendingDeletedChapterKeys.set(remaining)
+            val remaining = pending.filterNot { encoded ->
+                val key = parsePendingChapterDeletion(encoded)?.key ?: encoded
+                key in forgotten
+            }
+            if (remaining.size != pending.size) pendingDeletedChapterKeys.set(remaining.toSet())
         }
         // KUN <--
     }
 
     // KUN -->
+    /**
+     * Cancels every queued chapter tombstone for a local chapter that was re-added or updated:
+     * both the raw key and the canonical Hitomi alias, whichever form either side carries, so no
+     * stale alias lingers to delete a live row.
+     */
+    fun cancelDeletedChapters(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val targets = keys.flatMapTo(mutableSetOf()) { chapterDeletionKeys(it) }
+        synchronized(tombstoneLock) {
+            val pending = pendingDeletedChapterKeys.get()
+            val remaining = pending.filterNot { encoded ->
+                val parsed = parsePendingChapterDeletion(encoded)
+                if (parsed == null) {
+                    encoded in targets
+                } else {
+                    chapterDeletionKeys(parsed.key).any { it in targets }
+                }
+            }
+            if (remaining.size != pending.size) pendingDeletedChapterKeys.set(remaining.toSet())
+        }
+    }
+
+    /**
+     * Cancels a queued chapter tombstone for a live local row only when the live row is strictly
+     * newer than the deletion the tombstone records.
+     *
+     * A snapshot of live rows taken before a concurrent deletion committed still names the row with
+     * the same modification time the deletion queues, so an equal (or older) live row leaves the
+     * fresh tombstone queued. A row re-added or touched afterwards is newer and cancels the stale
+     * tombstone, raw and canonical Hitomi aliases matched on either side. An untimed tombstone
+     * counts as time 0 and an untimed live row never cancels anything, so legacy entries are only
+     * cancelled by a row known to be newer. An unreadable queued entry is left untouched.
+     *
+     * Explicit restores use [cancelDeletedChapters] instead: the user asked for that row back, so
+     * it cancels the tombstone even when the restored copy carries an older backup timestamp.
+     */
+    internal fun cancelDeletedChaptersForNewerRows(liveRows: Collection<LiveTombstoneKey>) {
+        if (liveRows.isEmpty()) return
+        val liveAtByTarget = liveRowTimesByTombstoneKey(liveRows, ::chapterDeletionKeys)
+        synchronized(tombstoneLock) {
+            val pending = pendingDeletedChapterKeys.get()
+            val remaining = pending.filterNot { encoded ->
+                val parsed = parsePendingChapterDeletion(encoded) ?: return@filterNot false
+                val liveAt = chapterDeletionKeys(parsed.key).mapNotNull(liveAtByTarget::get).maxOrNull()
+                    ?: return@filterNot false
+                liveAt.isNewerThanTombstone(parsed.atSeconds)
+            }
+            if (remaining.size != pending.size) pendingDeletedChapterKeys.set(remaining.toSet())
+        }
+    }
+
     /** The queued manga deletions, decoded; an entry that cannot be read is left out and re-sent never. */
     internal fun pendingMangaDeletions(): List<PendingMangaDeletion> =
         pendingDeletedMangaKeys.get().mapNotNull(::parsePendingMangaDeletion)
@@ -396,21 +551,80 @@ class SyncPreferences(
      * row it touched again afterwards (see `applyDeletions`); a deletion this device has no time
      * for is still queued, untimed, since dropping it would let the peer keep the manga.
      *
+     * A legacy Hitomi row queues both its own raw key and its canonical alias with the same action
+     * time; a canonical Hitomi row and every non-Hitomi row queue only their own key. Nothing
+     * already queued is normalized or rewritten in place.
+     *
      * A device with library sync disabled does not manage the server's library rows, so it must not
      * record manga tombstones either; they would delete rows it never uploaded.
      */
     internal fun rememberDeletedManga(deletions: Collection<PendingMangaDeletion>) {
         if (deletions.isEmpty() || !isSyncYomiV2() || !getSyncSettings().libraryEntries) return
-        // A legacy Hitomi key is rewritten to its canonical form so old and new queued forms match.
-        val normalized = deletions.map { deletion ->
-            val parsed = mangaKeyOf(deletion.key) ?: return@map deletion
-            PendingMangaDeletion(mangaTombstoneKey(parsed.first, parsed.second), deletion.atSeconds)
+        val expanded = linkedMapOf<String, PendingMangaDeletion>()
+        deletions.forEach { deletion ->
+            mangaDeletionKeys(deletion.key).forEach { key ->
+                // Duplicate legacy and canonical inputs can carry different times for the same
+                // alias; never let the older one overwrite the newest time this device knows.
+                expanded.mergeNewest(PendingMangaDeletion(key, deletion.atSeconds)) { it.atSeconds }
+            }
         }
-        val rememberedKeys = normalized.mapTo(mutableSetOf()) { it.key }
+        val rememberedKeys = expanded.keys
         synchronized(tombstoneLock) {
-            // A key deleted twice keeps one entry, the newest time this device knows.
-            val kept = pendingMangaDeletions().filterNot { it.key in rememberedKeys }
-            pendingDeletedMangaKeys.set((kept + normalized).mapTo(mutableSetOf()) { it.encode() })
+            // A key deleted twice keeps one entry, the newest time this device knows. Unreadable
+            // entries are preserved rather than thrown away with the replaced keys.
+            val pending = pendingDeletedMangaKeys.get()
+            val kept = pending.filterNot { encoded ->
+                // An unreadable entry is kept as it is: filterNot drops only an entry the predicate
+                // says to remove, so `false` preserves it.
+                val parsed = parsePendingMangaDeletion(encoded) ?: return@filterNot false
+                parsed.key in rememberedKeys
+            }
+            val newest = expanded.toMutableMap()
+            pending.forEach { encoded ->
+                val parsed = parsePendingMangaDeletion(encoded) ?: return@forEach
+                if (parsed.key in rememberedKeys) {
+                    newest.mergeNewest(parsed) { it.atSeconds }
+                }
+            }
+            pendingDeletedMangaKeys.set(kept.toSet() + newest.values.mapTo(mutableSetOf()) { it.encode() })
+        }
+    }
+
+    /**
+     * Cancels every queued manga tombstone for a local manga that was re-added or updated: both
+     * the raw key and the canonical Hitomi alias, whichever form either side carries.
+     */
+    fun cancelDeletedManga(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val targets = keys.flatMapTo(mutableSetOf()) { mangaDeletionKeys(it) }
+        synchronized(tombstoneLock) {
+            val pending = pendingDeletedMangaKeys.get()
+            val remaining = pending.filterNot { encoded ->
+                val parsed = parsePendingMangaDeletion(encoded) ?: return@filterNot false
+                mangaDeletionKeys(parsed.key).any { it in targets }
+            }
+            if (remaining.size != pending.size) pendingDeletedMangaKeys.set(remaining.toSet())
+        }
+    }
+
+    /**
+     * Cancels a queued manga tombstone for a live local row only when the live row is strictly
+     * newer than the deletion it records; see [cancelDeletedChaptersForNewerRows] for the exact
+     * comparison, the untimed/legacy rule and why the live sweep must not cancel an equal-time
+     * tombstone. Explicit restores use [cancelDeletedManga] instead.
+     */
+    internal fun cancelDeletedMangaForNewerRows(liveRows: Collection<LiveTombstoneKey>) {
+        if (liveRows.isEmpty()) return
+        val liveAtByTarget = liveRowTimesByTombstoneKey(liveRows, ::mangaDeletionKeys)
+        synchronized(tombstoneLock) {
+            val pending = pendingDeletedMangaKeys.get()
+            val remaining = pending.filterNot { encoded ->
+                val parsed = parsePendingMangaDeletion(encoded) ?: return@filterNot false
+                val liveAt = mangaDeletionKeys(parsed.key).mapNotNull(liveAtByTarget::get).maxOrNull()
+                    ?: return@filterNot false
+                liveAt.isNewerThanTombstone(parsed.atSeconds)
+            }
+            if (remaining.size != pending.size) pendingDeletedMangaKeys.set(remaining.toSet())
         }
     }
 
@@ -499,11 +713,8 @@ class SyncPreferences(
     fun forgetDeletedManga(keys: Collection<String>) {
         synchronized(tombstoneLock) {
             // KUN -->
-            // Compare normalized keys so the canonical key the server acknowledges removes a raw
-            // entry queued by an older build too.
-            val forgotten = keys.mapNotNullTo(mutableSetOf()) { key ->
-                mangaKeyOf(key)?.let { (sourceId, url) -> mangaTombstoneKey(sourceId, url) }
-            }
+            // Acknowledge exact raw keys only: no alias normalization and no in-place rewrite.
+            val forgotten = keys.toSet()
             // KUN <--
             val pending = pendingDeletedMangaKeys.get()
             val remaining = pending.filterNot { encoded ->

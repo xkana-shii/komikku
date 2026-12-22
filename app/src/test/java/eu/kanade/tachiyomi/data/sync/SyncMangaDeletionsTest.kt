@@ -1,12 +1,20 @@
 package eu.kanade.tachiyomi.data.sync
 
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import io.mockk.coEvery
+import io.mockk.mockk
 import komikun.hitomi.HitomiIdentity
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.history.repository.HistoryChapterEntry
+import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.sync.repository.SyncRepository
+import kotlin.time.Instant
 
 /**
  * Unified manga tombstones are observed only as absence from a full v2 snapshot. These tests pin
@@ -342,6 +350,124 @@ class SyncMangaDeletionsTest {
             ),
         )
     }
+
+    // KUN -->
+    @Test
+    fun `history prune unions urls across duplicate remote entries`() = runBlocking {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val local = listOf(localManga(id = 7L, source = delegated, url = canonical, favorite = true))
+        val history = listOf(
+            HistoryChapterEntry(100L, 7L, "/c1", Instant.fromEpochSeconds(500)),
+            HistoryChapterEntry(101L, 7L, "/c2", Instant.fromEpochSeconds(500)),
+            HistoryChapterEntry(102L, 7L, "/c3", Instant.fromEpochSeconds(500)),
+        )
+        val uploaded = listOf(
+            BackupManga(
+                source = delegated,
+                url = canonical,
+                version = 5,
+                lastModifiedAt = 100,
+                history = listOf(
+                    BackupHistory("/c1", 10),
+                    BackupHistory("/c2", 10),
+                    BackupHistory("/c3", 10),
+                ),
+            ),
+        )
+        val remote = listOf(
+            BackupManga(
+                source = delegated,
+                url = canonical,
+                version = 5,
+                lastModifiedAt = 100,
+                history = listOf(BackupHistory("/c1", 10)),
+            ),
+            BackupManga(
+                source = HitomiIdentity.OLD_SOURCE_ID,
+                url = "/doujinshi/slug-123.html",
+                version = 4,
+                lastModifiedAt = 50,
+                history = listOf(BackupHistory("/c2", 10)),
+            ),
+        )
+        val syncRepository = mockk<SyncRepository>()
+        coEvery { syncRepository.getAllManga() } returns local
+        val historyRepository = mockk<HistoryRepository>()
+        coEvery { historyRepository.getHistoryChapterEntriesByMangaIds(listOf(7L)) } returns history
+
+        assertEquals(
+            listOf(102L),
+            historyIdsMissingFromFullSnapshot(
+                full = true,
+                protocolV2 = true,
+                libraryEntries = true,
+                historySyncEnabled = true,
+                syncStart = 9_000,
+                remoteManga = remote,
+                uploadedManga = uploaded,
+                syncRepository = syncRepository,
+                historyRepository = historyRepository,
+            ),
+        )
+    }
+
+    @Test
+    fun `history prune uses the strongest duplicate uploaded entry`() = runBlocking {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val local = listOf(localManga(id = 7L, source = delegated, url = canonical, favorite = true))
+        val history = listOf(
+            HistoryChapterEntry(100L, 7L, "/c1", Instant.fromEpochSeconds(500)),
+            HistoryChapterEntry(101L, 7L, "/c2", Instant.fromEpochSeconds(500)),
+        )
+        val uploaded = listOf(
+            BackupManga(
+                source = delegated,
+                url = canonical,
+                version = 5,
+                lastModifiedAt = 100,
+                history = listOf(BackupHistory("/c1", 10), BackupHistory("/c2", 10)),
+            ),
+            // Stale duplicate placed last: associateBy would pick this one and lose the prune.
+            BackupManga(
+                source = HitomiIdentity.OLD_SOURCE_ID,
+                url = "/doujinshi/slug-123.html",
+                version = 1,
+                lastModifiedAt = 10,
+                history = listOf(BackupHistory("/c1", 10)),
+            ),
+        )
+        val remote = listOf(
+            BackupManga(
+                source = delegated,
+                url = canonical,
+                version = 5,
+                lastModifiedAt = 100,
+                history = listOf(BackupHistory("/c1", 10)),
+            ),
+        )
+        val syncRepository = mockk<SyncRepository>()
+        coEvery { syncRepository.getAllManga() } returns local
+        val historyRepository = mockk<HistoryRepository>()
+        coEvery { historyRepository.getHistoryChapterEntriesByMangaIds(listOf(7L)) } returns history
+
+        assertEquals(
+            listOf(101L),
+            historyIdsMissingFromFullSnapshot(
+                full = true,
+                protocolV2 = true,
+                libraryEntries = true,
+                historySyncEnabled = true,
+                syncStart = 9_000,
+                remoteManga = remote,
+                uploadedManga = uploaded,
+                syncRepository = syncRepository,
+                historyRepository = historyRepository,
+            ),
+        )
+    }
+    // KUN <--
 
     private fun backupManga(version: Long, modifiedAt: Long) = BackupManga(
         source = 1L,

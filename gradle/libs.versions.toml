@@ -18,9 +18,9 @@ image-decoder = "17"
 webgpuviewer = "53"
 apollo = "5.2.0"
 apollo-adapters = "0.8.0"
-metro = "1.6.0"
-metrox-viewmodel = "1.6.0"
-metrox-viewmodel-compose = "1.6.0"
+metro = "1.6.1"
+metrox-viewmodel = "1.6.1"
+metrox-viewmodel-compose = "1.6.1"
 # KMK -->
 valkyrie = "0.5.2"
 # KMK <--
@@ -122,7 +122,7 @@ sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", versi
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 kotest-assertions = "io.kotest:kotest-assertions-core:6.2.7"
-mockk = "io.mockk:mockk:1.14.12"
+mockk = "io.mockk:mockk:1.14.13"
 # KUN -->
 org-json = { module = "org.json:json", version = "20240303" }
 # KUN <--

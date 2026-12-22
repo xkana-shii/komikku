@@ -22,6 +22,8 @@ import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncResult
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
 import eu.kanade.tachiyomi.data.sync.service.WebDavSyncService
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.coalesceHitomiBackupMangas
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -36,6 +38,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.PruneCategoryReferences
 import tachiyomi.domain.category.repository.CategoryRepository
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.repository.HistoryRepository
@@ -289,6 +292,11 @@ class SyncManager(
         logcat(LogPriority.DEBUG) { "Begin create backup (full=$full)" }
         val backupManga = backupCreator.backupMangas(databaseManga, backupOptions)
             .toList()
+            // KUN -->
+            // Send one record per canonical Hitomi identity: a duplicate legacy/canonical local
+            // row would otherwise upload two entries that a peer or merge could resolve lossily.
+            .let(::coalesceHitomiBackupMangas)
+            // KUN <--
             // SY -->
             .let { if (full) it else changedSince(it, syncPreferences.lastPushedAt.get()) }
         // SY <--
@@ -437,6 +445,25 @@ class SyncManager(
         // run before the sync sends its pending tombstones.
         syncPreferences.forgetDeletedCategory(getCategories.await().map { it.uid })
         // KUN <--
+        // KUN -->
+        // A manga or chapter that is live locally again must not be tombstoned on the server
+        // either. Queued raw and canonical Hitomi tombstones for live rows are cancelled here;
+        // deleted rows are not live and stay queued. This covers every non-source re-add path
+        // (restore, import, direct insert) as well as source updates, and runs before the sync
+        // sends its pending tombstones.
+        //
+        // A queued tombstone is only cancelled when the live row is strictly newer than it: a sync
+        // run that snapshotted these rows just before a concurrent deletion queued its tombstone
+        // still sees the same time, so the fresh tombstone survives. An explicit restore cancels
+        // its own tombstones unconditionally in MangaRestorer.
+        val liveManga = syncRepository.getAllManga()
+        syncPreferences.cancelDeletedMangaForNewerRows(liveMangaTombstoneRows(liveManga))
+        val liveChapters = liveManga.map { it.id }
+            .distinct()
+            .chunked(MAX_BOUND_IDS)
+            .flatMap { ids -> chapterRepository.getChaptersByMangaIds(ids) }
+        syncPreferences.cancelDeletedChaptersForNewerRows(liveChapterTombstoneRows(liveManga, liveChapters))
+        // KUN <--
 
         // KUN -->
         // Persist the intent before the upload: if the process dies after the server accepted it,
@@ -493,6 +520,19 @@ class SyncManager(
         }
 
         // KUN -->
+        // Raw remote entries preserve the identity that carried each favorite flag for the
+        // alias-unfavorite guard; every identity decision below reads the coalesced list so
+        // duplicate canonical/legacy payload entries collapse to one canonical record. A complete
+        // v2 chapter list makes only the authoritative entry's chapters survive coalescing.
+        val completeChapterList = result.protocolV2 && syncOptions.chapters
+        val rawRemoteManga = remoteBackup.backupManga
+        val coalescedRemoteManga = coalesceHitomiBackupMangas(
+            rawRemoteManga,
+            completeChapterList = completeChapterList,
+        )
+        // KUN <--
+
+        // KUN -->
         // A v2 full response is the only one whose omissions mean deletion; `full` is the local
         // signal that the request asked for a full snapshot. A delta omits unchanged entries, so
         // its absences say nothing, and a non-library response is not about the library at all.
@@ -506,7 +546,7 @@ class SyncManager(
         ) {
             mangaIdsMissingFromFullSnapshot(
                 localManga = syncRepository.getAllManga(),
-                remoteManga = remoteBackup.backupManga,
+                remoteManga = coalescedRemoteManga,
                 // The upload built before the round trip: a local favourite that was never sent
                 // cannot have been tombstoned by the server, so it is never a deletion candidate.
                 uploadedManga = backup.backupManga,
@@ -527,7 +567,7 @@ class SyncManager(
             libraryEntries = syncOptions.libraryEntries,
             historySyncEnabled = syncOptions.history,
             syncStart = syncStart,
-            remoteManga = remoteBackup.backupManga,
+            remoteManga = coalescedRemoteManga,
             // The upload built before the round trip. Only a manga it carried, and whose copy the
             // server kept (the old per-manga shape can discard the uploaded history section), has a
             // history list on the server this device is answering for; a manga read without being
@@ -652,17 +692,19 @@ class SyncManager(
         // SY <--
 
         // KUN -->
-        // A v2 response carries each manga's complete chapter list, so a local chapter missing
-        // from it was deleted elsewhere and counts as a change to restore.
-        val completeChapterList = result.protocolV2 && syncOptions.chapters
+        // The remote list is already coalesced, so a legacy/canonical duplicate favorite is one
+        // canonical entry and cannot append two records; the raw list stays for alias safety.
+        val (filteredFavorites, nonFavorites) = filterFavoritesAndNonFavorites(
+            coalescedRemoteManga,
+            completeChapterList,
+        )
         // KUN <--
-        val (filteredFavorites, nonFavorites) = filterFavoritesAndNonFavorites(remoteBackup, completeChapterList)
         // KUN -->
         // Applying remote non-favorites unfavorites local entries. That is only meaningful when the
         // user syncs library entries; a full response lists every non-favorite manga, so running this
         // with library sync off would silently drop favorites.
         if (syncOptions.libraryEntries) {
-            updateNonFavorites(nonFavorites)
+            updateNonFavorites(nonFavorites, rawRemoteManga)
         }
         // KUN <--
         // SY -->
@@ -758,8 +800,8 @@ class SyncManager(
         // them; clearing them here additionally keeps the cached payload honest for any path that
         // does not, instead of re-applying the server's copy as if it were a local change.
         //
-        // `newSyncData.backupManga` holds the same instances as `remoteBackup.backupManga`, so this
-        // mutates those too. It must run only after the upload; nothing below reads the cleared
+        // `newSyncData.backupManga` holds the coalesced remote instances, so this mutates
+        // those too. It must run only after the upload; nothing below reads the cleared
         // fields (the change checks look at list sizes and the category/preference sections, and the
         // restore is what consumes this payload).
         if (forcePushV2) {
@@ -1244,8 +1286,8 @@ class SyncManager(
      * and the second list contains non-favorite manga.
      */
     private suspend fun filterFavoritesAndNonFavorites(
-        backup: Backup,
         // KUN -->
+        remoteMangaList: List<BackupManga>,
         completeChapterList: Boolean,
         // KUN <--
     ): Pair<List<BackupManga>, List<BackupManga>> {
@@ -1260,7 +1302,7 @@ class SyncManager(
 
             logcat(LogPriority.DEBUG, logTag) { "Starting to filter favorites and non-favorites from backup data." }
 
-            backup.backupManga.forEach { remoteManga ->
+            remoteMangaList.forEach { remoteManga ->
                 val compositeKey = normalizedRemoteMangaKey(remoteManga)
                 val localManga = localMangaMap[compositeKey]
                 // KUN <--
@@ -1308,16 +1350,41 @@ class SyncManager(
      * Updates the non-favorite manga in the local database with their favorite status from the backup.
      * @param nonFavorites the list of non-favorite BackupManga objects from the backup.
      */
-    private suspend fun updateNonFavorites(nonFavorites: List<BackupManga>) {
+    // KUN -->
+    internal suspend fun updateNonFavorites(
+        nonFavorites: List<BackupManga>,
+        rawRemoteManga: List<BackupManga>,
+    ) {
+        // KUN <--
         val localMangaList = getAllMangaFromDB()
 
         // KUN -->
         val localMangaMap = localMangaIndexByNormalizedKey(localMangaList)
+        val rawNonFavoritesByKey = rawRemoteManga
+            .filter { !it.favorite }
+            .groupBy { normalizedMangaKey(it.source, it.url) }
 
         nonFavorites.forEach { nonFavorite ->
             val key = normalizedRemoteMangaKey(nonFavorite)
             localMangaMap[key]?.let { localManga ->
                 if (localManga.favorite != nonFavorite.favorite) {
+                    // KUN -->
+                    // A legacy Hitomi alias non-favorite must not clear a live canonical favorite:
+                    // only an entry that already carried the canonical identity may unfavorite it.
+                    val rawNonFavorites = rawNonFavoritesByKey[key].orEmpty()
+                    if (rawNonFavorites.none { raw ->
+                            nonFavoriteUnfavoriteAllowed(
+                                remoteSource = raw.source,
+                                remoteUrl = raw.url,
+                                localSource = localManga.source,
+                                localUrl = localManga.url,
+                                localFavorite = localManga.favorite,
+                            )
+                        }
+                    ) {
+                        return@let
+                    }
+                    // KUN <--
                     val remoteFavTime = nonFavorite.favoriteModifiedAt
                     val localFavTime = localManga.favoriteModifiedAt
                     val shouldUnfavorite = when {
@@ -1410,6 +1477,9 @@ class SyncManager(
     }
 
     companion object {
+        // KUN -->
+        private const val MAX_BOUND_IDS = 500
+        // KUN <--
         private val NON_SYNCABLE_PREFERENCE_KEYS = setOf(
             "categorized_display",
             // Local unmapped category IDs
@@ -1562,5 +1632,52 @@ internal fun localMangaIndexByNormalizedKey(manga: List<Manga>): Map<Pair<Long, 
 internal fun normalizedRemoteMangaKey(manga: BackupManga): Pair<Long, String> {
     manga.normalizeHitomiIdentity()
     return normalizedMangaKey(manga.source, manga.url)
+}
+
+/**
+ * Whether a raw remote non-favorite entry may clear the matched local favorite.
+ *
+ * A Hitomi legacy alias (old in-app id or non-canonical URL) must never unfavorite a live
+ * canonical local favorite; an unfavorite is only authoritative when the remote entry already
+ * carried the canonical identity, or the local row is not that live canonical favorite. Every
+ * non-Hitomi entry keeps its exact unfavorite behavior.
+ */
+internal fun nonFavoriteUnfavoriteAllowed(
+    remoteSource: Long,
+    remoteUrl: String,
+    localSource: Long,
+    localUrl: String,
+    localFavorite: Boolean,
+): Boolean {
+    if (!HitomiIdentity.isHitomiSourceId(remoteSource)) return true
+    val (canonicalSource, canonicalUrl) = HitomiIdentity.normalizeIdentity(remoteSource, remoteUrl)
+    val remoteIsCanonical = remoteSource == canonicalSource && remoteUrl == canonicalUrl
+    if (remoteIsCanonical) return true
+    val localIsLiveCanonical = localFavorite &&
+        localSource == canonicalSource &&
+        localUrl == canonicalUrl
+    return !localIsLiveCanonical
+}
+
+/**
+ * The live local manga rows as tombstone keys with their own modification times.
+ * `SyncPreferences.cancelDeletedMangaForNewerRows` expands each key to raw and canonical Hitomi
+ * aliases and cancels only a queued tombstone this row is strictly newer than, so a fresh deletion
+ * tombstone is never lost to a pre-deletion snapshot.
+ */
+internal fun liveMangaTombstoneRows(mangas: List<Manga>): List<LiveTombstoneKey> =
+    mangas.map { LiveTombstoneKey(mangaTombstoneKey(it.source, it.url), it.lastModifiedAt) }
+
+/**
+ * The live local chapter rows as tombstone keys with their own modification times, built from the
+ * owning manga's row identity. `SyncPreferences.cancelDeletedChaptersForNewerRows` expands each key
+ * to raw and canonical Hitomi aliases and cancels only an older queued tombstone.
+ */
+internal fun liveChapterTombstoneRows(mangas: List<Manga>, chapters: List<Chapter>): List<LiveTombstoneKey> {
+    val mangaById = mangas.associateBy { it.id }
+    return chapters.mapNotNull { chapter ->
+        val manga = mangaById[chapter.mangaId] ?: return@mapNotNull null
+        LiveTombstoneKey(chapterTombstoneKey(manga.source, manga.url, chapter.url), chapter.lastModifiedAt)
+    }
 }
 // KUN <--

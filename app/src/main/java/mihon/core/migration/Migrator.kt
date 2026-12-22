@@ -17,9 +17,14 @@ object Migrator {
         migrations: List<Migration>,
         dryrun: Boolean = false,
         onMigrationComplete: () -> Unit,
+        // KUN -->
+        onMigrationApplied: (Int) -> Unit = {},
+        // KUN <--
     ) {
         val migrationContext = MigrationContext(dryrun, old)
-        val migrationJobFactory = MigrationJobFactory(migrationContext, scope)
+        // KUN -->
+        val migrationJobFactory = MigrationJobFactory(migrationContext, scope, onMigrationApplied)
+        // KUN <--
         val migrationStrategyFactory = MigrationStrategyFactory(migrationJobFactory, onMigrationComplete)
         val strategy = migrationStrategyFactory.create(old, new)
         result = strategy(migrations)

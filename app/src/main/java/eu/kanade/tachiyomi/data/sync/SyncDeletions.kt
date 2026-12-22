@@ -80,6 +80,10 @@ internal data class ChapterTombstone(
     val sourceId: Long,
     val mangaUrl: String,
     val chapterUrl: String,
+    // KUN -->
+    /** The action time in Unix seconds when the server sent one; null when absent. */
+    val atSeconds: Long? = null,
+    // KUN <--
 )
 
 /**
@@ -122,9 +126,9 @@ internal fun mangaKeyOf(key: String): Pair<Long, String>? {
     if (separator <= 0 || separator == key.lastIndex) return null
     val sourceId = key.substring(0, separator).toLongOrNull() ?: return null
     // KUN -->
-    // Match the canonical identity so a legacy Hitomi URL or the old in-app id tombstones the
-    // same row as the canonical key. Non-Hitomi keys are unchanged.
-    return HitomiIdentity.normalizeIdentity(sourceId, key.substring(separator + 1))
+    // Keys are opaque: return the raw parts untouched. Hitomi legacy aliases are never matched
+    // against canonical rows; a local deletion queues its explicit canonical alias separately.
+    return sourceId to key.substring(separator + 1)
     // KUN <--
 }
 
@@ -135,15 +139,6 @@ internal fun chapterKeyOf(key: String): ChapterTombstone? {
     val (sourceId, mangaUrl) = mangaKeyOf(key.substring(0, separator)) ?: return null
     return ChapterTombstone(sourceId, mangaUrl, key.substring(separator + 1))
 }
-
-// KUN -->
-/**
- * The canonical form of a chapter tombstone key: a Hitomi manga part is normalized while the
- * chapter URL stays untouched. Unreadable keys return null so callers keep them as they are.
- */
-internal fun canonicalChapterKey(key: String): String? =
-    chapterKeyOf(key)?.let { chapterTombstoneKey(it.sourceId, it.mangaUrl, it.chapterUrl) }
-// KUN <--
 
 /** `uid:<uid>` or `name:<name>`, or null when the key is not one this client understands. */
 internal fun categoryKeyOf(key: String): CategoryTombstone? = when {
@@ -190,9 +185,16 @@ internal fun deletionPlan(deletions: List<BackupDeletedItem>): DeletionPlan {
                     ?.let { (sourceId, url) -> manga += MangaTombstone(sourceId, url, item.at.takeIf { at -> at > 0 }) }
                     ?: unreadableKey(item)
 
-            TOMBSTONE_CHAPTER -> chapterKeyOf(item.key)?.let { chapters += it } ?: unreadableKey(item)
+            // KUN -->
+            TOMBSTONE_CHAPTER ->
+                chapterKeyOf(item.key)
+                    ?.let { chapters += it.copy(atSeconds = item.at.takeIf { at -> at > 0 }) }
+                    ?: unreadableKey(item)
             TOMBSTONE_HISTORY ->
-                chapterKeyOf(item.key)?.let { history += HistoryDeletion(it, item.at) } ?: unreadableKey(item)
+                chapterKeyOf(item.key)?.let {
+                    history += HistoryDeletion(it, item.at.takeIf { at -> at > 0 } ?: 0)
+                } ?: unreadableKey(item)
+            // KUN <--
 
             TOMBSTONE_CATEGORY -> categoryKeyOf(item.key)?.let { categories += it } ?: unreadableKey(item)
             TOMBSTONE_SAVED_SEARCH -> savedSearchKeyOf(item.key)?.let { savedSearches += it } ?: unreadableKey(item)
@@ -278,7 +280,8 @@ internal suspend fun applyDeletions(
     val needsLocalManga = plan.manga.isNotEmpty() || plan.chapters.isNotEmpty() || plan.history.isNotEmpty()
     val localMangaByKey = if (needsLocalManga) {
         // KUN -->
-        syncRepository.getAllManga().associateBy { normalizedMangaKey(it.source, it.url) }
+        // Index by the raw identity: a tombstone matches only the exact `(source, url)` row it names.
+        syncRepository.getAllManga().associateBy { it.source to it.url }
         // KUN <--
     } else {
         emptyMap()
@@ -287,13 +290,22 @@ internal suspend fun applyDeletions(
     if (librarySyncEnabled) {
         plan.manga.forEach { tombstone ->
             // KUN -->
-            val manga = localMangaByKey[normalizedMangaKey(tombstone.sourceId, tombstone.url)]
+            val manga = localMangaByKey[tombstone.sourceId to tombstone.url]
                 ?: return@forEach
-            // KUN <--
-            // A tombstone without a time cannot be compared with the row, and a row modified at or
-            // after the removal is not the row the peer deleted: it was touched again here (re-added,
-            // edited) since. Both keep the row.
-            val at = tombstone.atSeconds ?: return@forEach
+            val isHitomi = HitomiIdentity.isHitomiSourceId(tombstone.sourceId)
+            // A tombstone without a usable time cannot outrank a row; for the Hitomi family it is
+            // always a no-op, since a legacy alias can never be compared on identity alone.
+            val at = tombstone.atSeconds
+            if (at == null || at <= 0) {
+                if (isHitomi) {
+                    logcat(LOG_TAG, LogPriority.DEBUG) {
+                        "Ignoring untimed Hitomi manga tombstone for ${tombstone.url}"
+                    }
+                }
+                return@forEach
+            }
+            // A row modified at or after the removal is not the row the peer deleted: it was
+            // touched again here (re-added, edited) since. Both keep the row.
             if (manga.lastModifiedAt.isNotOlderThan(at)) {
                 logcat(LOG_TAG, LogPriority.DEBUG) {
                     "Keeping ${manga.url}: it is not older than the tombstone at $at"
@@ -302,6 +314,7 @@ internal suspend fun applyDeletions(
             }
             logcat(LOG_TAG, LogPriority.DEBUG) { "Deleting ${manga.url}: the delta tombstoned it" }
             deleteManga(manga)
+            // KUN <--
         }
     } else if (plan.manga.isNotEmpty()) {
         skipped += TOMBSTONE_MANGA
@@ -313,7 +326,30 @@ internal suspend fun applyDeletions(
         localMangaByKey = localMangaByKey,
         chapterRepository = chapterRepository,
     )
-    val chapterRows = plan.chapters.distinct().mapNotNull { chapterRowByKey[it] }
+    // KUN -->
+    val chapterRows = plan.chapters.distinct().mapNotNull { tombstone ->
+        val chapter = chapterRowByKey[tombstone] ?: return@mapNotNull null
+        if (HitomiIdentity.isHitomiSourceId(tombstone.sourceId)) {
+            // A Hitomi chapter tombstone only applies when it carries a time newer than the local
+            // chapter row; an untimed one is a no-op. Non-Hitomi chapter tombstones keep their
+            // existing untimed delete-on-exact-match behaviour.
+            val at = tombstone.atSeconds
+            if (at == null || at <= 0) {
+                logcat(LOG_TAG, LogPriority.DEBUG) {
+                    "Ignoring untimed Hitomi chapter tombstone for ${tombstone.mangaUrl}"
+                }
+                return@mapNotNull null
+            }
+            if (chapter.lastModifiedAt.isNotOlderThan(at)) {
+                logcat(LOG_TAG, LogPriority.DEBUG) {
+                    "Keeping chapter ${chapter.url}: it is not older than the tombstone at $at"
+                }
+                return@mapNotNull null
+            }
+        }
+        chapter
+    }
+    // KUN <--
 
     // One history read serves the reset below and the chapter gate: `history.chapter_id` cascades
     // with its chapter row, so a chapter that has one cannot be deleted while history sync is off.
@@ -363,8 +399,22 @@ internal suspend fun applyDeletions(
             // `at` is Unix seconds, and so is the `modified_at` the server compares: it truncates the
             // uploaded `read_at` to whole seconds and drops the row when `modified_at <= at`. A read
             // therefore only outlives the tombstone in a later second.
-            val kept = tombstone.atSeconds > 0 && readAt.toEpochMilliseconds() / 1000 > tombstone.atSeconds
-            if (kept) null else history.id
+            // KUN -->
+            val readAtSeconds = readAt.toEpochMilliseconds() / 1000
+            if (HitomiIdentity.isHitomiSourceId(tombstone.chapter.sourceId)) {
+                val at = tombstone.atSeconds
+                if (at <= 0) {
+                    logcat(LOG_TAG, LogPriority.DEBUG) {
+                        "Ignoring untimed Hitomi history tombstone for ${tombstone.chapter.mangaUrl}"
+                    }
+                    return@mapNotNull null
+                }
+                if (readAtSeconds <= at) history.id else null
+            } else {
+                val kept = tombstone.atSeconds > 0 && readAtSeconds > tombstone.atSeconds
+                if (kept) null else history.id
+            }
+            // KUN <--
         }.distinct()
         if (historyIds.isNotEmpty()) {
             logcat(LOG_TAG, LogPriority.DEBUG) {
@@ -457,7 +507,7 @@ private suspend fun resolveChapterRows(
     if (keys.isEmpty()) return emptyMap()
     // KUN -->
     val localMangaIdByKey = keys.distinct()
-        .associateWith { localMangaByKey[normalizedMangaKey(it.sourceId, it.mangaUrl)]?.id }
+        .associateWith { localMangaByKey[it.sourceId to it.mangaUrl]?.id }
     // KUN <--
     val mangaIds = localMangaIdByKey.values.filterNotNull().distinct()
     if (mangaIds.isEmpty()) return emptyMap()

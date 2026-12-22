@@ -4,6 +4,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
@@ -134,9 +135,11 @@ class SyncServiceMergeTest {
         merged.source shouldBe delegated
         merged.url shouldBe canonical
         merged.version shouldBe 5
-        // Both sides of the merge converge on the canonical identity.
+        // KUN -->
+        // Coalescing copies the entries: the legacy input stays untouched and the result converges.
         local.url shouldBe canonical
-        remote.url shouldBe canonical
+        remote.url shouldBe "/doujinshi/slug-123.html"
+        // KUN <--
     }
 
     @Test
@@ -161,8 +164,10 @@ class SyncServiceMergeTest {
         merged.source shouldBe delegated
         merged.url shouldBe canonical
         merged.version shouldBe 5
-        local.url shouldBe canonical
+        // KUN -->
+        local.url shouldBe "/manga/legacy-slug-123.html"
         remote.url shouldBe canonical
+        // KUN <--
     }
 
     @Test
@@ -235,6 +240,85 @@ class SyncServiceMergeTest {
         merged.source shouldBe 42
         merged.url shouldBe "/doujinshi/slug-123.html"
         merged.version shouldBe 5
+    }
+
+    @Test
+    fun `duplicate local and remote hitomi entries coalesce without dropping chapters`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val legacy = "/doujinshi/slug-123.html"
+        val localCanonical = BackupManga(
+            source = delegated,
+            url = canonical,
+            title = "Local live",
+            version = 5,
+            lastModifiedAt = 100,
+        ).apply {
+            favorite = true
+            favoriteModifiedAt = 100
+            chapters = listOf(
+                BackupChapter(
+                    url = "/c1",
+                    name = "/c1",
+                    read = true,
+                    version = 5,
+                    lastModifiedAt = 100,
+                ),
+            )
+        }
+        val localLegacy = BackupManga(
+            source = HitomiIdentity.OLD_SOURCE_ID,
+            url = legacy,
+            title = "Local stale",
+            version = 2,
+            lastModifiedAt = 20,
+        ).apply {
+            favorite = false
+            favoriteModifiedAt = 50
+            chapters = listOf(
+                BackupChapter(url = "/c2", name = "/c2", version = 2, lastModifiedAt = 20),
+            )
+        }
+        val remoteLegacy = BackupManga(
+            source = HitomiIdentity.OLD_SOURCE_ID,
+            url = legacy,
+            title = "Remote legacy",
+            version = 4,
+            lastModifiedAt = 40,
+        ).apply {
+            favorite = true
+            favoriteModifiedAt = 80
+            chapters = listOf(
+                BackupChapter(url = "/c3", name = "/c3", version = 4, lastModifiedAt = 40),
+            )
+        }
+        val remoteCanonical = BackupManga(
+            source = delegated,
+            url = canonical,
+            title = "Remote canonical",
+            version = 3,
+            lastModifiedAt = 30,
+        ).apply {
+            favorite = true
+            favoriteModifiedAt = 70
+            chapters = listOf(
+                BackupChapter(url = "/c1", name = "/c1", read = false, version = 1, lastModifiedAt = 10),
+            )
+        }
+
+        val merged = service.merge(
+            local = Backup(backupManga = listOf(localCanonical, localLegacy), backupCategories = categories),
+            remote = Backup(backupManga = listOf(remoteLegacy, remoteCanonical), backupCategories = categories),
+        ).backup!!.backupManga
+
+        merged.size shouldBe 1
+        val manga = merged.single()
+        manga.source shouldBe delegated
+        manga.url shouldBe canonical
+        // Local won the merge (version 5 vs 4); duplicate chapters on both sides survive.
+        manga.version shouldBe 5L
+        manga.title shouldBe "Local live"
+        manga.chapters.map { it.url } shouldContainExactly listOf("/c1", "/c2", "/c3")
     }
 
     // KUN -->

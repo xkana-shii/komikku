@@ -1,6 +1,7 @@
 // KUN -->
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.backup.model.RestoredManga
 import tachiyomi.domain.backup.repository.RestoreRepository
 import tachiyomi.domain.category.interactor.GetCategories
@@ -54,6 +56,7 @@ class MangaRestorerTest {
             getCategories = getCategories,
             fetchInterval = fetchInterval,
             sourceManager = sourceManager,
+            syncPreferences = SyncPreferences(InMemoryPreferenceStore()),
         )
         restorer.isSync = isSync
         return restorer

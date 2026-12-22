@@ -376,6 +376,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 applied.set(target)
                 // KUN <--
             },
+            // KUN -->
+            // Persist each normal migration as it succeeds: a later failure stops the run, so the
+            // stored version records the last contiguous success and the failed migration is
+            // retried on the next launch instead of being skipped by `old >= new`.
+            onMigrationApplied = { version ->
+                logcat { "Updating last migration version to $version" }
+                applied.set(version)
+            },
+            // KUN <--
         )
     }
 
