@@ -70,6 +70,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
+import tachiyomi.presentation.core.components.material.IconButtonTokens
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
@@ -118,6 +119,7 @@ internal fun LazyListScope.updatesUiItems(
     onUpdateSelected: (UpdatesItem, /* KMK --> */ UpdateSelectionOptions /* KMK <-- */) -> Unit,
     onClickCover: (UpdatesItem) -> Unit,
     onClickUpdate: (UpdatesItem) -> Unit,
+    onClickUnreadableUpdate: (UpdatesItem) -> Unit,
     onDownloadChapter: (List<UpdatesItem>, ChapterDownloadAction) -> Unit,
     // KMK -->
     updateSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
@@ -166,11 +168,16 @@ internal fun LazyListScope.updatesUiItems(
                     exit = fadeOut() + shrinkVertically(),
                 ) {
                     // KMK <--
+                    // KNS -->
+                    val readable = updatesItem.downloadStateProvider() == Download.State.DOWNLOADED ||
+                        !updatesItem.update.contentAccess.isLockedAt(now)
+                    // KNS <--
                     UpdatesUiItem(
                         modifier = Modifier.animateItemFastScroll(),
                         update = updatesItem.update,
                         // KNS -->
                         now = now,
+                        readable = readable,
                         // KNS <--
                         selected = updatesItem.selected,
                         readProgress = updatesItem.update.lastPageRead
@@ -213,6 +220,9 @@ internal fun LazyListScope.updatesUiItems(
                                     ),
                                     // KMK <--
                                 )
+                                // KNS -->
+                                !readable -> onClickUnreadableUpdate(updatesItem)
+                                // KNS <--
                                 else -> onClickUpdate(updatesItem)
                             }
                         },
@@ -245,6 +255,7 @@ internal fun LazyListScope.updatesUiItems(
 private fun UpdatesUiItem(
     update: UpdatesWithRelations,
     now: Instant,
+    readable: Boolean,
     selected: Boolean,
     readProgress: String?,
     onClick: () -> Unit,
@@ -278,6 +289,7 @@ private fun UpdatesUiItem(
         getSwipeAction(
             action = updateSwipeStartAction,
             read = update.read,
+            readable = readable,
             bookmark = update.bookmark,
             downloadState = downloadStateProvider(),
             background = swipeBackground,
@@ -288,6 +300,7 @@ private fun UpdatesUiItem(
         getSwipeAction(
             action = updateSwipeEndAction,
             read = update.read,
+            readable = readable,
             bookmark = update.bookmark,
             downloadState = downloadStateProvider(),
             background = swipeBackground,
@@ -462,14 +475,24 @@ private fun UpdatesUiItem(
                 )
             }
             // KMK <--
-
-            ChapterDownloadIndicator(
-                enabled = onDownloadChapter != null,
-                modifier = Modifier.padding(start = 4.dp),
-                downloadStateProvider = downloadStateProvider,
-                downloadProgressProvider = downloadProgressProvider,
-                onClick = { onDownloadChapter?.invoke(it) },
-            )
+            // KNS -->
+            if (readable) {
+                ChapterDownloadIndicator(
+                    enabled = onDownloadChapter != null,
+                    modifier = Modifier.padding(start = 4.dp),
+                    downloadStateProvider = downloadStateProvider,
+                    downloadProgressProvider = downloadProgressProvider,
+                    onClick = { onDownloadChapter?.invoke(it) },
+                )
+            } else {
+                // Keeps the row aligned where the download indicator would be
+                Spacer(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .size(IconButtonTokens.StateLayerSize),
+                )
+            }
+            // KNS <--
         }
     }
 }

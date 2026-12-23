@@ -127,6 +127,7 @@ fun ChapterListDialog(
                     // KNS -->
                     contentAccess = chapterItem.chapter.contentAccess,
                     now = now,
+                    readable = true,
                     // KNS <--
                     // KUN -->
                     thumbnail = null,

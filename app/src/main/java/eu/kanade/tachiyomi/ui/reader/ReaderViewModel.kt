@@ -469,7 +469,19 @@ class ReaderViewModel(
                     this
                 }
             }
-            .map(::ReaderChapter)
+            .toReaderChapters(manga)
+    }
+
+    private fun List<Chapter>.toReaderChapters(manga: Manga): List<ReaderChapter> {
+        val now = Clock.System.now()
+        val readable = map { downloadManager.isChapterReadable(it, manga, now) }
+        return mapIndexed { index, chapter ->
+            ReaderChapter(
+                loadedChapter = chapter,
+                lockedPrevChapter = getOrNull(index - 1)?.takeIf { !readable[index - 1] },
+                lockedNextChapter = getOrNull(index + 1)?.takeIf { !readable[index + 1] },
+            )
+        }
     }
 
     var incognitoMode: Boolean = false
@@ -626,8 +638,8 @@ class ReaderViewModel(
         val chapterPos = chapterList.indexOf(chapter)
         val newChapters = ViewerChapters(
             chapter,
-            chapterList.getOrNull(chapterPos - 1),
-            chapterList.getOrNull(chapterPos + 1),
+            chapterList.getOrNull(chapterPos - 1)?.takeIf { chapter.lockedPrevChapter == null },
+            chapterList.getOrNull(chapterPos + 1)?.takeIf { chapter.lockedNextChapter == null },
         )
         preloadNextChapterAfter(newChapters)
 
@@ -842,13 +854,16 @@ class ReaderViewModel(
             )
             if (!isNextChapterDownloaded) return@launchIO
 
+            val now = Clock.System.now()
             val chaptersToDownload = getNextChapters.await(manga.id, nextChapter.id).run {
                 if (readerPreferences.skipDupe.get()) {
                     removeDuplicates(nextChapter)
                 } else {
                     this
                 }
-            }.take(downloadAheadAmount)
+            }
+                .filterNot { it.contentAccess.isLockedAt(now) }
+                .take(downloadAheadAmount)
 
             // KMK -->
             chaptersToDownload.groupBy { it.mangaId }.forEach { (mangaId, chapters) ->

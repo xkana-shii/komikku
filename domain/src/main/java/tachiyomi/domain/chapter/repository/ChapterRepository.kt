@@ -45,6 +45,10 @@ interface ChapterRepository {
     ): List<LiveChapterTombstoneRow>
     // KUN <--
 
+    suspend fun getLockedUnreadLibraryChapters(): List<Chapter>
+
+    fun getLockedUnreadLibraryChaptersAsFlow(): Flow<List<Chapter>>
+
     suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary
 
     suspend fun getScanlatorsByMangaId(mangaId: Long): List<String>

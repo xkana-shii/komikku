@@ -19,6 +19,7 @@ import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.fastFilterNot
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.chapter.interactor.GetLibraryUnreadCounts
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.manga.interactor.SmartSearchMerge
 import eu.kanade.domain.manga.interactor.UpdateManga
@@ -165,6 +166,7 @@ class LibraryViewModel(
     private val getNextChapters: GetNextChapters,
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val getBookmarkedChaptersByMangaId: GetBookmarkedChaptersByMangaId,
+    private val getLibraryUnreadCounts: GetLibraryUnreadCounts,
     private val setReadStatus: SetReadStatus,
     private val updateManga: UpdateManga,
     private val setMangaCategories: SetMangaCategories,
@@ -581,7 +583,7 @@ class LibraryViewModel(
         }
 
         val filterFnUnread: (LibraryItem) -> Boolean = {
-            applyFilter(filterUnread) { it.libraryManga.unreadCount > 0 }
+            applyFilter(filterUnread) { it.unreadCount > 0 }
         }
 
         val filterFnStarted: (LibraryItem) -> Boolean = {
@@ -943,9 +945,12 @@ class LibraryViewModel(
             sourceManager.sources,
             // KUN <--
             // KNS -->
-            libraryPreferences.smartScanlatorMerge.changes(),
+            combine(
+                libraryPreferences.smartScanlatorMerge.changes(),
+                getLibraryUnreadCounts.subscribeLockedUnreadChapters(),
+            ) { smartMerge, lockedUnread -> smartMerge to lockedUnread },
             // KNS <--
-        ) { rawLibraryManga, preferences, _, loadedSources, globalSmartMerge ->
+        ) { rawLibraryManga, preferences, _, loadedSources, (globalSmartMerge, lockedUnreadChapters) ->
             // KNS -->
             val libraryManga = libraryVisibleCounts.apply(rawLibraryManga, globalSmartMerge)
             // KNS <--
@@ -960,6 +965,7 @@ class LibraryViewModel(
                 }
             // KUN <--
             val downloadCounts = downloadManager.getDownloadCounts(libraryManga.map { it.manga })
+            val unreadCounts = getLibraryUnreadCounts.count(libraryManga, lockedUnreadChapters)
             libraryManga.map { manga ->
                 // SY -->
                 val downloadCount = if (manga.manga.source == MERGED_SOURCE_ID) {
@@ -976,12 +982,17 @@ class LibraryViewModel(
                 }
                 // SY <--
                 val source = sources.getValue(manga.manga.source)
+                // KNS -->
+                val unreadCount = unreadCounts.getValue(manga.id)
+                // KNS <--
                 LibraryItem(
                     libraryManga = manga,
                     // SY -->
                     downloadCount = downloadCount,
                     // SY <--
-                    unreadCount = manga.unreadCount,
+                    // KNS -->
+                    unreadCount = unreadCount,
+                    // KNS <--
                     isLocal = manga.manga.isLocal(),
                     // KUN --> matches are case-insensitive, so store the lowercased name like Mihon
                     sourceName = source.name.lowercase(),
@@ -999,7 +1010,7 @@ class LibraryViewModel(
                             0
                         },
                         unreadCount = if (preferences.unreadBadge) {
-                            manga.unreadCount
+                            unreadCount
                         } else {
                             0
                         },

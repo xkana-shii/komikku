@@ -4,6 +4,9 @@ SELECT
     M.*,
     coalesce(C.total, 0) AS totalCount,
     coalesce(C.readCount, 0) AS readCount,
+    -- KNS -->
+    coalesce(C.lockedUnreadCount, 0) AS lockedUnreadCount,
+    -- KNS <--
     C.latestUpload AS latestUpload,
     C.fetchedAt AS chapterFetchedAt,
     -- Joining history to every chapter is the slowest part of the query, and only entries with excluded
@@ -54,6 +57,18 @@ LEFT JOIN (
         chapter.manga_id,
         count(*) AS total,
         sum(user_read) AS readCount,
+        -- KNS -->
+        -- Read back like ContentAccess.of: anything but open, unlocked or a passed schedule is locked
+        sum(
+            user_read = 0
+            AND remote_content_access NOT IN (0, 1)
+            AND (
+                remote_content_access != 3
+                OR remote_unlock_at IS NULL
+                OR remote_unlock_at > CAST(strftime('%s', 'now') AS INTEGER) * 1000
+            )
+        ) AS lockedUnreadCount,
+        -- KNS <--
         max(chapter.remote_date_upload) AS latestUpload,
         max(chapter.state_date_fetch) AS fetchedAt,
         sum(user_bookmark) AS bookmarkCount,
@@ -92,6 +107,9 @@ SELECT
     M.*,
     coalesce(C.total, 0) AS totalCount,
     coalesce(C.readCount, 0) AS readCount,
+    -- KNS -->
+    coalesce(C.lockedUnreadCount, 0) AS lockedUnreadCount,
+    -- KNS <--
     C.latestUpload AS latestUpload,
     C.fetchedAt AS chapterFetchedAt,
     -- KUN -->
@@ -181,6 +199,10 @@ LEFT JOIN(
                 ELSE NULL
             END AS chapter_number,
             chapter.remote_date_upload,
+            -- KNS -->
+            chapter.remote_content_access,
+            chapter.remote_unlock_at,
+            -- KNS <--
             chapter.state_date_fetch,
             chapter.user_read,
             chapter.user_bookmark,
@@ -217,6 +239,18 @@ LEFT JOIN(
         base.merge_id,
         count(*) AS total,
         sum(base.user_read) AS readCount,
+        -- KNS -->
+        -- Read back like ContentAccess.of: anything but open, unlocked or a passed schedule is locked
+        sum(
+            base.user_read = 0
+            AND base.remote_content_access NOT IN (0, 1)
+            AND (
+                base.remote_content_access != 3
+                OR base.remote_unlock_at IS NULL
+                OR base.remote_unlock_at > CAST(strftime('%s', 'now') AS INTEGER) * 1000
+            )
+        ) AS lockedUnreadCount,
+        -- KNS <--
         max(base.remote_date_upload) AS latestUpload,
         max(base.state_date_fetch) AS fetchedAt,
         sum(base.user_bookmark) AS bookmarkCount,
@@ -270,6 +304,9 @@ SELECT
     M.*,
     coalesce(C.total, 0) AS totalCount,
     coalesce(C.readCount, 0) AS readCount,
+    -- KNS -->
+    coalesce(C.lockedUnreadCount, 0) AS lockedUnreadCount,
+    -- KNS <--
     C.latestUpload AS latestUpload,
     C.fetchedAt AS chapterFetchedAt,
     CASE WHEN EXISTS (SELECT 0 FROM excluded_scanlator WHERE excluded_scanlator.manga_id = M.id)
@@ -311,6 +348,18 @@ LEFT JOIN (
         chapter.manga_id,
         count(*) AS total,
         sum(user_read) AS readCount,
+        -- KNS -->
+        -- Read back like ContentAccess.of: anything but open, unlocked or a passed schedule is locked
+        sum(
+            user_read = 0
+            AND remote_content_access NOT IN (0, 1)
+            AND (
+                remote_content_access != 3
+                OR remote_unlock_at IS NULL
+                OR remote_unlock_at > CAST(strftime('%s', 'now') AS INTEGER) * 1000
+            )
+        ) AS lockedUnreadCount,
+        -- KNS <--
         max(chapter.remote_date_upload) AS latestUpload,
         max(chapter.state_date_fetch) AS fetchedAt,
         sum(user_bookmark) AS bookmarkCount,
@@ -343,6 +392,9 @@ SELECT
     M.*,
     coalesce(C.total, 0) AS totalCount,
     coalesce(C.readCount, 0) AS readCount,
+    -- KNS -->
+    coalesce(C.lockedUnreadCount, 0) AS lockedUnreadCount,
+    -- KNS <--
     C.latestUpload AS latestUpload,
     C.fetchedAt AS chapterFetchedAt,
     CASE WHEN EXISTS (
@@ -422,6 +474,10 @@ LEFT JOIN(
                 ELSE NULL
             END AS chapter_number,
             chapter.remote_date_upload,
+            -- KNS -->
+            chapter.remote_content_access,
+            chapter.remote_unlock_at,
+            -- KNS <--
             chapter.state_date_fetch,
             chapter.user_read,
             chapter.user_bookmark,
@@ -457,6 +513,18 @@ LEFT JOIN(
         base.merge_id,
         count(*) AS total,
         sum(base.user_read) AS readCount,
+        -- KNS -->
+        -- Read back like ContentAccess.of: anything but open, unlocked or a passed schedule is locked
+        sum(
+            base.user_read = 0
+            AND base.remote_content_access NOT IN (0, 1)
+            AND (
+                base.remote_content_access != 3
+                OR base.remote_unlock_at IS NULL
+                OR base.remote_unlock_at > CAST(strftime('%s', 'now') AS INTEGER) * 1000
+            )
+        ) AS lockedUnreadCount,
+        -- KNS <--
         max(base.remote_date_upload) AS latestUpload,
         max(base.state_date_fetch) AS fetchedAt,
         sum(base.user_bookmark) AS bookmarkCount,

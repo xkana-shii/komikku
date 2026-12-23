@@ -2,6 +2,7 @@ package eu.kanade.domain.chapter.interactor
 
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.download.interactor.DeleteDownload
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.ui.library.LibraryViewModel
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
@@ -18,11 +19,13 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import kotlin.time.Clock
 
 @Inject
 class SetReadStatus(
     private val downloadPreferences: DownloadPreferences,
     private val deleteDownload: DeleteDownload,
+    private val downloadManager: DownloadManager,
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
     // SY -->
@@ -63,6 +66,7 @@ class SetReadStatus(
                 false -> it.read || it.lastPageRead > 0
             }
         }
+            .let { if (read) it.filterReadable() else it }
         if (chaptersToUpdate.isEmpty()) {
             return Result.NoChapters
         }
@@ -99,6 +103,15 @@ class SetReadStatus(
         }
 
         return Result.Success
+    }
+
+    private suspend fun List<Chapter>.filterReadable(): List<Chapter> {
+        val now = Clock.System.now()
+        if (none { it.contentAccess.isLockedAt(now) }) return this
+        return groupBy { it.mangaId }.flatMap { (mangaId, mangaChapters) ->
+            val manga = mangaRepository.getMangaById(mangaId)
+            mangaChapters.filter { downloadManager.isChapterReadable(it, manga, now) }
+        }
     }
 
     suspend fun await(mangaId: Long, read: Boolean): Result =

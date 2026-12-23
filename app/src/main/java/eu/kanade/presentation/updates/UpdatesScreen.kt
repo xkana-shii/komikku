@@ -76,6 +76,7 @@ fun UpdateScreen(
     // KMK <--
     onUpdateSelected: (UpdatesItem, /* KMK --> */ UpdatesViewModel.UpdateSelectionOptions /* KMK <-- */) -> Unit,
     onOpenChapter: (UpdatesItem) -> Unit,
+    onChapterInfoClicked: (UpdatesItem) -> Unit,
     onFilterClicked: () -> Unit,
     hasActiveFilters: Boolean,
     // KMK -->
@@ -175,6 +176,7 @@ fun UpdateScreen(
                                 onUpdateSelected = onUpdateSelected,
                                 onClickCover = onClickCover,
                                 onClickUpdate = onOpenChapter,
+                                onClickUnreadableUpdate = onChapterInfoClicked,
                                 onDownloadChapter = onDownloadChapter,
                                 // KMK -->
                                 updateSwipeStartAction = updateSwipeStartAction,

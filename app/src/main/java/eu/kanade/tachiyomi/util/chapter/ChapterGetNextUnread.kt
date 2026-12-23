@@ -6,9 +6,10 @@ import eu.kanade.tachiyomi.ui.manga.ChapterList
 import exh.source.isEhBasedManga
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import kotlin.time.Clock
 
 /**
- * Gets next unread chapter with filters and sorting applied
+ * Gets the next unread chapter that can be read now, with filters and sorting applied
  */
 fun List<Chapter>.getNextUnread(
     manga: Manga,
@@ -17,6 +18,10 @@ fun List<Chapter>.getNextUnread(
     mergedManga: Map<Long, Manga>,
     // SY <--
 ): Chapter? {
+    // KNS -->
+    val now = Clock.System.now()
+    val isNext = { chapter: Chapter -> !chapter.read && downloadManager.isChapterReadable(chapter, manga, now) }
+    // KNS <--
     return applyFilters(manga, downloadManager/* SY --> */, mergedManga/* SY <-- */).let { chapters ->
         // SY -->
         if (manga.isEhBasedManga()) {
@@ -28,17 +33,21 @@ fun List<Chapter>.getNextUnread(
         }
         // SY <--
         if (manga.sortDescending()) {
-            chapters.findLast { !it.read }
+            chapters.findLast(isNext)
         } else {
-            chapters.find { !it.read }
+            chapters.find(isNext)
         }
     }
 }
 
 /**
- * Gets next unread chapter with filters and sorting applied
+ * Gets the next unread chapter that can be read now, with filters and sorting applied
  */
 fun List<ChapterList.Item>.getNextUnread(manga: Manga): Chapter? {
+    // KNS -->
+    val now = Clock.System.now()
+    val isNext = { item: ChapterList.Item -> !item.chapter.read && item.isReadableAt(now) }
+    // KNS <--
     return applyFilters(manga).let { chapters ->
         // SY -->
         if (manga.isEhBasedManga()) {
@@ -50,9 +59,9 @@ fun List<ChapterList.Item>.getNextUnread(manga: Manga): Chapter? {
         }
         // SY <--
         if (manga.sortDescending()) {
-            chapters.findLast { !it.chapter.read }
+            chapters.findLast(isNext)
         } else {
-            chapters.find { !it.chapter.read }
+            chapters.find(isNext)
         }
     }?.chapter
 }

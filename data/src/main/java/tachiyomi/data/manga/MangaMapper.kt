@@ -178,6 +178,7 @@ object MangaMapper {
         // SY <--
         totalCount: Long,
         readCount: Double,
+        lockedUnreadCount: Double,
         latestUpload: Instant?,
         chapterFetchedAt: Instant?,
         lastRead: Instant?,
@@ -243,6 +244,7 @@ object MangaMapper {
         categories = categories.split(",").map { it.toLong() },
         totalChapters = totalCount,
         readCount = readCount.toLong(),
+        lockedUnreadCount = lockedUnreadCount.toLong(),
         bookmarkCount = bookmarkCount.toLong(),
         // KMK -->
         bookmarkReadCount = bookmarkedReadCount,

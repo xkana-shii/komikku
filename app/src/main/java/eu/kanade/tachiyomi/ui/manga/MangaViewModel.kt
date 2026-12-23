@@ -1474,8 +1474,10 @@ class MangaViewModel(
 
     private fun getUnreadChapters(): List<Chapter> {
         val chapterItems = if (skipFiltered) filteredChapters.orEmpty() else allChapters.orEmpty()
+        val now = Clock.System.now()
         return chapterItems
             .filter { (chapter, dlStatus) -> !chapter.read && dlStatus == Download.State.NOT_DOWNLOADED }
+            .filter { it.isReadableAt(now) }
             .map { it.chapter }
     }
 
@@ -1492,8 +1494,10 @@ class MangaViewModel(
 
     private fun getBookmarkedChapters(): List<Chapter> {
         val chapterItems = if (skipFiltered) filteredChapters.orEmpty() else allChapters.orEmpty()
+        val now = Clock.System.now()
         return chapterItems
             .filter { (chapter, dlStatus) -> chapter.bookmark && dlStatus == Download.State.NOT_DOWNLOADED }
+            .filter { it.isReadableAt(now) }
             .map { it.chapter }
     }
 

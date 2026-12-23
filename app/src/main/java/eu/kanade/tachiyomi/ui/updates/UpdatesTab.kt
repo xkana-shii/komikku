@@ -15,6 +15,7 @@ import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEffect
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.core.preference.asState
+import eu.kanade.presentation.manga.components.ChapterInfoSheet
 import eu.kanade.presentation.updates.UpdateScreen
 import eu.kanade.presentation.updates.UpdatesDeleteConfirmationDialog
 import eu.kanade.presentation.updates.UpdatesFilterDialog
@@ -82,6 +83,7 @@ fun UpdatesTab() {
             val intent = ReaderActivity.newIntent(context, it.update.mangaId, it.update.chapterId)
             context.startActivity(intent)
         },
+        onChapterInfoClicked = viewModel::showChapterInfo,
         onCalendarClicked = { navigator.push(UpcomingRoute) },
         onFilterClicked = viewModel::showFilterDialog,
         hasActiveFilters = state.hasActiveFilters,
@@ -103,6 +105,13 @@ fun UpdatesTab() {
             UpdatesFilterDialog(
                 onDismissRequest = onDismissDialog,
                 viewModel = settingsViewModel,
+            )
+        }
+        is UpdatesViewModel.Dialog.ChapterInfo -> {
+            ChapterInfoSheet(
+                chapter = dialog.chapter,
+                source = dialog.source,
+                onDismissRequest = onDismissDialog,
             )
         }
         null -> {}
