@@ -14,21 +14,29 @@ class SmartSourceSearchEngine(
     // KUN <--
 ) : BaseSmartSearchEngine<SManga>(extraSearchParams) {
 
-    override fun getTitle(result: SManga) = result.originalTitle
+    override fun getTitles(result: SManga) = listOf(result.originalTitle) + result.altTitles
 
-    suspend fun regularSearch(source: Source, title: String): Manga? {
+    suspend fun regularSearch(
+        source: Source,
+        title: String,
+        altTitles: List<String> = emptyList(),
+    ): Manga? {
         // KUN -->
         val filteredTitle = titleFilter(source.id, title)
-        return regularSearch(makeSearchAction(source), filteredTitle).let {
+        return regularSearch(makeSearchAction(source), filteredTitle, altTitles).let {
             it?.toDomainManga(source.id)
         }
         // KUN <--
     }
 
-    suspend fun deepSearch(source: Source, title: String): Manga? {
+    suspend fun deepSearch(
+        source: Source,
+        title: String,
+        altTitles: List<String> = emptyList(),
+    ): Manga? {
         // KUN -->
         val filteredTitle = titleFilter(source.id, title)
-        return deepSearch(makeSearchAction(source), filteredTitle).let {
+        return deepSearch(makeSearchAction(source), filteredTitle, altTitles).let {
             it?.toDomainManga(source.id)
         }
         // KUN <--

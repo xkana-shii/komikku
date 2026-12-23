@@ -415,7 +415,7 @@ AND source_id = :sourceId;
 -- Duplicate detection is done by DuplicateMatcher in the domain layer: it reads these slim rows for the whole
 -- library, picks the likely matches, and only then loads the full rows (with chapter counts) of those.
 getDuplicateCandidateKeys:
-SELECT id, remote_title, user_title, remote_author, user_author
+SELECT id, remote_title, user_title, remote_author, user_author, remote_alt_titles
 FROM manga
 WHERE user_favorite_at IS NOT NULL
 AND id != :id;
@@ -429,6 +429,19 @@ AND T1.remote_id = T2.remote_id
 AND T1.remote_id != 0
 AND T1.manga_id != T2.manga_id
 WHERE T1.manga_id = :id;
+
+-- Mihon #4480: the ids a source gives for trackers, apart from the tracks the user added
+getSourceTrackerDuplicateMangaIds:
+SELECT DISTINCT M2.id AS manga_id
+FROM manga M1, json_each(iif(json_valid(M1.remote_trackers), M1.remote_trackers, '{}')) T1
+JOIN manga M2
+ON M2.user_favorite_at IS NOT NULL
+AND M2.id != M1.id
+AND M2.remote_trackers != '{}'
+JOIN json_each(iif(json_valid(M2.remote_trackers), M2.remote_trackers, '{}')) T2
+ON T2.key = T1.key
+AND T2.value = T1.value
+WHERE M1.id = :id;
 
 getLibraryMangaWithChapterCountByIds:
 SELECT

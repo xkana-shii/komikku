@@ -94,7 +94,9 @@ private fun GeneralQueryNode.matches(item: LibraryItem): Boolean {
         if (field.fieldOnly) return@any false
 
         when (field) {
-            MangaField.TITLE -> manga.title.matchesSearchTerm(value)
+            MangaField.TITLE -> {
+                manga.title.matchesSearchTerm(value) || manga.altTitles.any { it.matchesSearchTerm(value) }
+            }
             MangaField.AUTHOR -> manga.author?.matchesSearchTerm(value) ?: false
             MangaField.ARTIST -> manga.artist?.matchesSearchTerm(value) ?: false
             MangaField.DESCRIPTION -> manga.description?.matchesSearchTerm(value) ?: false
@@ -137,9 +139,16 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
             value.toLongOrNull()?.let { it == manga.source } ?: false
         }
 
+        MangaField.TITLE -> {
+            if (value.isEmpty()) {
+                manga.title.isEmpty()
+            } else {
+                manga.title.matchesSearchTerm(value) || manga.altTitles.any { it.matchesSearchTerm(value) }
+            }
+        }
+
         else -> {
             val text = when (field) {
-                MangaField.TITLE -> manga.title
                 MangaField.AUTHOR -> manga.author
                 MangaField.ARTIST -> manga.artist
                 MangaField.DESCRIPTION -> manga.description
@@ -147,7 +156,9 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
                 MangaField.LANGUAGE -> item.sourceLanguage
 
                 // unreachable; added here to make `when` exhaustive
-                MangaField.GENRE, MangaField.SOURCE, MangaField.SOURCE_ID -> error("How did we get here?")
+                MangaField.TITLE, MangaField.GENRE, MangaField.SOURCE, MangaField.SOURCE_ID -> error(
+                    "How did we get here?",
+                )
             }
 
             if (value.isEmpty()) {

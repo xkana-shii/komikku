@@ -322,11 +322,12 @@ class MangaRepositoryImpl(
     // KNS -->
     override suspend fun getDuplicateCandidateKeys(id: Long): List<DuplicateKey> {
         return database.mangaQueries
-            .getDuplicateCandidateKeys(id) { mangaId, remoteTitle, userTitle, remoteAuthor, userAuthor ->
+            .getDuplicateCandidateKeys(id) { mangaId, remoteTitle, userTitle, remoteAuthor, userAuthor, altTitles ->
                 DuplicateKey(
                     id = mangaId,
                     titles = listOfNotNull(userTitle, remoteTitle),
                     authors = listOfNotNull(userAuthor, remoteAuthor),
+                    altTitles = altTitles,
                 )
             }
             .awaitAsList()
@@ -334,6 +335,10 @@ class MangaRepositoryImpl(
 
     override suspend fun getTrackDuplicateMangaIds(id: Long): List<Long> {
         return database.mangaQueries.getTrackDuplicateMangaIds(id).awaitAsList()
+    }
+
+    override suspend fun getSourceTrackerDuplicateMangaIds(id: Long): List<Long> {
+        return database.mangaQueries.getSourceTrackerDuplicateMangaIds(id).awaitAsList()
     }
 
     override suspend fun getLibraryMangaWithChapterCount(ids: Collection<Long>): List<MangaWithChapterCount> {

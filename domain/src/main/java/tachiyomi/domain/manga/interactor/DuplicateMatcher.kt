@@ -9,7 +9,8 @@ import tachiyomi.domain.manga.model.DuplicateKey
  * - titles are compared normalized (case, accents and punctuation ignored), under every name an entry has;
  * - an identical normalized title always matches;
  * - one title containing the other only matches when the authors do not disagree, so that a short title like
- *   "Love" no longer matches every other title that contains it when it is by someone else.
+ *   "Love" no longer matches every other title that contains it when it is by someone else;
+ * - the other titles a source lists only match when identical, since there can be many and some are short.
  *
  * Matches through a shared tracker entry are decided by the caller.
  */
@@ -67,8 +68,19 @@ object DuplicateMatcher {
     }
 
     /** Titles and authors normalized once, so a whole library can be compared without redoing it per pair. */
-    class Normalized(titles: Collection<String>, authors: Collection<String>) {
+    class Normalized(
+        titles: Collection<String>,
+        authors: Collection<String>,
+        altTitles: Collection<String> = emptyList(),
+    ) {
         val titles: Set<String> = titles.map(::normalize).filter { it.isNotEmpty() }.toSet()
+
+        /** [titles] and the other titles, compared for equality only. */
+        val names: Set<String> = if (altTitles.isEmpty()) {
+            this.titles
+        } else {
+            altTitles.map(::normalize).filterTo(this.titles.toMutableSet()) { it.isNotEmpty() }
+        }
         val authors: Set<String> = normalizedAuthors(authors)
     }
 
@@ -81,7 +93,7 @@ object DuplicateMatcher {
     private fun normalizedKey(key: DuplicateKey): Normalized {
         normalizedKeys[key]?.let { return it }
         if (normalizedKeys.size > MAX_CACHED_NAMES) normalizedKeys.clear()
-        return Normalized(key.titles, key.authors).also { normalizedKeys[key] = it }
+        return Normalized(key.titles, key.authors, key.altTitles).also { normalizedKeys[key] = it }
     }
 
     private val normalizedKeys = java.util.concurrent.ConcurrentHashMap<DuplicateKey, Normalized>()
@@ -90,19 +102,22 @@ object DuplicateMatcher {
         incomingTitles: Collection<String>,
         incomingAuthors: Collection<String>,
         candidate: DuplicateKey,
-    ): MatchLevel = matchLevel(Normalized(incomingTitles, incomingAuthors), Normalized(candidate.titles, candidate.authors))
+    ): MatchLevel = matchLevel(
+        Normalized(incomingTitles, incomingAuthors),
+        Normalized(candidate.titles, candidate.authors, candidate.altTitles),
+    )
 
     fun matchLevel(incomingNormalized: Normalized, candidate: Normalized): MatchLevel {
         val incoming = incomingNormalized.titles
         val known = candidate.titles
-        if (incoming.isEmpty() || known.isEmpty()) return MatchLevel.NONE
+        if (incomingNormalized.names.isEmpty() || candidate.names.isEmpty()) return MatchLevel.NONE
 
         val incomingNames = incomingNormalized.authors
         val knownNames = candidate.authors
         val authorsAgree = incomingNames.isNotEmpty() && knownNames.any { it in incomingNames }
         val authorsDisagree = incomingNames.isNotEmpty() && knownNames.isNotEmpty() && !authorsAgree
 
-        if (incoming.any { it in known }) {
+        if (incomingNormalized.names.any { it in candidate.names }) {
             return if (authorsAgree) MatchLevel.EXACT_TITLE_AND_AUTHOR else MatchLevel.EXACT_TITLE
         }
         val contained = incoming.any { a ->

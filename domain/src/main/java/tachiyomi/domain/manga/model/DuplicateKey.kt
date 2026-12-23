@@ -9,5 +9,7 @@ data class DuplicateKey(
     val id: Long,
     val titles: List<String>,
     val authors: List<String>,
+    /** Other names the source lists for the entry. */
+    val altTitles: List<String> = emptyList(),
 )
 // KNS <--

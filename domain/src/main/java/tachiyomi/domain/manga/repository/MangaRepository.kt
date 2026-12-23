@@ -69,6 +69,9 @@ interface MangaRepository {
 
     suspend fun getTrackDuplicateMangaIds(id: Long): List<Long>
 
+    /** Library entries whose source names the same tracker entry as [id]'s source, apart from added tracks. */
+    suspend fun getSourceTrackerDuplicateMangaIds(id: Long): List<Long>
+
     suspend fun getLibraryMangaWithChapterCount(ids: Collection<Long>): List<MangaWithChapterCount>
     // KNS <--
 

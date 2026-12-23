@@ -54,6 +54,13 @@ class DuplicateMatcherTest {
     }
 
     @Test
+    fun `another title from the source matches only when identical`() {
+        val candidate = DuplicateKey(1, listOf("Kimi no Na wa"), emptyList(), altTitles = listOf("Your Name", "Name"))
+        level("Your name.", null, candidate) shouldBe MatchLevel.EXACT_TITLE
+        level("The Name of the Wind", null, candidate) shouldBe MatchLevel.NONE
+    }
+
+    @Test
     fun `blank and very short titles do not match everything`() {
         level("", null, key(1, "Anything")) shouldBe MatchLevel.NONE
         level("  ", null, key(1, "Anything")) shouldBe MatchLevel.NONE

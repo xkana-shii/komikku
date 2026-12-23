@@ -14,7 +14,8 @@ class GetDuplicateLibraryManga(
     // KNS -->
     /**
      * Library entries that are likely the same series as [manga], most likely first. The match uses the titles
-     * and authors of both sides and entries tracked under the same remote id (see [DuplicateMatcher]); a better
+     * and authors of both sides, and entries tracked under the same remote id or given the same tracker id by
+     * their sources (see [DuplicateMatcher]); a better
      * informed [manga] (details loaded from its source) gives a more accurate result.
      *
      * @param incomingChapterCount only used to order candidates that matched equally well.
@@ -27,9 +28,13 @@ class GetDuplicateLibraryManga(
         val incoming = DuplicateMatcher.Normalized(
             listOfNotNull(manga.title, manga.ogTitle, manga.userTitle),
             listOfNotNull(manga.author, manga.ogAuthor),
+            manga.altTitles,
         )
 
-        val trackMatches = mangaRepository.getTrackDuplicateMangaIds(manga.id).toSet()
+        val trackMatches = buildSet {
+            addAll(mangaRepository.getTrackDuplicateMangaIds(manga.id))
+            if (manga.trackers.isNotEmpty()) addAll(mangaRepository.getSourceTrackerDuplicateMangaIds(manga.id))
+        }
         val candidates = library?.candidates
             ?: mangaRepository.getDuplicateCandidateKeys(manga.id).map { DuplicateMatcher.Candidate(it) }
         val levels = HashMap<Long, DuplicateMatcher.MatchLevel>()
