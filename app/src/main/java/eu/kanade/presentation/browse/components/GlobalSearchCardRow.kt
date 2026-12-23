@@ -22,6 +22,7 @@ import eu.kanade.presentation.library.components.CommonMangaItemDefaults
 import eu.kanade.presentation.library.components.MangaComfortableGridItem
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
 import mihon.app.di.appGraph
+import tachiyomi.domain.manga.model.ContentRating
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.manga.model.asMangaCover
@@ -34,6 +35,8 @@ import tachiyomi.presentation.core.util.collectAsState
 fun GlobalSearchCardRow(
     titles: List<Manga>,
     getManga: @Composable (Manga) -> State<Manga>,
+    showContentRatingBadge: Boolean,
+    sourceLanguage: String?,
     onClick: (Manga) -> Unit,
     onLongClick: (Manga) -> Unit,
     // KMK -->
@@ -55,6 +58,9 @@ fun GlobalSearchCardRow(
                 title = title.title,
                 cover = title.asMangaCover(),
                 isFavorite = title.favorite,
+                contentRating = title.contentRating.takeIf { showContentRatingBadge },
+                language = title.language,
+                sourceLanguage = sourceLanguage,
                 onClick = { onClick(title) },
                 onLongClick = { onLongClick(title) },
                 // KMK -->
@@ -76,6 +82,9 @@ internal fun MangaItem(
     isSelected: Boolean = false,
     usePanoramaCover: Boolean? = null,
     // KMK <--
+    contentRating: ContentRating? = null,
+    language: String? = null,
+    sourceLanguage: String? = null,
 ) {
     // KMK -->
     val panoramaCover = usePanoramaCover ?: LocalContext.current.appGraph.uiPreferences.usePanoramaCoverFlow.collectAsState().value
@@ -94,6 +103,10 @@ internal fun MangaItem(
             coverData = cover,
             coverBadgeStart = {
                 InLibraryBadge(enabled = isFavorite)
+            },
+            coverBadgeEnd = {
+                ContentRatingBadge(contentRating)
+                LanguageBadge(language, sourceLanguage)
             },
             // KMK -->
             isSelected = isSelected,

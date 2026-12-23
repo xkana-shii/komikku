@@ -454,6 +454,7 @@ class SearchViewModelTest {
                 every { sourcesTabSourcesInCategories } returns preference(emptySet<String>())
                 // KNS <--
                 every { globalSearchFilterState } returns preference(false)
+                every { showContentRatingBadge } returns preference(false)
                 every { globalSearchPinnedState } returns preference(SourceFilter.All)
             }
 

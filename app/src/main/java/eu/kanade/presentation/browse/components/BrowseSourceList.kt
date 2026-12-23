@@ -30,6 +30,8 @@ fun BrowseSourceList(
     mangaList: LazyPagingItems<StateFlow</* SY --> */Pair<Manga, RaisedSearchMetadata?>/* SY <-- */>>,
     contentPadding: PaddingValues,
     onMangaClick: (Manga) -> Unit,
+    showContentRatingBadge: Boolean,
+    sourceLanguage: String?,
     onMangaLongClick: (Manga) -> Unit,
     // KMK -->
     selection: List<Manga>,
@@ -58,6 +60,8 @@ fun BrowseSourceList(
                 // SY <--
                 onClick = { onMangaClick(manga) },
                 onLongClick = { onMangaLongClick(manga) },
+                showContentRatingBadge = showContentRatingBadge,
+                sourceLanguage = sourceLanguage,
                 // KMK -->
                 isSelected = selection.fastAny { selected -> selected.id == manga.id },
                 // KMK <--
@@ -80,6 +84,8 @@ internal fun BrowseSourceListItem(
     // SY <--
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = onClick,
+    showContentRatingBadge: Boolean = false,
+    sourceLanguage: String? = null,
     // KMK -->
     isSelected: Boolean = false,
     // KMK <--
@@ -102,6 +108,8 @@ internal fun BrowseSourceListItem(
         coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
         badge = {
             InLibraryBadge(enabled = manga.favorite)
+            if (showContentRatingBadge) ContentRatingBadge(manga.contentRating)
+            LanguageBadge(manga.language, sourceLanguage)
             // SY -->
             if (metadata is MangaDexSearchMetadata) {
                 metadata.followStatus?.let { followStatus ->

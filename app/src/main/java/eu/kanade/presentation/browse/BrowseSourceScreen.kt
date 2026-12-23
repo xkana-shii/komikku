@@ -47,6 +47,7 @@ fun BrowseSourceContent(
     ehentaiBrowseDisplayMode: Boolean,
     // SY <--
     displayMode: LibraryDisplayMode,
+    showContentRatingBadge: Boolean,
     snackbarHostState: SnackbarHostState,
     contentPadding: PaddingValues,
     // SY -->
@@ -159,6 +160,8 @@ fun BrowseSourceContent(
                 columns = columns,
                 contentPadding = contentPadding,
                 onMangaClick = onMangaClick,
+                showContentRatingBadge = showContentRatingBadge,
+                sourceLanguage = source?.language,
                 onMangaLongClick = onMangaLongClick,
                 // KMK -->
                 selection = selection,
@@ -172,6 +175,8 @@ fun BrowseSourceContent(
                 columns = columns,
                 contentPadding = contentPadding,
                 onMangaClick = onMangaClick,
+                showContentRatingBadge = showContentRatingBadge,
+                sourceLanguage = source?.language,
                 onMangaLongClick = onMangaLongClick,
                 // KMK -->
                 selection = selection,
@@ -185,6 +190,8 @@ fun BrowseSourceContent(
                 mangaList = mangaList,
                 contentPadding = contentPadding,
                 onMangaClick = onMangaClick,
+                showContentRatingBadge = showContentRatingBadge,
+                sourceLanguage = source?.language,
                 onMangaLongClick = onMangaLongClick,
                 // KMK -->
                 selection = selection,
@@ -197,6 +204,8 @@ fun BrowseSourceContent(
                 columns = columns,
                 contentPadding = contentPadding,
                 onMangaClick = onMangaClick,
+                showContentRatingBadge = showContentRatingBadge,
+                sourceLanguage = source?.language,
                 onMangaLongClick = onMangaLongClick,
                 // KMK -->
                 selection = selection,

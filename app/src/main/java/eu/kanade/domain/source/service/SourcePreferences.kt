@@ -72,6 +72,11 @@ class SourcePreferences(
 
     val hideInLibraryItems = preferenceStore.getBoolean("browse_hide_in_library_items", false)
 
+    val showContentRatingBadge: Preference<Boolean> = preferenceStore.getBoolean(
+        "browse_show_content_rating_badge",
+        false,
+    )
+
     // KMK -->
     val hideInLibraryFeedItems = preferenceStore.getBoolean("feed_hide_in_library_items", false)
     // KMK <--

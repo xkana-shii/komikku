@@ -171,6 +171,7 @@ class MigrateSearchTitleFilterBehaviorTest {
         every { pinnedSources } returns preference(emptySet<String>())
         every { migrationSources } returns preference(migrationSourceIds)
         every { globalSearchFilterState } returns preference(false)
+        every { showContentRatingBadge } returns preference(false)
         every { globalSearchPinnedState } returns preference(SourceFilter.PinnedOnly)
     }
 

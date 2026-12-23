@@ -285,6 +285,7 @@ class GlobalSearchTitleFilterBehaviorTest {
         every { disabledSources } returns preference(emptySet<String>())
         every { pinnedSources } returns preference(sources.map { "${it.id}" }.toSet())
         every { globalSearchFilterState } returns preference(false)
+        every { showContentRatingBadge } returns preference(false)
         every { globalSearchPinnedState } returns preference(SourceFilter.PinnedOnly)
     }
 

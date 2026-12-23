@@ -34,6 +34,8 @@ fun BrowseSourceComfortableGrid(
     columns: GridCells,
     contentPadding: PaddingValues,
     onMangaClick: (Manga) -> Unit,
+    showContentRatingBadge: Boolean,
+    sourceLanguage: String?,
     onMangaLongClick: (Manga) -> Unit,
     // KMK -->
     selection: List<Manga>,
@@ -66,6 +68,8 @@ fun BrowseSourceComfortableGrid(
                 // SY <--
                 onClick = { onMangaClick(manga) },
                 onLongClick = { onMangaLongClick(manga) },
+                showContentRatingBadge = showContentRatingBadge,
+                sourceLanguage = sourceLanguage,
                 // KMK -->
                 isSelected = selection.fastAny { selected -> selected.id == manga.id },
                 usePanoramaCover = usePanoramaCover,
@@ -89,6 +93,8 @@ internal fun BrowseSourceComfortableGridItem(
     // SY <--
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = onClick,
+    showContentRatingBadge: Boolean = false,
+    sourceLanguage: String? = null,
     // KMK -->
     isSelected: Boolean = false,
     usePanoramaCover: Boolean,
@@ -117,6 +123,8 @@ internal fun BrowseSourceComfortableGridItem(
         },
         // SY -->
         coverBadgeEnd = {
+            if (showContentRatingBadge) ContentRatingBadge(manga.contentRating)
+            LanguageBadge(manga.language, sourceLanguage)
             if (metadata is MangaDexSearchMetadata) {
                 metadata.followStatus?.let { followStatus ->
                     val text = LocalResources.current

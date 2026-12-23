@@ -101,6 +101,9 @@ fun SourceFeedScreen(sourceId: Long) {
             // KMK <--
             SourceFeedScreen(
                 name = source.name,
+                // KNS -->
+                sourceLanguage = source.language,
+                // KNS <--
                 isLoading = state.isLoading,
                 items = state.items,
                 hasFilters = state.filters.isNotEmpty(),

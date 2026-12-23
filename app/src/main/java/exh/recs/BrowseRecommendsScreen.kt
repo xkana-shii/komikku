@@ -143,6 +143,7 @@ fun BrowseRecommendsScreen(
             ehentaiBrowseDisplayMode = false,
             // SY <--
             displayMode = viewModel.displayMode,
+            showContentRatingBadge = viewModel.showContentRatingBadge,
             snackbarHostState = snackbarHostState,
             contentPadding = paddingValues,
             onWebViewClick = null,

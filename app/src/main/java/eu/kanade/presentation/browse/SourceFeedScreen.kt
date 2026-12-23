@@ -18,6 +18,7 @@ import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchResultItem
 import eu.kanade.presentation.browse.components.bulkSelectionButton
+import eu.kanade.presentation.browse.components.rememberShowContentRatingBadge
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AppBarTitle
@@ -110,6 +111,9 @@ fun SourceFeedScreen(
     onLongClickFeed: (SourceFeedUI.SourceSavedSearch) -> Unit,
     // KMK <--
     onClickManga: (Manga) -> Unit,
+    // KNS -->
+    sourceLanguage: String?,
+    // KNS <--
     onClickSearch: (String) -> Unit,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
@@ -202,6 +206,9 @@ fun SourceFeedScreen(
                         onLongClickFeed = onLongClickFeed,
                         // KMK <--
                         onClickManga = onClickManga,
+                        // KNS -->
+                        sourceLanguage = sourceLanguage,
+                        // KNS <--
                         // KMK -->
                         onLongClickManga = onLongClickManga,
                         selection = bulkFavoriteState.selection,
@@ -226,6 +233,9 @@ fun SourceFeedList(
     onLongClickFeed: (SourceFeedUI.SourceSavedSearch) -> Unit,
     // KMK <--
     onClickManga: (Manga) -> Unit,
+    // KNS -->
+    sourceLanguage: String?,
+    // KNS <--
     // KMK -->
     onLongClickManga: (Manga) -> Unit,
     selection: List<Manga>,
@@ -272,6 +282,9 @@ fun SourceFeedList(
                     item = item,
                     getMangaState = { getMangaState(it) },
                     onClickManga = onClickManga,
+                    // KNS -->
+                    sourceLanguage = sourceLanguage,
+                    // KNS <--
                     // KMK -->
                     onLongClickManga = onLongClickManga,
                     selection = selection,
@@ -287,6 +300,9 @@ fun SourceFeedItem(
     item: SourceFeedUI,
     getMangaState: @Composable ((Manga) -> State<Manga>),
     onClickManga: (Manga) -> Unit,
+    // KNS -->
+    sourceLanguage: String?,
+    // KNS <--
     // KMK -->
     onLongClickManga: (Manga) -> Unit,
     selection: List<Manga>,
@@ -304,6 +320,10 @@ fun SourceFeedItem(
             GlobalSearchCardRow(
                 titles = item.results.orEmpty(),
                 getManga = getMangaState,
+                // KNS -->
+                showContentRatingBadge = rememberShowContentRatingBadge(),
+                sourceLanguage = sourceLanguage,
+                // KNS <--
                 onClick = onClickManga,
                 // KMK -->
                 onLongClick = onLongClickManga,

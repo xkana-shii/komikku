@@ -202,6 +202,8 @@ open class BrowseSourceViewModel(
 
     var displayMode by sourcePreferences.sourceDisplayMode.asState(viewModelScope)
 
+    val showContentRatingBadge by sourcePreferences.showContentRatingBadge.asState(viewModelScope)
+
     val source: Source? get() = state.value.source
 
     // SY -->

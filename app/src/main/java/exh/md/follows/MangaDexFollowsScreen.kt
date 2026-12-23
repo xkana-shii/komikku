@@ -107,6 +107,7 @@ fun MangaDexFollowsScreen(sourceId: Long) {
             ehentaiBrowseDisplayMode = viewModel.ehentaiBrowseDisplayMode,
             // SY <--
             displayMode = viewModel.displayMode,
+            showContentRatingBadge = viewModel.showContentRatingBadge,
             snackbarHostState = snackbarHostState,
             contentPadding = paddingValues,
             onWebViewClick = null,
