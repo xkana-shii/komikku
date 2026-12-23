@@ -19,6 +19,13 @@ data class SMMetadataResult(
     val description: String,
     val poster: SMMangaPoster,
     val personRoles: List<SMMangaPersonRoles>,
+    // KNS -->
+    val russian: String? = null,
+    val english: String? = null,
+    val japanese: String? = null,
+    val synonyms: List<String>? = null,
+    val score: Double? = null,
+    // KNS <--
 )
 
 @Serializable

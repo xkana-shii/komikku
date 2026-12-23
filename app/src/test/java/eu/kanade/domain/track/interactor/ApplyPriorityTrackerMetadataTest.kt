@@ -17,6 +17,7 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.SetMangaUserInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaRating
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
 
@@ -78,6 +79,23 @@ class ApplyPriorityTrackerMetadataTest {
         result.title shouldBe null
         result.genre shouldBe listOf("Action", "Drama")
         result.status shouldBe SManga.COMPLETED.toLong()
+    }
+
+    @Test
+    fun `other titles join the shown ones and the tracker's score is applied`() {
+        val entry = manga.copy(ogAltTitles = listOf("Known"), ogRating = MangaRating(60))
+        val metadata = TrackMangaMetadata(title = "Tracker Title", altTitles = listOf("known", "tracker title", "Other"), score = 87)
+
+        val result = ApplyPriorityTrackerMetadata.merge(entry, metadata)
+        result.altTitles shouldBe listOf("Known", "Other")
+        result.score shouldBe 87
+
+        // Applying it again changes nothing, and values equal to the source's are not edits
+        val applied = entry.copy(userTitle = result.title, userAltTitles = result.altTitles, userScore = result.score)
+        ApplyPriorityTrackerMetadata.merge(applied, metadata) shouldBe result
+        ApplyPriorityTrackerMetadata.merge(applied, TrackMangaMetadata(authors = "A")).score shouldBe 87
+        ApplyPriorityTrackerMetadata.merge(applied, TrackMangaMetadata(score = 60)).score shouldBe null
+        ApplyPriorityTrackerMetadata.merge(entry, TrackMangaMetadata(altTitles = listOf("Known"))).altTitles shouldBe null
     }
 
     @Test

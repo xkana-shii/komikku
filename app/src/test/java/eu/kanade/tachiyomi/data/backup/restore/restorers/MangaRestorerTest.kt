@@ -402,6 +402,10 @@ class MangaRestorerTest {
                     customThumbnailUrl = "https://edited.example/cover.jpg",
                     customGenre = listOf("Action"),
                     customStatus = 2,
+                    altTitles = listOf("Source other title"),
+                    score = 60,
+                    customAltTitles = listOf("Other"),
+                    customScore = 87,
                     customInfoIncluded = true,
                 ),
             ),
@@ -415,6 +419,10 @@ class MangaRestorerTest {
         assertEquals("https://edited.example/cover.jpg", manga.userThumbnailUrl)
         assertEquals(listOf("Action"), manga.userGenre)
         assertEquals(2L, manga.userStatus)
+        assertEquals(listOf("Other"), manga.altTitles)
+        assertEquals(listOf("Source other title"), manga.ogAltTitles)
+        assertEquals(87, manga.rating?.score)
+        assertEquals(60, manga.ogRating?.score)
         assertEquals("Test Manga", manga.ogTitle)
         assertEquals("Edited", manga.title)
     }

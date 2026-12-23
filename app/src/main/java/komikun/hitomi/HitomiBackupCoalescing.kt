@@ -458,6 +458,8 @@ private fun BackupManga.shallowNormalizedCopy(
     scanlatorRangeRules = scanlatorRangeRules,
     smartScanlatorMergeOverride = smartScanlatorMergeOverride,
     scanlatorSettingsPresent = scanlatorSettingsPresent,
+    customAltTitles = customAltTitles,
+    customScore = customScore,
     // KNS <--
 )
 
@@ -536,5 +538,7 @@ private fun BackupManga.mergedCopy(
     scanlatorRangeRules = scanlatorRangeRules,
     smartScanlatorMergeOverride = smartScanlatorMergeOverride,
     scanlatorSettingsPresent = scanlatorSettingsPresent,
+    customAltTitles = customAltTitles,
+    customScore = customScore,
     // KNS <--
 )

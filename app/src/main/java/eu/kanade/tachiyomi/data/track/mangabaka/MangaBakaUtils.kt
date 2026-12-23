@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.mangabaka.dto.MangaBakaItem
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.autofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf100
 import eu.kanade.tachiyomi.source.model.SManga
 
 internal fun Track.toApiStatus() = when (status) {
@@ -42,6 +43,13 @@ internal fun MangaBakaItem.toAutofillMetadata(description: String?) = TrackManga
         "hiatus" -> SManga.ON_HIATUS.toLong()
         else -> null
     },
+    // English, original and romanized titles; MangaBaka also lists every translation
+    altTitles = autofillTags(
+        titles.orEmpty()
+            .filter { it.language == "en" || it.language.endsWith("-Latn") || "native" in it.traits }
+            .map { it.title },
+    ),
+    score = scoreOutOf100(rating),
 )
 // KNS <--
 

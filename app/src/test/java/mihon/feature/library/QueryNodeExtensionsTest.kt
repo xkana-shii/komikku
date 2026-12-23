@@ -230,7 +230,7 @@ class QueryNodeExtensionsTest {
     @Test
     fun `other titles of an entry are searched like its title`() {
         val plain = item(title = "Kimi no Na wa")
-        val manga = plain.libraryManga.manga.copy(altTitles = listOf("Your Name"))
+        val manga = plain.libraryManga.manga.copy(ogAltTitles = listOf("Your Name"))
         val target = plain.copy(libraryManga = plain.libraryManga.copy(manga = manga))
         matches("title:\"your name\"", target) shouldBe true
         matches("\"your name\"", target) shouldBe true

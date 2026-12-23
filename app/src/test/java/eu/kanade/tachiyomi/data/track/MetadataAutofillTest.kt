@@ -1,8 +1,11 @@
 package eu.kanade.tachiyomi.data.track
 
+import eu.kanade.presentation.manga.components.formatRatingScore
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
 import eu.kanade.tachiyomi.data.track.anilist.dto.ALMangaMetadata
 import eu.kanade.tachiyomi.data.track.anilist.dto.toAutofillMetadata
+import eu.kanade.tachiyomi.data.track.bangumi.dto.BGMSubject
+import eu.kanade.tachiyomi.data.track.comick.dto.ComickDetailResult
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBakaApi
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBakaInterceptor
@@ -13,11 +16,16 @@ import eu.kanade.tachiyomi.data.track.mangaupdates.dto.MURecord
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.muPublicationStatus
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.toAutofillMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
+import eu.kanade.tachiyomi.data.track.model.altTitlesFromText
 import eu.kanade.tachiyomi.data.track.model.autofillEligible
 import eu.kanade.tachiyomi.data.track.model.autofillStatusSelection
 import eu.kanade.tachiyomi.data.track.model.autofillTags
 import eu.kanade.tachiyomi.data.track.model.hasAutofillData
+import eu.kanade.tachiyomi.data.track.model.mergeAutofillAltTitles
 import eu.kanade.tachiyomi.data.track.model.mergeAutofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreFromText
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
+import eu.kanade.tachiyomi.data.track.model.scoreToText
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeList
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALMangaMetadata
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.toAutofillMetadata
@@ -44,6 +52,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tachiyomi.domain.manga.model.MangaRating
 import tachiyomi.domain.track.model.Track
 import kotlin.coroutines.Continuation
 
@@ -103,6 +112,8 @@ class MetadataAutofillTest {
         metadata.title shouldBe "Frieren: Beyond Journey's End"
         metadata.authors shouldBe "Yamada Kanehito"
         metadata.artists shouldBe "Abe Tsukasa"
+        metadata.altTitles shouldBe listOf("Frieren: Beyond Journey's End")
+        metadata.score shouldBe 89
         // The raw image wins over the 250px one; without a raw image the 250px one is used.
         metadata.thumbnailUrl shouldBe "https://cdn.mangabaka.org/raw/1.jpg"
         json.decodeFromString<MangaBakaItem>(mangaBakaSeries(1).replace(Regex(""""raw":\{"url":"[^"]*"\},"""), ""))
@@ -164,7 +175,8 @@ class MetadataAutofillTest {
     fun `AniList genres, tag names and publication status reach autofill`() {
         val response = json.decodeFromString<ALMangaMetadata>(
             """
-            {"data":{"Media":{"id":30002,"title":{"userPreferred":"Berserk"},
+            {"data":{"Media":{"id":30002,"title":{"userPreferred":"Berserk","romaji":"Berserk",
+                "english":"Berserk","native":"ベルセルク"},"synonyms":["Beruseruku"],"averageScore":92,"meanScore":91,
               "coverImage":{"large":"https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30002.jpg"},
               "description":"His name is Guts, the Black Swordsman.<br><br>(Source: Dark Horse)",
               "staff":{"edges":[{"role":"Story & Art","id":1,"node":{"name":{"full":"Kentarou Miura",
@@ -179,6 +191,9 @@ class MetadataAutofillTest {
         metadata.status shouldBe SManga.ON_HIATUS.toLong()
         metadata.authors shouldBe "Kentarou Miura"
         metadata.artists shouldBe "Kentarou Miura"
+        metadata.altTitles shouldBe listOf("Berserk", "ベルセルク", "Beruseruku")
+        metadata.score shouldBe 92
+        response.data.media.copy(averageScore = null).toAutofillMetadata().score shouldBe 91
 
         val media = response.data.media
         mapOf("RELEASING" to SManga.ONGOING, "FINISHED" to SManga.COMPLETED, "CANCELLED" to SManga.CANCELLED)
@@ -193,7 +208,8 @@ class MetadataAutofillTest {
     // MyAnimeList --------------------------------------------------------------------------------
 
     private fun malResponse(status: String?) = """
-        {"id":2,"title":"Berserk",
+        {"id":2,"title":"Berserk","mean":9.47,
+         "alternative_titles":{"synonyms":["Berserk: The Prototype"],"en":"Berserk","ja":"ベルセルク"},
          "main_picture":{"medium":"https://cdn.myanimelist.net/images/manga/1/157897.jpg",
                          "large":"https://cdn.myanimelist.net/images/manga/1/157897l.jpg"},
          "synopsis":"Guts, a former mercenary now known as the \"Black Swordsman\", is out for revenge.",
@@ -226,6 +242,8 @@ class MetadataAutofillTest {
         metadata.tags shouldBe listOf("Action", "Adventure", "Gore", "Seinen")
         metadata.authors shouldBe "Kentarou Miura"
         metadata.artists shouldBe "Studio Gaga"
+        metadata.altTitles shouldBe listOf("Berserk", "ベルセルク", "Berserk: The Prototype")
+        metadata.score shouldBe 95
         metadata.thumbnailUrl shouldBe "https://cdn.myanimelist.net/images/manga/1/157897l.jpg"
 
         json.decodeFromString<MALMangaMetadata>(malResponse(null).replace(Regex(""""genres":\[[^\]]*],"""), ""))
@@ -267,6 +285,8 @@ class MetadataAutofillTest {
             "10 years ago, after \"the Gate\" that connected the real world with the monster world opened..."
         metadata.authors shouldBe "Chugong"
         metadata.artists shouldBe "DUBU (REDICE STUDIO)"
+        metadata.altTitles shouldBe listOf("Na Honjaman Level-Up")
+        metadata.score shouldBe 86
     }
 
     @Test
@@ -301,6 +321,25 @@ class MetadataAutofillTest {
         }
     }
 
+    // Other trackers -----------------------------------------------------------------------------
+
+    @Test
+    fun `Comick and Bangumi other titles are read, without Comick's translations`() {
+        json.decodeFromString<ComickDetailResult>(
+            """{"artists":[],"authors":[],"comic":{"md_titles":[{"title":"ベルセルク","lang":"ja"},
+               {"title":"Beruseruku","lang":"ja-ro"},{"title":"เบอร์เซิร์ก","lang":"th"},{"title":"Berserk","lang":"en"}]}}""",
+        ).comic?.otherTitles() shouldBe listOf("ベルセルク", "Beruseruku", "Berserk")
+        json.decodeFromString<ComickDetailResult>("""{"artists":[],"authors":[]}""").comic shouldBe null
+
+        json.decodeFromString<BGMSubject>(
+            """{"id":1,"name":"ベルセルク","name_cn":"剑风传奇","rating":{"score":8.6},
+               "infobox":[{"key":"别名","value":[{"v":"Berserk"},{"v":"烙印战士"}]},{"key":"作者","value":"三浦建太郎"}]}""",
+        ).let {
+            it.otherTitles() shouldBe listOf("ベルセルク", "Berserk", "烙印战士")
+            scoreOutOf10(it.rating?.score) shouldBe 86
+        }
+    }
+
     // Editor -------------------------------------------------------------------------------------
 
     @Test
@@ -321,11 +360,36 @@ class MetadataAutofillTest {
     }
 
     @Test
+    fun `fetched other titles join the current ones, without the entry's own title`() {
+        mergeAutofillAltTitles(listOf("Mine"), listOf("mine", " Title ", "Other"), "title") shouldBe listOf("Mine", "Other")
+        mergeAutofillAltTitles(listOf("Mine"), null, "Title") shouldBe listOf("Mine")
+        altTitlesFromText(" One, with a comma \n\none, with a comma\nTwo") shouldBe listOf("One, with a comma", "Two")
+        altTitlesFromText(" \n") shouldBe emptyList()
+    }
+
+    @Test
+    fun `scores are read and shown out of 10`() {
+        scoreFromText("8.7") shouldBe 87
+        scoreFromText(" 8,7 ") shouldBe 87
+        scoreFromText("10") shouldBe 100
+        listOf("", "11", "-1", "NaN", "good").forEach { scoreFromText(it) shouldBe null }
+        (0..100).forEach { scoreFromText(scoreToText(it)) shouldBe it }
+        scoreOutOf10(8.73) shouldBe 87
+        listOf(null, 0.0, -1.0).forEach { scoreOutOf10(it) shouldBe null }
+
+        // The entry screen: 85 to 87 all read 4.3 when the score was shown out of 5
+        listOf(85, 86, 87).map { formatRatingScore(MangaRating(it)) }.distinct().size shouldBe 3
+        formatRatingScore(MangaRating(86)) shouldBe "%.1f".format(8.6)
+    }
+
+    @Test
     fun `metadata without anything to apply is not reported as a successful autofill`() {
         TrackMangaMetadata(remoteId = 1).hasAutofillData() shouldBe false
         TrackMangaMetadata(remoteId = 1, title = " ", tags = emptyList(), status = SManga.UNKNOWN.toLong())
             .hasAutofillData() shouldBe false
         TrackMangaMetadata(tags = listOf("Elf")).hasAutofillData() shouldBe true
+        TrackMangaMetadata(altTitles = listOf("Other")).hasAutofillData() shouldBe true
+        TrackMangaMetadata(score = 87).hasAutofillData() shouldBe true
         TrackMangaMetadata(status = SManga.ON_HIATUS.toLong()).hasAutofillData() shouldBe true
     }
 

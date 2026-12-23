@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.track.comick.dto.ComickTitleLookupResult
 import eu.kanade.tachiyomi.data.track.comick.dto.ComickUser
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
@@ -242,6 +243,9 @@ class ComickApi(
             title = titleItem.title,
             thumbnailUrl = titleItem.coverUrl,
             description = titleItem.description,
+            // KNS -->
+            score = scoreOutOf10(titleItem.bayesianRating),
+            // KNS <--
         )
         // KUN <--
 
@@ -261,6 +265,10 @@ class ComickApi(
             description = titleItem.description,
             authors = detailResult.authors?.joinToString(separator = ", ") { it.name },
             artists = detailResult.artists?.joinToString(separator = ", ") { it.name },
+            // KNS -->
+            altTitles = detailResult.comic?.otherTitles(),
+            score = scoreOutOf10(titleItem.bayesianRating),
+            // KNS <--
         )
     }
     // SY <--

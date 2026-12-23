@@ -14,6 +14,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- Edit info has fields for alternative titles (one per line) and a score (0–10). Like the other edits they stay when the source refreshes, can be reset, are included in backups and sync, and are used wherever the source's values are (search, migration, duplicates, ComicInfo). "Fill from tracker" and "Automatically use priority tracker metadata" fill them in: titles are added to the ones shown, the score is replaced.
 - From Mihon #4480 (tachiyomix 1.7 UI): an About card and sheet on the entry screen with other titles, ratings, content rating, original language, views/likes/followers, external links and links to the entry on its trackers; the entry banner behind the header; a chapter info sheet (Info action in the chapter selection menu); a lock mark and a Locked filter for chapters that can't be read yet, in the chapter list, Updates and History; locked chapters are skipped when picking the next chapter to read and can't be opened from Updates, library unread counts leave out locked chapters unless they are downloaded, and a chapter counts as new again once the source frees it.
 
 - Also from Mihon #4480:
@@ -87,6 +88,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- The score on the entry screen and in the About sheet is shown out of 10 instead of 5, so 86% reads 8.6 rather than 4.3. The stars still show five steps.
 - History (ported from Komi-kun #98, #99 and #100): every read chapter is listed under day headers that stick while scrolling, with a fast scroller that names the day, an entry per manga again, and reselecting the History tab resumes the first visible entry. The "Reset all chapters of this manga" string moved to `i18n-kmk`. The fork's per-day count of different manga is kept and shows as the same count badge in the day header as on the Updates screen.
 - Backup creation and library updates never run at the same time any more: whichever starts second (scheduled or manual) waits for the first to finish, then starts.
 - Duplicate check: concurrent checks of the same entry share one source request that survives a dismissed dialog, an empty chapter list that was fetched is not requested again in the same session, and a failed or timed out load is reported as inconclusive (`DuplicateCheck.complete`).
@@ -136,6 +138,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- "Fill from tracker" now also fetches alternative titles and the average score, from every tracker it supports; before, they were never requested.
 - The library's unread sort uses the same count as the unread badge and filter, so an entry with downloaded locked chapters is no longer sorted as if they were read.
 - Locked chapters: downloads of an entry with a custom title were not recognised, so its downloaded locked chapters counted as unreadable; chapters of merged entries were looked up under the merged entry instead of their own; continuing from the History tab could open a locked chapter; and library unread counts also subtracted locked chapters that a blacklist or Smart Scanlator Merge hides, or added downloaded ones while counting by bookmark.
 - Ported Komi-kun #130 (library performance, startup and downloads), without its OCR parts:
@@ -258,6 +261,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Technical
 
+- Database migration 81 adds the edited alternative titles and score to the entry (`user_alt_titles`, `user_score`). Backups and sync carry them as `BackupManga` fields 20001 and 20002; older backups restore as before, and older versions of the app ignore the new fields.
 - Database migration 79 recreates `libraryView`, `nonLibraryView`, `historyView` and `updatesView` with the chapter's content access and unlock time and a `lockedUnreadCount` for the library (Mihon #4480's migration 23, renumbered; the schema version is now 80). `HistoryWithRelations` and `UpdatesWithRelations` default `contentAccess` to `Open`.
 - Database migration 80 adds the `included_language` table, rebuilds `chapter_manga_id_stats_index` with the content access, unlock time and language, and recreates the four library, history and updates views with the language filter (schema version 81).
 - Backup format: `BackupManga.includedLanguages` uses field 20000 from this fork's range, because Mihon's number for it is in an unmerged pull request. Backups of Mihon with a language filter therefore don't restore that filter here, and the reverse.

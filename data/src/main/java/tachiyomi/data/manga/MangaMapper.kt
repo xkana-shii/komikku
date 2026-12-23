@@ -68,6 +68,10 @@ object MangaMapper {
         userGenre: List<String>?,
         userStatus: Long?,
         // SY <--
+        // KNS -->
+        userAltTitles: List<String>?,
+        userScore: Long?,
+        // KNS <--
     ): Manga = Manga(
         id = id,
         source = sourceId,
@@ -89,12 +93,12 @@ object MangaMapper {
         ogGenre = remoteGenre,
         ogStatus = remoteStatus.code.toLong(),
         // SY <--
-        altTitles = remoteAltTitles,
+        ogAltTitles = remoteAltTitles,
         banner = remoteBanner,
         language = remoteLanguage,
         originalLanguage = remoteOriginalLanguage,
         contentRating = remoteContentRating,
-        rating = remoteRating,
+        ogRating = remoteRating,
         preferredReadingMode = remoteReadingMode?.toInt()?.let(PreferredReadingMode::fromCode),
         externalLinks = remoteExternalLinks,
         extraInfo = remoteExtraInfo,
@@ -116,6 +120,10 @@ object MangaMapper {
         userGenre = userGenre,
         userStatus = userStatus,
         // SY <--
+        // KNS -->
+        userAltTitles = userAltTitles,
+        userScore = userScore?.toInt(),
+        // KNS <--
         // KNS -->
         blacklistedChapters = userBlacklistedChapters,
         scanlatorPriority = userScanlatorPriority,
@@ -176,6 +184,10 @@ object MangaMapper {
         userGenre: List<String>?,
         userStatus: Long?,
         // SY <--
+        // KNS -->
+        userAltTitles: List<String>?,
+        userScore: Long?,
+        // KNS <--
         totalCount: Long,
         readCount: Double,
         lockedUnreadCount: Double,
@@ -240,6 +252,10 @@ object MangaMapper {
             userGenre = userGenre,
             userStatus = userStatus,
             // SY <--
+            // KNS -->
+            userAltTitles = userAltTitles,
+            userScore = userScore,
+            // KNS <--
         ),
         categories = categories.split(",").map { it.toLong() },
         totalChapters = totalCount,
@@ -307,6 +323,10 @@ object MangaMapper {
         userGenre: List<String>?,
         userStatus: Long?,
         // SY <--
+        // KNS -->
+        userAltTitles: List<String>?,
+        userScore: Long?,
+        // KNS <--
         totalCount: Long,
     ): MangaWithChapterCount = MangaWithChapterCount(
         manga = mapManga(
@@ -361,6 +381,10 @@ object MangaMapper {
             userGenre = userGenre,
             userStatus = userStatus,
             // SY <--
+            // KNS -->
+            userAltTitles = userAltTitles,
+            userScore = userScore,
+            // KNS <--
         ),
         chapterCount = totalCount,
     )

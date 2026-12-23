@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -61,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -69,10 +71,14 @@ import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
 import eu.kanade.presentation.track.components.TrackLogoIcon
 import eu.kanade.tachiyomi.data.track.Tracker
+import eu.kanade.tachiyomi.data.track.model.altTitlesFromText
 import eu.kanade.tachiyomi.data.track.model.autofillEligible
 import eu.kanade.tachiyomi.data.track.model.autofillStatusSelection
 import eu.kanade.tachiyomi.data.track.model.hasAutofillData
+import eu.kanade.tachiyomi.data.track.model.mergeAutofillAltTitles
 import eu.kanade.tachiyomi.data.track.model.mergeAutofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreFromText
+import eu.kanade.tachiyomi.data.track.model.scoreToText
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.util.system.toast
 import exh.util.dropBlank
@@ -117,6 +123,10 @@ fun EditMangaDialog(
         description: String?,
         tags: List<String>?,
         status: Long?,
+        // KNS -->
+        altTitles: List<String>,
+        score: Int?,
+        // KNS <--
     ) -> Unit,
     onCoverClick: () -> Unit,
     onResetCoverClick: () -> Unit,
@@ -140,6 +150,13 @@ fun EditMangaDialog(
     val description = rememberTextFieldState(
         manga.description.takeIf { isLocal || it != manga.ogDescription }.orEmpty(),
     )
+    // KNS --> the titles shown now, like the tags, so adding one does not drop the source's
+    val altTitles = rememberTextFieldState(manga.altTitles.joinToString("\n"))
+    val score = rememberTextFieldState(
+        (if (isLocal) manga.rating?.score else manga.userScore)?.let(::scoreToText).orEmpty(),
+    )
+    val isScoreValid = score.text.isBlank() || scoreFromText(score.text.toString()) != null
+    // KNS <--
     val tags = remember { manga.genre.orEmpty().dropBlank().toMutableStateList() }
     var statusIndex by remember {
         mutableIntStateOf(if (manga.status.code.toLong() != manga.ogStatus) manga.status.code.toLong().toStatusIndex() else 0)
@@ -184,6 +201,15 @@ fun EditMangaDialog(
                 tags.addAll(merged)
             }
             autofillStatusSelection(metadata.status)?.let { statusIndex = it }
+            if (!metadata.altTitles.isNullOrEmpty()) {
+                val merged = mergeAutofillAltTitles(
+                    current = altTitlesFromText(altTitles.text.toString()).ifEmpty { manga.ogAltTitles },
+                    fetched = metadata.altTitles,
+                    title = title.text.toString().ifBlank { manga.ogTitle },
+                )
+                altTitles.setTextAndPlaceCursorAtEnd(merged.joinToString("\n"))
+            }
+            metadata.score?.let { score.setTextAndPlaceCursorAtEnd(scoreToText(it)) }
         } catch (e: CancellationException) {
             // The dialog was closed while fetching: nothing to report.
             throw e
@@ -222,6 +248,10 @@ fun EditMangaDialog(
                     artist.clearText()
                     thumbnailUrl.clearText()
                     description.clearText()
+                    // KNS -->
+                    altTitles.clearText()
+                    score.clearText()
+                    // KNS <--
                     resetTags()
                     onResetCoverClick()
                 },
@@ -280,6 +310,14 @@ fun EditMangaDialog(
                     original = ogTitle,
                     singleLine = true,
                 )
+                // KNS -->
+                EditMangaTextField(
+                    state = altTitles,
+                    label = stringResource(KMR.strings.edit_info_alt_titles),
+                    original = manga.ogAltTitles.joinToString("\n").takeUnless { isLocal },
+                    minLines = 2,
+                )
+                // KNS <--
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     EditMangaTextField(
                         state = author,
@@ -296,6 +334,16 @@ fun EditMangaDialog(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                // KNS -->
+                EditMangaTextField(
+                    state = score,
+                    label = stringResource(KMR.strings.edit_info_score),
+                    original = manga.ogRating?.score?.let(::scoreToText).takeUnless { isLocal },
+                    singleLine = true,
+                    isError = !isScoreValid,
+                    keyboardType = KeyboardType.Decimal,
+                )
+                // KNS <--
                 EditMangaTextField(
                     state = thumbnailUrl,
                     label = stringResource(SYMR.strings.thumbnail_url),
@@ -343,9 +391,16 @@ fun EditMangaDialog(
                             description.text.toString(),
                             tags.toList(),
                             statusIndex.toStatus()?.toLong(),
+                            // KNS -->
+                            altTitlesFromText(altTitles.text.toString()),
+                            scoreFromText(score.text.toString()),
+                            // KNS <--
                         )
                         onDismissRequest()
                     },
+                    // KNS -->
+                    enabled = isScoreValid,
+                    // KNS <--
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(MR.strings.action_save))
@@ -468,6 +523,10 @@ private fun EditMangaTextField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = false,
     minLines: Int = 1,
+    // KNS -->
+    isError: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Unspecified,
+    // KNS <--
 ) {
     val originalValue = original?.takeIf { it.isNotBlank() }
     OutlinedTextField(
@@ -496,7 +555,12 @@ private fun EditMangaTextField(
         } else {
             null
         },
-        supportingText = originalValue?.takeIf { state.text.isNotEmpty() }?.let {
+        // KNS -->
+        isError = isError,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        // Nothing to compare with while the field still holds the source's value
+        supportingText = originalValue?.takeIf { state.text.isNotEmpty() && !state.text.contentEquals(it) }?.let {
+            // KNS <--
             {
                 Text(
                     text = stringResource(SYMR.strings.source_value_hint, it.replace("\n", " ")),

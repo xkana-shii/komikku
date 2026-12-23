@@ -21,6 +21,10 @@ class SetMangaUserInfo(
         description: String?,
         genre: List<String>?,
         status: Long?,
+        // KNS -->
+        altTitles: List<String>?,
+        score: Int?,
+        // KNS <--
     ) = mangaRepository.updateUserInfo(
         mangaId = mangaId,
         title = title,
@@ -30,6 +34,10 @@ class SetMangaUserInfo(
         description = description,
         genre = genre,
         status = status,
+        // KNS -->
+        altTitles = altTitles,
+        score = score,
+        // KNS <--
     )
 
     suspend fun setAll(updates: List<MangaUserInfoUpdate>) = mangaRepository.updateUserInfoAll(updates)

@@ -1255,6 +1255,10 @@ class LibraryViewModel(
                     description = manga.description.takeUnless { it == manga.ogDescription },
                     genre = manga.genre.takeUnless { it == manga.ogGenre },
                     status = manga.status.code.toLong().takeUnless { it == manga.ogStatus },
+                    // KNS -->
+                    altTitles = manga.userAltTitles,
+                    score = manga.userScore,
+                    // KNS <--
                 )
 
                 mangaInfo
@@ -1328,6 +1332,10 @@ class LibraryViewModel(
                     description = null,
                     genre = null,
                     status = null,
+                    // KNS -->
+                    altTitles = null,
+                    score = null,
+                    // KNS <--
                 )
                 mangaInfo
             }

@@ -174,12 +174,12 @@ private fun Manga.toBackupManga(/* SY --> */includeCustomInfo: Boolean/* SY <-- 
         status = this.ogStatus.toInt(),
         thumbnailUrl = this.ogThumbnailUrl,
         // SY <--
-        altTitles = this.altTitles,
+        altTitles = this.ogAltTitles,
         banner = this.banner,
         language = this.language,
         contentRating = this.contentRating?.code,
-        score = rating?.score,
-        votes = rating?.votes,
+        score = ogRating?.score,
+        votes = ogRating?.votes,
         originalLanguage = originalLanguage,
         externalLinks = externalLinks.map { BackupExternalLink(it.label, it.url, it.language) },
         extraInfo = extraInfo.map { BackupExtraInfo(it.label, it.value) },
@@ -212,6 +212,10 @@ private fun Manga.toBackupManga(/* SY --> */includeCustomInfo: Boolean/* SY <-- 
             backupManga.customDescription = userDescription
             backupManga.customGenre = userGenre
             backupManga.customStatus = userStatus?.toInt() ?: 0
+            // KNS -->
+            backupManga.customAltTitles = userAltTitles
+            backupManga.customScore = userScore
+            // KNS <--
         }
     }
 // SY <--

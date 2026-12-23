@@ -74,6 +74,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.mdlist.MdList
+import eu.kanade.tachiyomi.data.track.model.altTitlesFromText
 import eu.kanade.tachiyomi.source.PagePreviewSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
@@ -194,6 +195,7 @@ import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.interactor.SetMangaUserInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
+import tachiyomi.domain.manga.model.MangaRating
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUpdate
@@ -984,6 +986,10 @@ class MangaViewModel(
         description: String?,
         tags: List<String>?,
         status: Long?,
+        // KNS -->
+        altTitles: List<String>,
+        score: Int?,
+        // KNS <--
     ) {
         val state = successState ?: return
         var manga = state.manga
@@ -1001,6 +1007,10 @@ class MangaViewModel(
                 ogDescription = description?.trimOrNull(),
                 ogGenre = tags?.nullIfEmpty(),
                 ogStatus = status ?: 0,
+                // KNS -->
+                ogAltTitles = altTitles,
+                ogRating = manga.ogRating?.takeIf { it.score == score } ?: score?.let { MangaRating(it) },
+                // KNS <--
                 lastUpdate = manga.lastUpdate?.plus(1.milliseconds) ?: Clock.System.now(),
             )
             viewModelScope.launchNonCancellable {
@@ -1049,6 +1059,13 @@ class MangaViewModel(
                 description?.trimOrNull(),
                 genre,
                 status.takeUnless { it == state.manga.ogStatus },
+                // KNS --> like the tags, no titles means the source's
+                altTitles.takeIf {
+                    // Compared as the editor shows them, so an untouched list is never stored as an edit
+                    it.isNotEmpty() && it != altTitlesFromText(state.manga.ogAltTitles.joinToString("\n"))
+                },
+                score.takeUnless { it == state.manga.ogRating?.score },
+                // KNS <--
             )
             // KUN -->
             // The edit must survive leaving the screen right after it: the view model scope is

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.track.myanimelist.dto
 
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.autofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -59,10 +60,21 @@ data class MALMangaMetadata(
     val genres: List<MALGenre>? = null,
     /** The series' publication status (not `my_list_status`). */
     val status: String? = null,
+    /** Average score out of 10; missing while too few users scored it. */
+    val mean: Double? = null,
+    @SerialName("alternative_titles")
+    val alternativeTitles: MALAlternativeTitles? = null,
     // KNS <--
 )
 
 // KNS -->
+@Serializable
+data class MALAlternativeTitles(
+    val synonyms: List<String>? = null,
+    val en: String? = null,
+    val ja: String? = null,
+)
+
 @Serializable
 data class MALGenre(
     val id: Long? = null,
@@ -97,5 +109,7 @@ internal fun MALMangaMetadata.toAutofillMetadata() = TrackMangaMetadata(
         "on_hiatus" -> SManga.ON_HIATUS.toLong()
         else -> null
     },
+    altTitles = alternativeTitles?.let { autofillTags(listOf(it.en, it.ja) + it.synonyms.orEmpty()) },
+    score = scoreOutOf10(mean),
 )
 // KNS <--

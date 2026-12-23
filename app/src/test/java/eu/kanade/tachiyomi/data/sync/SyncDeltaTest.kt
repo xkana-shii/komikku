@@ -760,6 +760,8 @@ class SyncDeltaTest {
             customDescription = "Description",
             customGenre = listOf("Action"),
             customStatus = 2,
+            customAltTitles = listOf("Other"),
+            customScore = 87,
             customInfoIncluded = true,
         )
         val backup = Backup(backupManga = listOf(manga))
@@ -780,11 +782,14 @@ class SyncDeltaTest {
         assertEquals(null, cleared.customDescription)
         assertEquals(null, cleared.customGenre)
         assertEquals(0, cleared.customStatus)
+        assertEquals(null, cleared.customAltTitles)
+        assertEquals(null, cleared.customScore)
         assertEquals(false, cleared.customInfoIncluded)
         // The input backup's manga keeps its disabled sections.
         assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), manga.history)
         assertEquals("Custom title", manga.customTitle)
         assertEquals(2, manga.customStatus)
+        assertEquals(87, manga.customScore)
         assertEquals(true, manga.customInfoIncluded)
     }
 

@@ -64,6 +64,10 @@ class CustomInfoJsonToDbMigrationTest {
                     description = "D",
                     genre = listOf("Action", "Drama"),
                     status = 3L,
+                    // KNS -->
+                    altTitles = null,
+                    score = null,
+                    // KNS <--
                 ),
                 // A blank title and a zero status are not overrides, exactly like the JSON store.
                 MangaUserInfoUpdate(
@@ -75,6 +79,10 @@ class CustomInfoJsonToDbMigrationTest {
                     description = null,
                     genre = null,
                     status = null,
+                    // KNS -->
+                    altTitles = null,
+                    score = null,
+                    // KNS <--
                 ),
             )
             // Imported overrides are a local edit: each one must bump the sync version, or the

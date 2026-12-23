@@ -71,6 +71,11 @@ CREATE TABLE manga(
     user_genre TEXT AS List<String>,
     user_status INTEGER,
     -- SY <--
+    -- KNS -->
+    user_alt_titles TEXT AS List<String>,
+    -- From 0 to 100
+    user_score INTEGER,
+    -- KNS <--
     UNIQUE(source_id, remote_url)
 );
 
@@ -192,7 +197,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE id = :id;
 
@@ -214,7 +222,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE id IN :ids;
 -- KUN <--
@@ -234,7 +245,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE source_id = :sourceId
 AND remote_url = :remoteUrl
@@ -260,7 +274,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE remote_url = :remoteUrl
 AND source_id IN :sourceIds
@@ -286,7 +303,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE user_favorite_at IS NOT NULL;
 
@@ -304,7 +324,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE user_favorite_at IS NULL
 AND EXISTS (
@@ -328,7 +351,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga;
 
 getAllMangaSourceAndUrl:
@@ -355,7 +381,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 -- KUN -->
 -- Ever-favorited rows are uploaded unconditionally: `favorite_modified_at` is stamped when an entry is
@@ -406,7 +435,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE user_favorite_at IS NOT NULL
 AND source_id = :sourceId;
@@ -415,7 +447,7 @@ AND source_id = :sourceId;
 -- Duplicate detection is done by DuplicateMatcher in the domain layer: it reads these slim rows for the whole
 -- library, picks the likely matches, and only then loads the full rows (with chapter counts) of those.
 getDuplicateCandidateKeys:
-SELECT id, remote_title, user_title, remote_author, user_author, remote_alt_titles
+SELECT id, remote_title, user_title, remote_author, user_author, remote_alt_titles, user_alt_titles
 FROM manga
 WHERE user_favorite_at IS NOT NULL
 AND id != :id;
@@ -457,6 +489,7 @@ SELECT
     M.user_blacklisted_chapters, M.user_scanlator_priority, M.user_scanlator_range_rules,
     M.user_smart_merge_override,
     M.user_title, M.user_author, M.user_artist, M.user_thumbnail_url, M.user_description, M.user_genre, M.user_status,
+    M.user_alt_titles, M.user_score,
     (
         SELECT count(*)
         -- KUN -->
@@ -510,7 +543,10 @@ SELECT
     user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
     user_smart_merge_override,
     -- KNS <--
-    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+    user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+    -- KNS -->
+    user_alt_titles, user_score
+    -- KNS <--
 FROM manga
 WHERE state_chapter_next_update >= :startOfDay
 AND user_favorite_at IS NOT NULL
@@ -560,7 +596,11 @@ UPDATE manga SET
     user_thumbnail_url = :userThumbnailUrl,
     user_description = :userDescription,
     user_genre = :userGenre,
-    user_status = :userStatus
+    user_status = :userStatus,
+    -- KNS -->
+    user_alt_titles = :userAltTitles,
+    user_score = :userScore
+    -- KNS <--
 WHERE id = :id;
 
 -- KUN -->
@@ -596,7 +636,10 @@ raiseVersionOfCustomized:
 UPDATE manga
 SET version = version + 1
 WHERE user_title IS NOT NULL OR user_author IS NOT NULL OR user_artist IS NOT NULL OR user_thumbnail_url IS NOT NULL
-    OR user_description IS NOT NULL OR user_genre IS NOT NULL OR user_status IS NOT NULL;
+    OR user_description IS NOT NULL OR user_genre IS NOT NULL OR user_status IS NOT NULL
+    -- KNS -->
+    OR user_alt_titles IS NOT NULL OR user_score IS NOT NULL;
+    -- KNS <--
 -- KUN <--
 
 resetIsSyncing:
@@ -948,7 +991,10 @@ insertNetworkManga {
         user_blacklisted_chapters, user_scanlator_priority, user_scanlator_range_rules,
         user_smart_merge_override,
         -- KNS <--
-        user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status
+        user_title, user_author, user_artist, user_thumbnail_url, user_description, user_genre, user_status,
+        -- KNS -->
+        user_alt_titles, user_score
+        -- KNS <--
     FROM manga
     WHERE source_id = :sourceId
     AND remote_url = :remoteUrl;

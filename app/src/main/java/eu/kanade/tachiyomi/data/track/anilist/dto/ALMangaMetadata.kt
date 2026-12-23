@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.track.anilist.dto
 
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.autofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf100
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.util.lang.htmlDecode
 import kotlinx.serialization.SerialName
@@ -29,6 +30,10 @@ data class ALMangaMetadataMedia(
     val genres: List<String>? = null,
     val tags: List<ALTag>? = null,
     val status: String? = null,
+    val synonyms: List<String>? = null,
+    /** Weighted average out of 100; missing until enough users scored it, unlike [meanScore]. */
+    val averageScore: Int? = null,
+    val meanScore: Int? = null,
     // KNS <--
 )
 
@@ -66,12 +71,19 @@ internal fun ALMangaMetadataMedia.toAutofillMetadata() = TrackMangaMetadata(
         "HIATUS" -> SManga.ON_HIATUS.toLong()
         else -> null
     },
+    altTitles = autofillTags(listOf(title.english, title.romaji, title.native) + synonyms.orEmpty()),
+    score = scoreOutOf100((averageScore ?: meanScore)?.toDouble()),
 )
 // KNS <--
 
 @Serializable
 data class ALItemTitle(
     val userPreferred: String,
+    // KNS -->
+    val romaji: String? = null,
+    val english: String? = null,
+    val native: String? = null,
+    // KNS <--
 )
 
 @Serializable

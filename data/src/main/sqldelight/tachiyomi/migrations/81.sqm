@@ -1,0 +1,6 @@
+-- KNS -->
+-- The user's edited alternative titles and score (0 to 100), next to the other edited details. NULL means
+-- "not edited". The library views select M.*, so they carry the new columns without being recreated.
+ALTER TABLE manga ADD COLUMN user_alt_titles TEXT;
+ALTER TABLE manga ADD COLUMN user_score INTEGER;
+-- KNS <--

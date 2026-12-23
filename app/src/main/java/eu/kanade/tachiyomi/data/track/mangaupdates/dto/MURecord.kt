@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track.mangaupdates.dto
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.model.autofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.util.lang.htmlDecode
 import kotlinx.serialization.SerialName
@@ -30,6 +31,8 @@ data class MURecord(
     val categories: List<MUCategory>? = null,
     /** Free text "status in country of origin", e.g. `13 Volumes (Ongoing)`. */
     val status: String? = null,
+    /** Other titles of the series. */
+    val associated: List<MUAssociatedTitle>? = null,
     // KNS <--
 ) {
     fun toTrackSearch(id: Long): TrackSearch {
@@ -51,6 +54,11 @@ data class MURecord(
 }
 
 // KNS -->
+@Serializable
+data class MUAssociatedTitle(
+    val title: String? = null,
+)
+
 @Serializable
 data class MUGenre(
     val genre: String? = null,
@@ -87,6 +95,8 @@ internal fun MURecord.toAutofillMetadata() = TrackMangaMetadata(
                 .map { it.category },
     ),
     status = muPublicationStatus(status),
+    altTitles = autofillTags(associated.orEmpty().map { it.title?.htmlDecode() }),
+    score = scoreOutOf10(bayesianRating),
 )
 
 /**

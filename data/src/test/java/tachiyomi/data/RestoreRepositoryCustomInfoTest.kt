@@ -357,6 +357,38 @@ class RestoreRepositoryCustomInfoTest {
         }
     }
 
+    // KNS -->
+    @Test
+    fun `edited titles and score are merged from a partial payload and cleared by a complete one`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val mangaRepository = MangaRepositoryImpl(database)
+                val repository = restoreRepository(database, mangaRepository)
+                driver.insertManga(version = 5L, lastModifiedAt = 10L)
+
+                restore(repository, isSync = true, userAltTitles = listOf("Other"), userScore = 87)
+                restore(repository, isSync = true, userTitle = "Edited")
+                mangaRepository.getMangaById(1L).let {
+                    it.title shouldBe "Edited"
+                    it.altTitles shouldBe listOf("Other")
+                    it.rating?.score shouldBe 87
+                }
+
+                restore(repository, isSync = true, customInfoIncluded = true)
+                mangaRepository.getMangaById(1L).let {
+                    it.userTitle shouldBe null
+                    it.userAltTitles shouldBe null
+                    it.userScore shouldBe null
+                }
+            } finally {
+                driver.close()
+            }
+        }
+    }
+    // KNS <--
+
     @Test
     fun `a restored entry that is not in the database yet keeps the payload overrides`() {
         runBlocking {
@@ -447,6 +479,8 @@ class RestoreRepositoryCustomInfoTest {
         userAuthor: String? = null,
         userStatus: Long? = null,
         userDescription: String? = null,
+        userAltTitles: List<String>? = null,
+        userScore: Int? = null,
     ) {
         repository.restoreManga(
             entries = listOf(
@@ -458,6 +492,8 @@ class RestoreRepositoryCustomInfoTest {
                         userAuthor = userAuthor,
                         userStatus = userStatus,
                         userDescription = userDescription,
+                        userAltTitles = userAltTitles,
+                        userScore = userScore,
                     ),
                     chapters = emptyList(),
                     categoryIds = null,
@@ -494,6 +530,8 @@ class RestoreRepositoryCustomInfoTest {
         userAuthor: String? = null,
         userStatus: Long? = null,
         userDescription: String? = null,
+        userAltTitles: List<String>? = null,
+        userScore: Int? = null,
     ) = Manga.create().copy(
         id = 1L,
         source = 1L,
@@ -518,6 +556,8 @@ class RestoreRepositoryCustomInfoTest {
         userAuthor = userAuthor,
         userStatus = userStatus,
         userDescription = userDescription,
+        userAltTitles = userAltTitles,
+        userScore = userScore,
     )
 
     private suspend fun newDriver(): SqlDriver {
