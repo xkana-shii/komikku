@@ -37,7 +37,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
-import java.io.IOException
 
 @Execution(ExecutionMode.CONCURRENT)
 class BackupStreamTest {
@@ -237,7 +236,9 @@ class BackupStreamTest {
         // Cut inside the last entry, inside the metadata, and right after a tag
         val entryEnd = encode(Backup(backup().backupManga)).size
         listOf(entryEnd - 1, bytes.size - 1, entryEnd + 1).forEach { size ->
-            assertThrows<IOException> { read(bytes.copyOf(size)) }
+            // KUN -->
+            assertThrows<InvalidBackupStreamException> { read(bytes.copyOf(size)) }
+            // KUN <--
         }
     }
 
@@ -255,9 +256,43 @@ class BackupStreamTest {
             // An entry that isn't a BackupManga
             byteArrayOf(0x0A, 0x02, 0x0F, 0x00),
         ).forEach { input ->
-            assertThrows<IOException> { read(input) }
+            // KUN -->
+            assertThrows<InvalidBackupStreamException> { read(input) }
+            // KUN <--
         }
     }
+
+    // KUN -->
+    @Test
+    fun `reader caps throw BackupReaderLimitException`() {
+        val backup = backup()
+
+        // An entry cap smaller than the first entry.
+        val entryCapped = BackupReader(Buffer().write(encode(backup)), parser, maxEntryBytes = 4)
+        entryCapped.nextEntry() shouldBe true
+        assertThrows<BackupReaderLimitException> { entryCapped.skipEntry() }
+
+        // A metadata cap smaller than the metadata section, with no entries in front of it.
+        val metadataOnly = encode(Backup(emptyList(), backupCategories = backup.backupCategories))
+        val metadataCapped = BackupReader(Buffer().write(metadataOnly), parser, maxMetadataBytes = 4)
+        assertThrows<BackupReaderLimitException> { metadataCapped.nextEntry() }
+    }
+
+    @Test
+    fun `writeEncodedEntry marks the writer non-empty`() {
+        val sink = Buffer()
+        val writer = BackupWriter(sink, parser)
+        val entry = backup().backupManga.first()
+
+        writer.writeEncodedEntry(encode(entry))
+
+        writer.isEmpty shouldBe false
+        val reader = BackupReader(sink, parser)
+        reader.nextEntry() shouldBe true
+        encode(reader.readEntry()) shouldBe encode(entry)
+        reader.nextEntry() shouldBe false
+    }
+    // KUN <--
 
     private fun write(backup: Backup): ByteArray {
         val sink = Buffer()

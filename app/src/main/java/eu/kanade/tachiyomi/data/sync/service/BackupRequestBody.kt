@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import komikun.sync.StagedBackup
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
@@ -11,6 +12,7 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import okio.GzipSink
 import okio.buffer
+import okio.source
 import java.io.IOException
 
 /**
@@ -19,13 +21,38 @@ import java.io.IOException
  *
  * Ported from TachiyomiSY (jobobby04/TachiyomiSY#1648).
  */
-internal class BackupRequestBody(
-    private val backup: Backup,
+// KUN -->
+// The primary constructor is private so a staged file can be streamed instead of a whole Backup;
+// the two public constructors keep the previous call sites source-compatible.
+internal class BackupRequestBody private constructor(
+    private val backup: Backup?,
+    private val staged: StagedBackup?,
     private val protoBuf: ProtoBuf,
     private val gzip: Boolean = false,
 ) : RequestBody() {
 
-    val metaBytes: ByteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup.copy(backupManga = emptyList()))
+    constructor(backup: Backup, protoBuf: ProtoBuf, gzip: Boolean = false) :
+        this(backup, null, protoBuf, gzip)
+
+    constructor(staged: StagedBackup, protoBuf: ProtoBuf, gzip: Boolean = false) :
+        this(null, staged, protoBuf, gzip)
+    // KUN <--
+
+    // KUN -->
+    // A staged file was written with BackupWriter, so its raw bytes are exactly this body's
+    // encoding; metaBytes comes from the staged metadata instead of re-encoding the Backup.
+    val metaBytes: ByteArray = staged?.metaBytes(protoBuf)
+        ?: protoBuf.encodeToByteArray(Backup.serializer(), backup!!.copy(backupManga = emptyList()))
+    // KUN <--
+
+    // KUN -->
+    /** True when the body carries no entries and no metadata: nothing to sync. */
+    val isEmpty: Boolean
+        get() {
+            val entries = staged?.entryCount ?: backup!!.backupManga.size
+            return entries == 0 && metaBytes.isEmpty()
+        }
+    // KUN <--
 
     override fun contentType(): MediaType? = "application/octet-stream".toMediaType()
 
@@ -44,8 +71,19 @@ internal class BackupRequestBody(
     }
 
     private fun writeRecords(sink: BufferedSink) {
+        // KUN -->
+        val stagedFile = staged?.file
+        if (stagedFile != null) {
+            // Stream the staged file's raw bytes (entry records then metadata) without buffering
+            // the whole file; the framing is identical to encoding a whole Backup.
+            stagedFile.source().buffer().use { input ->
+                sink.writeAll(input)
+            }
+            return
+        }
+        // KUN <--
         val serializer = MangaChunk.serializer()
-        for (manga in backup.backupManga) {
+        for (manga in backup!!.backupManga) {
             sink.write(protoBuf.encodeToByteArray(serializer, MangaChunk(manga)))
         }
         sink.write(metaBytes)

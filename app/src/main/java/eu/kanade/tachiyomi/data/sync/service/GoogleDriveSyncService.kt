@@ -20,7 +20,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.sync.SyncPreferences
-import eu.kanade.tachiyomi.data.backup.models.Backup
+import komikun.sync.MAX_SYNC_WIRE_BYTES
+import komikun.sync.StagedBackup
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -28,9 +29,7 @@ import logcat.LogPriority
 import logcat.logcat
 import mihon.app.di.appGraph
 import okio.buffer
-import okio.gzip
 import okio.sink
-import okio.source
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -40,11 +39,14 @@ import java.io.IOException
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 
-class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: SyncPreferences) : SyncService(
+// KUN -->
+// internal so the internal StagedBackup can appear in these signatures
+internal class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: SyncPreferences) : SyncService(
     context,
     json,
     syncPreferences,
 ) {
+// KUN <--
     constructor(context: Context) : this(
         context,
         Json {
@@ -98,19 +100,67 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 // check if the last sync was done by the same device if so overwrite the remote data with the local data
                 // SY -->
                 // KUN -->
-                // Always merge so selective sync options or missing local entities do not overwrite remote data.
-                val mergedSyncData = mergeSyncData(syncData, remoteSData)
-                pushSyncData(mergedSyncData)
-                return SyncResult(mergedSyncData.backup, changed = true, protocolV2 = false)
+                // Always merge so selective sync options or missing local entities do not overwrite
+                // remote data. Streaming-shaped: neither side's library is held in memory, the
+                // merged payload is staged and pushed as raw bytes.
+                try {
+                    val mergedSyncData = mergeStagedSyncData(syncData, remoteSData, newStagedFile("drive-merged"))
+                    val mergedStaged = mergedSyncData.stagedBackup
+                    try {
+                        pushSyncData(mergedSyncData)
+                    } catch (e: Throwable) {
+                        // The push failed: the merged payload was created for this run and is not
+                        // a result, so close it instead of leaking the temp file. Throwable, not
+                        // Exception: an OutOfMemoryError must not leak it either.
+                        mergedStaged?.close()
+                        throw e
+                    }
+                    return SyncResult(
+                        backup = null,
+                        changed = true,
+                        protocolV2 = false,
+                        stagedBackup = mergedStaged,
+                    )
+                } finally {
+                    // The pulled remote payload is spent once the merge has read it.
+                    remoteSData.stagedBackup?.close()
+                }
                 // KUN <--
                 // SY <--
             }
 
-            pushSyncData(syncData)
-            return SyncResult(syncData.backup, changed = false, protocolV2 = false)
+            // KUN -->
+            // No remote payload: push the local one back and echo it, so the caller can skip the
+            // restore — nothing arrived from the remote to apply.
+            val localStaged = syncData.stagedBackup
+            val localSyncData = SyncData(
+                deviceId = syncData.deviceId,
+                stagedBackup = localStaged ?: stagedPayloadOf(syncData),
+            )
+            try {
+                pushSyncData(localSyncData)
+            } catch (e: Throwable) {
+                // The push failed: close the payload this run staged — but never the caller's own.
+                // Throwable, not Exception: an OutOfMemoryError must not leak the temp file either.
+                if (localStaged == null) localSyncData.stagedBackup?.close()
+                throw e
+            }
+            return SyncResult(
+                backup = null,
+                changed = false,
+                protocolV2 = false,
+                stagedBackup = localSyncData.stagedBackup,
+                localEcho = true,
+            )
+            // KUN <--
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, "SyncService") { "Error syncing: ${e.message}" }
-            return SyncResult(null, changed = false, protocolV2 = false)
+            // KUN -->
+            // The failure travels with the result for the worker's classification. Drive's download
+            // path wraps its cause in a generic exception, but the classification inspects the
+            // cause chain, so a wrapped connectivity failure is still told from a final one.
+            return SyncResult(null, changed = false, protocolV2 = false, failure = e)
+            // KUN <--
         }
     }
 
@@ -132,14 +182,29 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         logcat(LogPriority.DEBUG) { "Google Drive File ID: $gdriveFileId" }
 
         try {
-            drive.files().get(gdriveFileId).executeMediaAsInputStream().use { inputStream ->
-                // SY -->
-                val byteArray = inputStream.source().gzip().buffer().use { it.readByteArray() }
-                val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
+            // KUN -->
+            // Stream the download to a temp file under the cap and stage it from there (gzip or
+            // plain): the payload is never read into memory whole.
+            val wireFile = newStagedFile("drive-pull")
+            try {
+                drive.files().get(gdriveFileId).executeMediaAsInputStream().use { inputStream ->
+                    copyInputStreamToFile(inputStream, wireFile, MAX_SYNC_WIRE_BYTES)
+                }
+                val remoteFile = newStagedFile("drive-remote")
+                val staged = try {
+                    StagedBackup.fromWireFile(wireFile, remoteFile, protoBuf)
+                } catch (e: Throwable) {
+                    // A failed staging leaves the fresh destination behind: remove it.
+                    remoteFile.delete()
+                    throw e
+                }
                 val deviceId = fileList[0].appProperties["deviceId"] ?: ""
-                return SyncData(deviceId = deviceId, backup = backup)
-                // SY <--
+                return SyncData(deviceId = deviceId, stagedBackup = staged)
+            } finally {
+                // fromWireFile deletes the wire file on success; every other path owns it.
+                wireFile.delete()
             }
+            // KUN <--
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e) { "Error downloading file" }
             throw Exception("Failed to download sync data: ${e.message}", e)
@@ -151,14 +216,20 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
 
         val fileList = getAppDataFileList(drive)
-        val backup = syncData.backup ?: return
+        // KUN -->
+        val staged = syncData.stagedBackup ?: return
 
         // SY -->
-        val body = BackupRequestBody(backup, protoBuf, gzip = true)
-        if (body.metaBytes.isEmpty() && backup.backupManga.isEmpty()) {
+        // KUN -->
+        // The staged file streams as the upload body; its raw bytes are exactly this body's
+        // encoding. An empty payload (no entries, no metadata) is refused like before.
+        val body = BackupRequestBody(staged, protoBuf, gzip = true)
+        if (body.isEmpty) {
             throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
         }
+        // KUN <--
         // SY <--
+        // KUN <--
 
         PipedOutputStream().use { pos ->
             PipedInputStream(pos).use { pis ->

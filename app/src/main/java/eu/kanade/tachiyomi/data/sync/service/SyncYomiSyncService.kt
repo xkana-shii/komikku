@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.BuildConfig
-import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.sync.ITEM_KIND_SOURCE_CATEGORY
 import eu.kanade.tachiyomi.data.sync.PendingChapterDeletion
 import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
@@ -21,13 +20,16 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.await
+import komikun.sync.InvalidStagedBackupException
+import komikun.sync.MAX_SYNC_WIRE_BYTES
+import komikun.sync.StagedBackup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
@@ -42,6 +44,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.history.repository.PendingHistoryDeletion
 import tachiyomi.i18n.MR
+import java.io.File
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -127,7 +130,53 @@ internal fun syncRequestHeaders(
 }
 // KUN <--
 
-class SyncYomiSyncService(
+// KUN -->
+/**
+ * The v2 upload transform of a staged payload, re-staged into [destination] one entry at a time
+ * (the library is never materialized as a list): the reset history rows (`lastRead = 0`) are
+ * dropped per entry — the removal already travels as an explicit `history` tombstone — and the
+ * metadata's `syncItems` lose the items of the source categories this run also tombstones, so the
+ * upload cannot revive them. Everything else in the metadata is preserved. [destination] is
+ * deleted when the transform fails: the caller only uses it on success.
+ */
+internal suspend fun stageV2Upload(
+    stagedInput: StagedBackup,
+    submittedSourceCategories: Set<Long>,
+    destination: File,
+    protoBuf: ProtoBuf,
+): StagedBackup {
+    try {
+        return StagedBackup.stageLocal(
+            destination = destination,
+            protoBuf = protoBuf,
+            entries = stagedInput.entries().map { entry ->
+                // The staged layer owns each decoded entry, so dropping the reset rows in
+                // place is safe.
+                dropTombstonedHistory(listOf(entry))
+                entry
+            },
+            since = null,
+            coalesceHitomi = false,
+            metadataFor = { _, _ ->
+                stagedInput.metadata.copy(
+                    syncItems = withoutDeletedSourceCategories(
+                        stagedInput.metadata.syncItems,
+                        submittedSourceCategories,
+                    ),
+                )
+            },
+        )
+    } catch (e: Throwable) {
+        // A failed staging leaves the fresh destination behind: remove it.
+        destination.delete()
+        throw e
+    }
+}
+// KUN <--
+
+// KUN -->
+// internal so the internal StagedBackup can appear in these signatures
+internal class SyncYomiSyncService(
     context: Context,
     json: Json,
     syncPreferences: SyncPreferences,
@@ -141,6 +190,7 @@ class SyncYomiSyncService(
     private val historyRepository: HistoryRepository,
     // KUN <--
 ) : SyncService(context, json, syncPreferences) {
+// KUN <--
 
     // KMK -->
     companion object {
@@ -199,21 +249,46 @@ class SyncYomiSyncService(
     private suspend fun doSyncV1(syncData: SyncData): SyncResult {
         val (remoteData, etag) = pullSyncData()
 
+        // KUN -->
+        // Streaming merge: neither side's library is held in memory, the merged payload is staged.
+        // A caller that still carries the local payload in memory has it staged for the merge and
+        // the temp file is cleaned up by the merge.
         val finalSyncData = if (remoteData != null) {
             assert(etag.isNotEmpty()) { "ETag should never be empty if remote data is not null" }
             logcat(LogPriority.DEBUG, "SyncService") {
                 "Try update remote data with ETag($etag)"
             }
-            mergeSyncData(syncData, remoteData)
+            try {
+                mergeStagedSyncData(
+                    syncData,
+                    SyncData(stagedBackup = remoteData),
+                    newStagedFile("sync-v1-merged"),
+                )
+            } finally {
+                // The pulled remote payload is spent once the merge has read it.
+                remoteData.close()
+            }
         } else {
             // init or overwrite remote data
             logcat(LogPriority.DEBUG) {
                 "Try overwrite remote data with ETag($etag)"
             }
-            syncData
+            SyncData(
+                deviceId = syncData.deviceId,
+                stagedBackup = syncData.stagedBackup ?: stagedPayloadOf(syncData),
+            )
         }
 
-        val success = pushSyncData(finalSyncData, etag)
+        val success = try {
+            pushSyncData(finalSyncData, etag)
+        } catch (e: Throwable) {
+            // The push threw: the payload this run staged is not a result, so close it — but
+            // never the caller's own staged payload. Throwable, not Exception: an
+            // OutOfMemoryError must not leak the temp file either.
+            if (finalSyncData.stagedBackup !== syncData.stagedBackup) finalSyncData.stagedBackup?.close()
+            throw e
+        }
+        // KUN <--
 
         if (success) {
             reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
@@ -221,12 +296,24 @@ class SyncYomiSyncService(
             reportSyncEvent(SyncEventStatus.SYNC_FAILED, "Failed to push sync data")
             // KMK -->
             // KUN -->
+            // The push failed: close the payload this run staged — but never the caller's own.
+            if (finalSyncData.stagedBackup !== syncData.stagedBackup) finalSyncData.stagedBackup?.close()
             return SyncResult(null, changed = false, protocolV2 = false)
             // KUN <--
             // KMK <--
         }
 
-        return SyncResult(finalSyncData.backup, changed = remoteData != null, protocolV2 = false)
+        // KUN -->
+        // The merged (or echoed) staged payload is the result; a run with no remote payload only
+        // pushed the local one back, so the caller can skip the restore.
+        return SyncResult(
+            backup = null,
+            changed = remoteData != null,
+            protocolV2 = false,
+            stagedBackup = finalSyncData.stagedBackup,
+            localEcho = remoteData == null,
+        )
+        // KUN <--
     }
     // SY <--
 
@@ -243,7 +330,12 @@ class SyncYomiSyncService(
         knownFields: String?,
         // KUN <--
     ): SyncResult {
-        val backup = syncData.backup ?: return SyncResult(null, changed = false, protocolV2 = true)
+        // KUN -->
+        // The payload arrives either staged or in memory; a run with neither has nothing to merge.
+        if (syncData.stagedBackup == null && syncData.backup == null) {
+            return SyncResult(null, changed = false, protocolV2 = true)
+        }
+        // KUN <--
         val host = syncPreferences.clientHost.get()
         val apiKey = syncPreferences.clientAPIKey.get()
 
@@ -266,7 +358,12 @@ class SyncYomiSyncService(
         // lose the server's version-first history merge (0 is never newer) and the live entry would
         // be handed straight back. Only the v2 upload drops it: a manual backup, and the v1/Drive/
         // WebDAV paths that still express a removal that way, keep their rows.
-        dropTombstonedHistory(backup.backupManga)
+        //
+        // A staged payload drops the rows per entry while its upload file is staged below; an
+        // in-memory payload drops them here before it is encoded.
+        if (syncData.stagedBackup == null) {
+            dropTombstonedHistory(syncData.backup!!.backupManga)
+        }
         // KUN <--
 
         // KUN -->
@@ -303,29 +400,72 @@ class SyncYomiSyncService(
         // KUN <--
 
         // KUN -->
-        // The source category items this run also tombstones must not travel in the upload.
-        val uploadBackup = backup.copy(
-            syncItems = withoutDeletedSourceCategories(backup.syncItems, submittedSourceCategories),
-        )
-        // KUN <--
-        val body = BackupRequestBody(uploadBackup, protoBuf, gzip = true)
-        val request = POST(
-            url = "$host/api/sync/v2/merge",
-            headers = headersBuilder.build(),
-            body = body,
-        )
-
-        // KUN -->
-        // The merge lets the server's whole ten-minute budget run: any call where the server may
-        // import or render the library gets this budget (merge, snapshot, deletions).
+        // The source category items this run also tombstones must not travel in the upload. A
+        // staged payload is transformed into a bounded upload file (the history drop per entry,
+        // the metadata syncItems filter) instead of copying the library; an in-memory payload is
+        // transformed the way it always was.
         //
-        // Sent once and never retried. The merge is the one request the server applies on receipt, and
-        // a merge it applied but did not answer cannot be told apart from one it never applied, so a
-        // replay would merge the same cursor a second time; the next run retries it instead.
-        val response = syncHttp.sendOnce(request)
+        // The upload payload this run staged — the transformed file; stageV2Upload never returns
+        // the caller's own staged input — is closed on every exit: after a successful send, and on
+        // any throw from the upload construction, the request construction or the send, so an
+        // OutOfMemoryError mid-build leaks no temp file either.
+        var uploadStaged: StagedBackup? = null
+        // The wire file is created first: if its creation throws, nothing this run allocated exists
+        // yet; from here on the catch below removes it — empty or partial — on any failure, while a
+        // success keeps it for the answer staging below.
+        val wireFile = newStagedFile("sync-v2-wire")
+        val response = try {
+            val uploadBody: BackupRequestBody
+            val stagedInput = syncData.stagedBackup
+            if (stagedInput != null) {
+                val uploadFile = newStagedFile("sync-v2-upload")
+                val transformed = stageV2Upload(stagedInput, submittedSourceCategories, uploadFile, protoBuf)
+                uploadStaged = transformed
+                uploadBody = BackupRequestBody(transformed, protoBuf, gzip = true)
+            } else {
+                val backup = syncData.backup!!
+                val uploadBackup = backup.copy(
+                    syncItems = withoutDeletedSourceCategories(backup.syncItems, submittedSourceCategories),
+                )
+                uploadBody = BackupRequestBody(uploadBackup, protoBuf, gzip = true)
+            }
+            val request = POST(
+                url = "$host/api/sync/v2/merge",
+                headers = headersBuilder.build(),
+                body = uploadBody,
+            )
+
+            // The merge lets the server's whole ten-minute budget run: any call where the server may
+            // import or render the library gets this budget (merge, snapshot, deletions).
+            //
+            // Sent once and never retried. The merge is the one request the server applies on receipt, and
+            // a merge it applied but did not answer cannot be told apart from one it never applied, so a
+            // replay would merge the same cursor a second time; the next run retries it instead.
+            //
+            // The answer is a whole-library payload: it is streamed to the wire file under the cap and
+            // staged from there, never decoded into memory whole.
+            syncHttp.sendOnceToFile(request, wireFile, bodyLimitBytes = MAX_SYNC_WIRE_BYTES)
+        } catch (e: Throwable) {
+            // Any failure — the upload or request construction, or the send itself — leaves the wire
+            // file (empty or partial) behind: remove it, then propagate. Throwable, not Exception:
+            // an OutOfMemoryError must not leak it either.
+            wireFile.delete()
+            throw e
+        } finally {
+            // Any exit — a successful send or any throw above — spends the upload payload this run
+            // staged, so close it. uploadStaged only ever holds this run's transformed file
+            // (stageV2Upload never returns the caller's own staged input), so the caller's payload
+            // is never closed here.
+            uploadStaged?.close()
+        }
         // KUN <--
 
         if (!response.isSuccessful) {
+            // KUN -->
+            // A failed answer never writes the wire file, but this run created the destination for
+            // it: delete it so a failed merge leaves no stray file behind.
+            wireFile.delete()
+            // KUN <--
             logcat(LogPriority.ERROR) { "SyncError (${response.code}): ${response.text()}" }
             reportSyncEvent(SyncEventStatus.SYNC_FAILED, "Server answered ${response.code}")
             // KUN -->
@@ -333,29 +473,64 @@ class SyncYomiSyncService(
             // KUN <--
         }
 
-        val remote = protoBuf.decodeFromByteArray(Backup.serializer(), response.body)
+        // KUN -->
+        // Parse the answer's headers before staging: a merge answer without its cursor is a final
+        // error, and the wire file is this run's to clean up before staging starts.
         val cursor = response.headers["X-Sync-Cursor"]?.toLongOrNull()
-            ?: throw SyncYomiException("Missing X-Sync-Cursor")
+            ?: run {
+                wireFile.delete()
+                throw SyncYomiException("Missing X-Sync-Cursor")
+            }
         val changed = response.headers["X-Sync-Changed"]?.toBoolean() ?: true
         val fullRequested = response.headers["X-Sync-Full-Requested"]?.toBoolean() ?: false
 
-        // KUN -->
+        // Stage the wire answer (gzip or plain) into the payload the caller restores from.
+        val remoteFile = try {
+            newStagedFile("sync-v2-remote")
+        } catch (e: Throwable) {
+            // Creating the destination failed: the wire file this run downloaded is spent, so
+            // delete it instead of leaking it, then propagate (an OutOfMemoryError included).
+            wireFile.delete()
+            throw e
+        }
+        val remoteStaged = try {
+            StagedBackup.fromWireFile(wireFile, remoteFile, protoBuf)
+        } catch (e: Throwable) {
+            // A failed staging leaves the fresh destination behind: remove it. Throwable, not
+            // Exception: an OutOfMemoryError must not leak the temp files either.
+            remoteFile.delete()
+            throw e
+        } finally {
+            wireFile.delete()
+        }
+
         // Defer committing the cursor, clearing pending deletions and moving `lastFullSync` until the
         // restore actually succeeds in SyncManager. A merge alone is not a completed full sync.
         logcat(LogPriority.DEBUG) { "SyncYomi v2 merge done: cursor=$cursor changed=$changed fullRequested=$fullRequested" }
 
-        reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
-        return SyncResult(
-            backup = remote,
-            changed = changed,
-            protocolV2 = true,
-            cursor = cursor,
-            pendingDeletedCategories = pendingDeleted,
+        try {
+            reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
+            return SyncResult(
+                backup = null,
+                changed = changed,
+                protocolV2 = true,
+                cursor = cursor,
+                pendingDeletedCategories = pendingDeleted,
+                // KUN -->
+                pendingDeletedSourceCategories = pendingDeletedSourceCategories,
+                // KUN <--
+                fullSyncRequested = fullRequested,
+                stagedBackup = remoteStaged,
+            )
+        } catch (e: Throwable) {
             // KUN -->
-            pendingDeletedSourceCategories = pendingDeletedSourceCategories,
+            // From here on the staged payload is this run's result: if reporting or building the
+            // result throws, close it instead of leaking the temp file. Throwable, not Exception:
+            // an OutOfMemoryError must not leak it either.
+            remoteStaged.close()
+            throw e
             // KUN <--
-            fullSyncRequested = fullRequested,
-        )
+        }
         // KUN <--
     }
 
@@ -430,22 +605,33 @@ class SyncYomiSyncService(
      * with a zero-byte body (an existing but empty `sync_state`, which is how an empty protobuf
      * encodes). `SyncManager` then decides whether that is safe: a never-synced device proceeds,
      * while a previously-synced one aborts. Any other failure throws.
+     *
+     * The payload is streamed to a wire file under the cap and staged from there: a full-library
+     * snapshot is never decoded into memory whole.
      */
-    suspend fun fetchSnapshot(): Backup? {
+    suspend fun fetchSnapshot(): StagedBackup? {
         val host = syncPreferences.clientHost.get()
         val request = GET(
             url = "$host/api/sync/v2/snapshot",
             headers = baseHeaders(syncPreferences.clientAPIKey.get()).build(),
         )
         // A read of the server's state changes nothing there, so it may be retried.
-        val response = syncHttp.send(request)
-        if (response.code == HttpStatus.SC_NOT_FOUND) return null
-        if (!response.isSuccessful) {
-            throw SyncYomiException("Failed to fetch sync snapshot: ${response.code}")
+        val wireFile = newStagedFile("sync-snapshot-wire")
+        try {
+            val response = syncHttp.sendToFile(request, wireFile, bodyLimitBytes = MAX_SYNC_WIRE_BYTES)
+            if (response.code == HttpStatus.SC_NOT_FOUND) return null
+            if (!response.isSuccessful) {
+                throw SyncYomiException("Failed to fetch sync snapshot: ${response.code}")
+            }
+            // 404 and an empty protobuf mean the same thing to the caller: no stored data.
+            if (wireFile.length() == 0L) return null
+            return StagedBackup.fromWireFile(wireFile, newStagedFile("sync-snapshot"), protoBuf)
+        } catch (e: Exception) {
+            throw e
+        } finally {
+            // fromWireFile deletes the wire file on success; every other path owns it.
+            wireFile.delete()
         }
-        // 404 and an empty protobuf mean the same thing to the caller: no stored data.
-        if (response.body.isEmpty()) return null
-        return protoBuf.decodeFromByteArray(Backup.serializer(), response.body)
     }
     // KUN <--
 
@@ -535,7 +721,13 @@ class SyncYomiSyncService(
     }
     // SY <--
 
-    private suspend fun pullSyncData(): Pair<SyncData?, String> {
+    // KUN -->
+    /**
+     * The remote v1 payload as a staged file, or null when the server has nothing (or invalid) to
+     * merge with. The wire body is streamed to a temp file under the cap and staged from there;
+     * neither the whole payload nor an uncapped error body is ever read into memory.
+     */
+    private suspend fun pullSyncData(): Pair<StagedBackup?, String> {
         val host = syncPreferences.clientHost.get()
         val apiKey = syncPreferences.clientAPIKey.get()
         val downloadUrl = "$host/api/sync/content"
@@ -552,50 +744,82 @@ class SyncYomiSyncService(
             headers = headers,
         )
 
-        val response = client.newCall(downloadRequest).await()
-
-        if (response.code == HttpStatus.SC_NOT_MODIFIED) {
-            // not modified
-            assert(lastETag.isNotEmpty())
-            logcat(LogPriority.INFO) {
-                "Remote server not modified"
-            }
-            return Pair(null, lastETag)
-        } else if (response.code == HttpStatus.SC_NOT_FOUND) {
-            // maybe got deleted from remote
-            return Pair(null, "")
-        }
-
-        if (response.isSuccessful) {
-            val newETag = response.headers["ETag"]
-                .takeIf { it?.isNotEmpty() == true } ?: throw SyncYomiException("Missing ETag")
-
-            val byteArray = response.body.bytes()
-
-            return try {
-                val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
-                return Pair(SyncData(backup = backup), newETag)
-            } catch (_: SerializationException) {
+        client.newCall(downloadRequest).await().use { response ->
+            if (response.code == HttpStatus.SC_NOT_MODIFIED) {
+                // not modified
+                assert(lastETag.isNotEmpty())
                 logcat(LogPriority.INFO) {
-                    "Bad content responsed from server"
+                    "Remote server not modified"
                 }
-                // the body is invalid
-                // return default value so we can overwrite it
-                Pair(null, "")
+                return Pair(null, lastETag)
+            } else if (response.code == HttpStatus.SC_NOT_FOUND) {
+                // maybe got deleted from remote
+                return Pair(null, "")
             }
-        } else {
-            val responseBody = response.body.string()
-            notifier.showSyncError("Failed to download sync data: $responseBody")
-            logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
-            throw SyncYomiException("Failed to download sync data: $responseBody")
+
+            if (response.isSuccessful) {
+                val newETag = response.headers["ETag"]
+                    .takeIf { it?.isNotEmpty() == true } ?: throw SyncYomiException("Missing ETag")
+
+                val wireFile = newStagedFile("sync-v1-wire")
+                // Stream the wire payload to disk first: a transport, disk or cap failure
+                // propagates out of pullSyncData, because a half-downloaded or oversized payload
+                // must never be reported as "the remote has nothing to merge with" — doSyncV1
+                // would then overwrite the remote with the local library. Only the decode of a
+                // fully downloaded payload can mean "invalid content".
+                try {
+                    writeResponseBodyToFile(response, wireFile, MAX_SYNC_WIRE_BYTES)
+                } catch (e: Throwable) {
+                    wireFile.delete()
+                    throw e
+                }
+                val remoteFile = try {
+                    newStagedFile("sync-v1-remote")
+                } catch (e: Throwable) {
+                    // A failed temp creation propagates like the stream did; the wire file dies with it.
+                    wireFile.delete()
+                    throw e
+                }
+                try {
+                    val staged = StagedBackup.fromWireFile(wireFile, remoteFile, protoBuf)
+                    return Pair(staged, newETag)
+                } catch (e: InvalidStagedBackupException) {
+                    // Only invalid remote content means "the remote has nothing to merge with", so
+                    // the run may overwrite it. Every other failure — a cap over, a transport or
+                    // disk error, an OutOfMemoryError — propagates instead: reporting those as
+                    // "nothing" would let doSyncV1 overwrite the remote with the local library on
+                    // the strength of a download that never produced valid content.
+                    remoteFile.delete()
+                    logcat(LogPriority.INFO) {
+                        "Bad content responsed from server"
+                    }
+                    return Pair(null, "")
+                } catch (e: Throwable) {
+                    remoteFile.delete()
+                    throw e
+                } finally {
+                    // fromWireFile deletes the wire file on success; every other path owns it.
+                    wireFile.delete()
+                }
+            } else {
+                // KUN -->
+                // Only the capped preview of the error body is read, never the whole body.
+                val responseBody = response.peekBody(BODY_LIMIT_BYTES).string()
+                // KUN <--
+                notifier.showSyncError("Failed to download sync data: $responseBody")
+                logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
+                throw SyncYomiException("Failed to download sync data: $responseBody")
+            }
         }
     }
+    // KUN <--
 
     /**
      * Return true if update success
      */
-    private suspend fun pushSyncData(syncData: SyncData, eTag: String): Boolean {
-        val backup = syncData.backup ?: return true
+    // KUN -->
+    private suspend fun pushSyncData(finalSyncData: SyncData, eTag: String): Boolean {
+        val staged = finalSyncData.stagedBackup ?: return true
 
         val host = syncPreferences.clientHost.get()
         val apiKey = syncPreferences.clientAPIKey.get()
@@ -608,10 +832,14 @@ class SyncYomiSyncService(
         val headers = headersBuilder.build()
 
         // SY -->
-        val body = BackupRequestBody(backup, protoBuf, gzip = true)
-        if (body.metaBytes.isEmpty() && backup.backupManga.isEmpty()) {
+        // KUN -->
+        // The staged file streams as the request body; its raw bytes are exactly this body's
+        // encoding. An empty payload (no entries, no metadata) is refused like before.
+        val body = BackupRequestBody(staged, protoBuf, gzip = true)
+        if (body.isEmpty) {
             throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
         }
+        // KUN <--
         // SY <--
 
         val uploadRequest = PUT(
@@ -635,13 +863,17 @@ class SyncYomiSyncService(
                     logcat(LogPriority.DEBUG) { "SyncYomi sync failed with 412" }
                     return false
                 } else {
-                    val responseBody = response.body.string()
+                    // KUN -->
+                    // Only the capped preview of the error body is read, never the whole body.
+                    val responseBody = response.peekBody(BODY_LIMIT_BYTES).string()
+                    // KUN <--
                     notifier.showSyncError("Failed to upload sync data: $responseBody")
                     logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
                     return false
                 }
             }
     }
+    // KUN <--
 
     private suspend fun reportSyncEvent(event: SyncEventStatus, message: String? = null) {
         withContext(NonCancellable) {
@@ -671,9 +903,16 @@ class SyncYomiSyncService(
                 )
 
                 client.newCall(request).await().close()
-            } catch (e: Exception) {
+                // KUN -->
+                // Best-effort reporting inside the NonCancellable context above: even an Error
+                // must not escape it. An Error thrown here would otherwise unwind a caller that
+                // had already merged its payload — doSync's error paths know nothing about that
+                // staged file and would leave it unclosed — instead of letting the run return
+                // its result. Throwable, not Exception.
+            } catch (e: Throwable) {
                 logcat(LogPriority.ERROR) { "Failed to report sync event: ${e.message}" }
             }
+            // KUN <--
         }
     }
 

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.sync
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -71,4 +72,83 @@ class FullSyncScheduleTest {
         // a delta does not carry the server's settings, so they have to be adopted before uploading
         assertTrue(due(settingsRecorded = false))
     }
+
+    // KUN -->
+    private fun inProgress(
+        lastAttempt: Instant?,
+        backoff: Duration = 24.hours,
+    ) = fullSyncAttemptInProgress(lastAttempt?.toEpochMilliseconds() ?: 0L, now, backoff)
+
+    private fun suppress(
+        needsFull: Boolean = true,
+        forceFull: Boolean = false,
+        forcePush: Boolean = false,
+        lastAttempt: Instant? = now - 1.hours,
+    ) = shouldSuppressFullSync(needsFull, forceFull, forcePush, lastAttempt?.toEpochMilliseconds() ?: 0L, now)
+
+    @Test
+    fun `no attempt marker means no attempt is in progress`() {
+        assertFalse(inProgress(null))
+    }
+
+    @Test
+    fun `an attempt marker inside the backoff window is in progress`() {
+        assertTrue(inProgress(now - 1.hours))
+        assertTrue(inProgress(now - 23.hours - 59.milliseconds))
+    }
+
+    @Test
+    fun `an attempt marker exactly at the backoff boundary is no longer in progress`() {
+        // the comparison is strict: at exactly the window the retry is allowed again
+        assertFalse(inProgress(now - 24.hours))
+    }
+
+    @Test
+    fun `an attempt marker past the backoff window is not in progress`() {
+        assertFalse(inProgress(now - 24.hours - 1.milliseconds))
+    }
+
+    @Test
+    fun `a future attempt timestamp counts as in progress`() {
+        // a clock correction can make the marker look like it was written in the future; it has
+        // not expired, so it stays active
+        assertTrue(inProgress(now + 1.hours))
+    }
+
+    @Test
+    fun `a custom backoff window is honoured`() {
+        assertTrue(inProgress(now - 2.hours, backoff = 3.hours))
+        assertFalse(inProgress(now - 2.hours, backoff = 1.hours))
+    }
+
+    @Test
+    fun `an unfinished full sync suppresses the next one`() {
+        assertTrue(suppress())
+    }
+
+    @Test
+    fun `without an attempt marker a due full sync is never suppressed`() {
+        assertFalse(suppress(lastAttempt = null))
+    }
+
+    @Test
+    fun `an expired attempt marker never suppresses`() {
+        assertFalse(suppress(lastAttempt = now - 25.hours))
+    }
+
+    @Test
+    fun `an explicit force-full bypasses the suppression`() {
+        assertFalse(suppress(forceFull = true))
+    }
+
+    @Test
+    fun `an explicit force-push bypasses the suppression`() {
+        assertFalse(suppress(forcePush = true))
+    }
+
+    @Test
+    fun `a delta sync is never suppressed`() {
+        assertFalse(suppress(needsFull = false))
+    }
+    // KUN <--
 }

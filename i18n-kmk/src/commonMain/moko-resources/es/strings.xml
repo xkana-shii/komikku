@@ -206,4 +206,6 @@
     <string name="pref_sync_use_extra_headers">Usar cabeceras adicionales</string>
     <string name="pref_sync_extra_headers">Cabeceras adicionales</string>
     <string name="pref_sync_extra_headers_summ">Introduce las cabeceras del proxy como \"Nombre: valor\", separadas por comas. Los valores no pueden contener comas</string>
+    <!-- Full sync failure backoff -->
+    <string name="sync_full_failure_backoff">La última sincronización completa no finalizó. Para proteger la memoria, la sincronización completa se pausa durante 24 horas. Usa Forzar sincronización completa en la configuración de sincronización para reintentarlo ahora.</string>
 </resources>

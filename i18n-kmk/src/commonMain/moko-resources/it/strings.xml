@@ -233,4 +233,6 @@
     <string name="pref_sync_use_extra_headers">Usa intestazioni aggiuntive</string>
     <string name="pref_sync_extra_headers">Intestazioni aggiuntive</string>
     <string name="pref_sync_extra_headers_summ">Inserisci le intestazioni del proxy come \"Nome: valore\", separate da virgole. I valori non possono contenere virgole</string>
+    <!-- Full sync failure backoff -->
+    <string name="sync_full_failure_backoff">L\'ultima sincronizzazione completa non è stata completata. Per proteggere la memoria, la sincronizzazione completa è in pausa per 24 ore. Usa Forza sincronizzazione completa nelle impostazioni di sincronizzazione per riprovare adesso.</string>
 </resources>

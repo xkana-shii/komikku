@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.sync
 
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import komikun.hitomi.coalesceHitomiBackupMangas
+import komikun.sync.StagedBackup
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.sync.repository.SyncRepository
@@ -42,14 +43,44 @@ internal fun mangaIdsMissingFromFullSnapshot(
     // manga; distinct Hitomi language source ids remain distinct.
     val remoteKeys = remoteManga.mapTo(HashSet()) { normalizedMangaKey(it.source, it.url) }
     val uploadedKeys = uploadedManga.mapTo(HashSet()) { normalizedMangaKey(it.source, it.url) }
+    return mangaIdsMissingFromFullSnapshot(localManga, remoteKeys, uploadedKeys, fullSnapshot)
+    // KUN <--
+}
+
+// KUN -->
+/**
+ * Key-set core of [mangaIdsMissingFromFullSnapshot]: the remote and uploaded sides arrive as
+ * pre-reduced normalized keys, so a caller holding a staged backup can feed them through
+ * [stagedMangaKeys] without materializing either entry list. The guards are the same: a
+ * non-snapshot response or an empty remote snapshot (fail closed) deletes nothing, and a
+ * candidate must be a favourite the upload carried.
+ */
+internal fun mangaIdsMissingFromFullSnapshot(
+    localManga: List<Manga>,
+    remoteKeys: Set<Pair<Long, String>>,
+    uploadedKeys: Set<Pair<Long, String>>,
+    fullSnapshot: Boolean,
+): List<Long> {
+    if (!fullSnapshot || remoteKeys.isEmpty()) return emptyList()
     return localManga
         .filter { manga ->
             val key = normalizedMangaKey(manga.source, manga.url)
             manga.favorite && key in uploadedKeys && key !in remoteKeys
         }
         .map { it.id }
-    // KUN <--
 }
+
+/**
+ * The normalized `(source, url)` identity of every entry of a staged backup, streamed one entry
+ * at a time: the entry list is never held, so a whole-library backup reduces to its key set in
+ * bounded memory.
+ */
+internal fun stagedMangaKeys(staged: StagedBackup): Set<Pair<Long, String>> {
+    val keys = HashSet<Pair<Long, String>>()
+    staged.readEntries { entry -> keys += normalizedMangaKey(entry.source, entry.url) }
+    return keys
+}
+// KUN <--
 
 /**
  * Whether a response's history sections may be read as complete, so an entry missing from a manga's
@@ -156,3 +187,105 @@ internal suspend fun historyIdsMissingFromFullSnapshot(
         }
         .distinct()
 }
+
+// KUN -->
+/**
+ * Streaming counterpart of [historyIdsMissingFromFullSnapshot] for staged backups, with the same
+ * semantics as the list overload called the way SyncManager calls it (both sides already
+ * coalesced). The staged files are scanned in bounded passes and no `BackupManga` graph is ever
+ * held. The retained memory is compact and bounded by the local library: per-key strongest
+ * `(version, lastModifiedAt)` authority pairs — only for keys this device knows, since a key
+ * outside the local library can never reach the comparison — and, collected in a second remote
+ * scan once the winners are known, the remote history URL union for the keys the upload won.
+ */
+internal suspend fun historyIdsMissingFromFullSnapshot(
+    full: Boolean,
+    protocolV2: Boolean,
+    libraryEntries: Boolean,
+    historySyncEnabled: Boolean,
+    syncStart: Long,
+    remote: StagedBackup,
+    uploaded: StagedBackup,
+    syncRepository: SyncRepository,
+    historyRepository: HistoryRepository,
+): List<Long> {
+    if (!canApplySnapshotHistoryPrune(full, protocolV2, libraryEntries, historySyncEnabled)) return emptyList()
+    if (remote.entryCount == 0) return emptyList()
+
+    // `read_at` is stored in epoch millis, the sync epoch in seconds.
+    val syncStartMillis = syncStart * 1000
+
+    // The local library is read once, like the list overload; its keys bound every map below.
+    val localManga = syncRepository.getAllManga()
+    val localKeys = localManga.mapTo(HashSet()) { normalizedMangaKey(it.source, it.url) }
+    if (localKeys.isEmpty()) return emptyList()
+
+    // Pass 1 and 2: the strongest entry per key on each side.
+    val uploadedAuthority = strongestAuthorityBy(uploaded, localKeys)
+    val remoteAuthority = strongestAuthorityBy(remote, localKeys)
+
+    // The merge gate, per key: the upload must have carried it and won the version comparison.
+    val wonKeys = localKeys.filterTo(HashSet()) { key ->
+        val up = uploadedAuthority[key] ?: return@filterTo false
+        val rm = remoteAuthority[key] ?: return@filterTo false
+        uploadedAuthorityWonMerge(up, rm)
+    }
+    if (wonKeys.isEmpty()) return emptyList()
+
+    // Pass 3: the remote history URL union, only for the keys the upload won.
+    val remoteUrlsByKey = wonKeys.associateWith { HashSet<String>() }
+    remote.entries().collect { entry ->
+        val key = normalizedMangaKey(entry.source, entry.url)
+        val remoteUrls = remoteUrlsByKey[key] ?: return@collect
+        entry.history.mapTo(remoteUrls) { it.url }
+    }
+
+    val remoteUrlsByMangaId = LinkedHashMap<Long, Set<String>>()
+    localManga.forEach { manga ->
+        val key = normalizedMangaKey(manga.source, manga.url)
+        remoteUrlsByKey[key]?.let { remoteUrlsByMangaId[manga.id] = it }
+    }
+
+    return historyRepository.getHistoryChapterEntriesByMangaIds(remoteUrlsByMangaId.keys.toList())
+        .mapNotNull { entry ->
+            val readAt = entry.readAt ?: return@mapNotNull null
+            if (readAt.toEpochMilliseconds() >= syncStartMillis) return@mapNotNull null
+            val remoteUrls = remoteUrlsByMangaId[entry.mangaId] ?: return@mapNotNull null
+            entry.historyId.takeIf { entry.chapterUrl !in remoteUrls }
+        }
+        .distinct()
+}
+
+/**
+ * The strongest `(version, lastModifiedAt)` per normalized key of [staged], keeping only entries
+ * whose key is in [keepKeys]. Mirrors the `maxWith(compareBy(version, lastModifiedAt))` the list
+ * overload picks, without holding any entry: [keepKeys] bounds the map by the local library.
+ */
+private suspend fun strongestAuthorityBy(
+    staged: StagedBackup,
+    keepKeys: Set<Pair<Long, String>>,
+): Map<Pair<Long, String>, Pair<Long, Long>> {
+    val strongest = HashMap<Pair<Long, String>, Pair<Long, Long>>()
+    staged.entries().collect { entry ->
+        val key = normalizedMangaKey(entry.source, entry.url)
+        if (key !in keepKeys) return@collect
+        val authority = entry.version to entry.lastModifiedAt
+        val current = strongest[key]
+        if (current == null || strongerAuthority(authority, current)) strongest[key] = authority
+    }
+    return strongest
+}
+
+/** Whether authority [a] outranks [b] under the version-first rule `maxWith` applies. */
+private fun strongerAuthority(a: Pair<Long, Long>, b: Pair<Long, Long>): Boolean =
+    a.first > b.first || (a.first == b.first && a.second > b.second)
+
+/**
+ * [uploadedMangaWonMerge] over the two fields it reads, as precomputed `(version,
+ * lastModifiedAt)` authority pairs, so the streaming prune gates on the same rule without
+ * holding a `BackupManga`.
+ */
+private fun uploadedAuthorityWonMerge(uploaded: Pair<Long, Long>, remote: Pair<Long, Long>): Boolean =
+    uploaded.first > remote.first ||
+        (uploaded.first == remote.first && uploaded.second >= remote.second)
+// KUN <--

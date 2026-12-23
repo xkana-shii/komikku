@@ -237,4 +237,6 @@
     <string name="pref_sync_use_extra_headers">Использовать дополнительные заголовки</string>
     <string name="pref_sync_extra_headers">Дополнительные заголовки</string>
     <string name="pref_sync_extra_headers_summ">Введите заголовки прокси в виде \"Имя: значение\" через запятую. Значения не могут содержать запятые</string>
+    <!-- Full sync failure backoff -->
+    <string name="sync_full_failure_backoff">Предыдущая полная синхронизация не завершилась. Для защиты памяти полная синхронизация приостановлена на 24 часа. Чтобы повторить попытку сейчас, используйте «Принудительная полная синхронизация» в настройках синхронизации.</string>
 </resources>

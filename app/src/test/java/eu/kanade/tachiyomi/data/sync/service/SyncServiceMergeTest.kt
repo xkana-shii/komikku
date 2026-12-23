@@ -15,13 +15,17 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import komikun.hitomi.HitomiIdentity
+import komikun.sync.StagedBackup
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
+import java.io.File
 
 class SyncServiceMergeTest {
 
@@ -29,11 +33,17 @@ class SyncServiceMergeTest {
     private var syncSettings = SyncSettings()
     // KUN <--
 
+    // KUN -->
+    // A handle the tests write to: the lastSyncTime gating reads it per merge. Named apart from
+    // the preference so the mockk DSL lambda below does not resolve it against the mock.
+    private val lastSyncTimePref = InMemoryPreference("last_sync_timestamp", null, 0L)
+    // KUN <--
+
     private val syncPreferences = mockk<SyncPreferences>(relaxed = true) {
         every { uniqueDeviceID() } returns "device"
         // KUN --> this fork's merge reads the sync settings, whose defaults sync everything
         every { getSyncSettings() } answers { syncSettings }
-        every { lastSyncTimestamp } returns InMemoryPreference("last_sync_timestamp", null, 0L)
+        every { lastSyncTimestamp } returns lastSyncTimePref
         // KUN <--
     }
 
@@ -44,6 +54,33 @@ class SyncServiceMergeTest {
         // KUN <--
 
         fun merge(local: Backup, remote: Backup) = mergeSyncData(SyncData(backup = local), SyncData(backup = remote))
+
+        // KUN -->
+        /**
+         * The streaming merge under test: both sides staged to temp files, merged, and the merged
+         * staged payload returned for the caller to read and close.
+         */
+        suspend fun mergeStaged(local: Backup, remote: Backup): SyncData {
+            val localStaged = StagedBackup.stageBackup(local, File.createTempFile("merge-local", ".proto"), ProtoBuf)
+            val remoteStaged = StagedBackup.stageBackup(remote, File.createTempFile("merge-remote", ".proto"), ProtoBuf)
+            try {
+                return mergeStagedSyncData(
+                    SyncData(backup = local, stagedBackup = localStaged),
+                    SyncData(stagedBackup = remoteStaged),
+                    File.createTempFile("merge-merged", ".proto"),
+                )
+            } finally {
+                localStaged.close()
+                remoteStaged.close()
+            }
+        }
+
+        fun stagedEntries(staged: StagedBackup): List<BackupManga> {
+            val entries = mutableListOf<BackupManga>()
+            staged.readEntries { entries += it }
+            return entries
+        }
+        // KUN <--
     }
 
     private val categories = listOf(BackupCategory(name = "Reading", order = 1))
@@ -545,4 +582,296 @@ class SyncServiceMergeTest {
         merged.single { it.name == "Reading" } shouldBe local
         merged.single { it.name == "Remote only" } shouldBe remoteOnly
     }
+
+    // KUN -->
+    /**
+     * The streaming merge must be entry-for-entry identical to the list-based merge. Entries are
+     * compared by their protobuf encoding: two logically equal [BackupManga] instances can differ
+     * only in the identity of their copied `memo` array, which data-class equality would report
+     * as a difference.
+     */
+    private suspend fun assertStreamingMatchesList(local: Backup, remote: Backup) {
+        val listMerged = service.merge(local, remote).backup!!
+        val stagedResult = service.mergeStaged(local, remote)
+        val staged = stagedResult.stagedBackup!!
+        try {
+            val stagedEntries = service.stagedEntries(staged)
+            assertEquals(listMerged.backupManga.size, stagedEntries.size)
+            listMerged.backupManga.zip(stagedEntries).forEach { (expected, actual) ->
+                val expectedBytes = ProtoBuf.encodeToByteArray(BackupManga.serializer(), expected)
+                val actualBytes = ProtoBuf.encodeToByteArray(BackupManga.serializer(), actual)
+                assertTrue(
+                    expectedBytes.contentEquals(actualBytes),
+                    "Entry mismatch at ${expected.title} (${expected.source}|${expected.url}): " +
+                        "streaming produced ${actual.title} (${actual.source}|${actual.url})",
+                )
+            }
+            // The metadata lists must match the list-based merge too.
+            val expectedMeta = ProtoBuf.encodeToByteArray(
+                Backup.serializer(),
+                listMerged.copy(backupManga = emptyList()),
+            )
+            val actualMeta = ProtoBuf.encodeToByteArray(
+                Backup.serializer(),
+                staged.metadata.copy(backupManga = emptyList()),
+            )
+            assertTrue(expectedMeta.contentEquals(actualMeta), "Merged metadata differs from the list-based merge")
+        } finally {
+            staged.close()
+        }
+    }
+
+    @Test
+    fun `the streaming merge matches the list merge on ordering chapters and library state`() = runTest {
+        val localA = BackupManga(source = 42, url = "/a", title = "A").apply {
+            favorite = true
+            version = 2
+            lastModifiedAt = 5
+            categories = listOf(1)
+            chapters = listOf(BackupChapter(url = "/a/1", name = "/a/1", read = true, version = 2, lastModifiedAt = 5))
+        }
+        // Shared with remote: remote carries the newer version but the older library change.
+        val localB = BackupManga(source = 42, url = "/b", title = "B local").apply {
+            favorite = true
+            version = 2
+            favoriteModifiedAt = 200
+            lastModifiedAt = 10
+            chapters = listOf(
+                BackupChapter(url = "/b/1", name = "/b/1", read = true, version = 3, lastModifiedAt = 10),
+                BackupChapter(url = "/b/2", name = "/b/2", version = 1, lastModifiedAt = 5),
+            )
+        }
+        val remoteB = BackupManga(source = 42, url = "/b", title = "B remote").apply {
+            favorite = false
+            version = 5
+            favoriteModifiedAt = 100
+            lastModifiedAt = 20
+            chapters = listOf(
+                BackupChapter(url = "/b/1", name = "/b/1", read = false, version = 1, lastModifiedAt = 20),
+                BackupChapter(url = "/b/3", name = "/b/3", version = 2, lastModifiedAt = 15),
+            )
+        }
+        // Shared with remote: local changed the library state last, with the older version.
+        val localC = BackupManga(source = 43, url = "/c", title = "C local").apply {
+            favorite = true
+            version = 3
+            favoriteModifiedAt = 300
+            lastModifiedAt = 30
+        }
+        val remoteC = BackupManga(source = 43, url = "/c", title = "C remote").apply {
+            favorite = false
+            version = 7
+            favoriteModifiedAt = 50
+            lastModifiedAt = 40
+        }
+        val remoteD = BackupManga(source = 44, url = "/d", title = "D remote").apply {
+            version = 1
+            lastModifiedAt = 1
+        }
+
+        assertStreamingMatchesList(
+            local = Backup(backupManga = listOf(localA, localB, localC), backupCategories = categories),
+            remote = Backup(backupManga = listOf(remoteB, remoteC, remoteD), backupCategories = categories),
+        )
+    }
+
+    @Test
+    fun `the streaming merge drops stale one-sided entries and chapters like the list merge`() = runTest {
+        // 100_000 ms = 100 s: a non-zero window, so the timestamp gate actually drops. A zero
+        // window would keep everything and the test could not tell a broken gate from a working one.
+        lastSyncTimePref.set(100_000L)
+        try {
+            // Deleted on remote before the last sync: dropped, chapters and all.
+            val localStale = BackupManga(source = 42, url = "/stale", title = "Stale").apply {
+                version = 1
+                lastModifiedAt = 50
+                chapters = listOf(BackupChapter(url = "/stale/1", name = "/stale/1", version = 1, lastModifiedAt = 50))
+            }
+            // Never synced (lastModifiedAt 0): kept regardless of the window.
+            val localFresh = BackupManga(source = 42, url = "/fresh", title = "Fresh").apply {
+                version = 1
+                lastModifiedAt = 0
+            }
+            // Deleted locally before the last sync: dropped from the remote side.
+            val remoteStale = BackupManga(source = 42, url = "/remote-stale", title = "Remote stale").apply {
+                version = 1
+                lastModifiedAt = 50
+            }
+            val remoteFresh = BackupManga(source = 42, url = "/remote-fresh", title = "Remote fresh").apply {
+                version = 1
+                lastModifiedAt = 150
+            }
+            // Shared: both sides carry a chapter, the local one is older than the window.
+            val localShared = BackupManga(source = 42, url = "/shared", title = "Shared").apply {
+                version = 4
+                lastModifiedAt = 150
+                chapters = listOf(
+                    BackupChapter(url = "/shared/1", name = "/shared/1", version = 2, lastModifiedAt = 50),
+                    BackupChapter(url = "/shared/2", name = "/shared/2", version = 2, lastModifiedAt = 150),
+                )
+            }
+            val remoteShared = BackupManga(source = 42, url = "/shared", title = "Shared").apply {
+                version = 4
+                lastModifiedAt = 150
+                chapters = listOf(
+                    BackupChapter(url = "/shared/2", name = "/shared/2", version = 3, lastModifiedAt = 120),
+                )
+            }
+            val local = Backup(backupManga = listOf(localStale, localFresh, localShared), backupCategories = categories)
+            val remote = Backup(
+                backupManga = listOf(remoteStale, remoteFresh, remoteShared),
+                backupCategories = categories,
+            )
+
+            // The gate itself, asserted on the list merge's output: a one-sided entry older than
+            // the window is dropped on either side, the never-synced and newer entries stay, and
+            // the stale chapter of the shared entry is dropped with the window. Without these
+            // assertions the differential check below would pass even if both merges ignored the
+            // timestamp gate identically.
+            val listMerged = service.merge(local, remote).backup!!.backupManga
+            listMerged.map { it.url } shouldContainExactly listOf("/fresh", "/shared", "/remote-fresh")
+            listMerged.single { it.url == "/shared" }.chapters.map { it.url } shouldContainExactly listOf("/shared/2")
+
+            assertStreamingMatchesList(local = local, remote = remote)
+        } finally {
+            lastSyncTimePref.set(0L)
+        }
+    }
+
+    @Test
+    fun `the streaming merge coalesces duplicate hitomi entries like the list merge`() = runTest {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val legacy = "/doujinshi/slug-123.html"
+        val localCanonical = BackupManga(source = delegated, url = canonical, title = "Local live", version = 5)
+            .apply {
+                favorite = true
+                favoriteModifiedAt = 100
+                lastModifiedAt = 100
+                chapters = listOf(BackupChapter(url = "/c1", name = "/c1", read = true, version = 5, lastModifiedAt = 100))
+            }
+        val localLegacy = BackupManga(source = HitomiIdentity.OLD_SOURCE_ID, url = legacy, title = "Local stale", version = 2)
+            .apply {
+                favorite = false
+                lastModifiedAt = 20
+                chapters = listOf(BackupChapter(url = "/c2", name = "/c2", version = 2, lastModifiedAt = 20))
+            }
+        val remoteLegacy = BackupManga(source = HitomiIdentity.OLD_SOURCE_ID, url = legacy, title = "Remote legacy", version = 4)
+            .apply {
+                favorite = true
+                favoriteModifiedAt = 80
+                lastModifiedAt = 40
+                chapters = listOf(BackupChapter(url = "/c3", name = "/c3", version = 4, lastModifiedAt = 40))
+            }
+        val unrelated = BackupManga(source = 42, url = "/other", title = "Other").apply { version = 1 }
+
+        assertStreamingMatchesList(
+            local = Backup(backupManga = listOf(localCanonical, localLegacy, unrelated), backupCategories = categories),
+            remote = Backup(backupManga = listOf(remoteLegacy), backupCategories = categories),
+        )
+    }
+
+    @Test
+    fun `the streaming merge keeps the last duplicate value at the first position like the list merge`() = runTest {
+        // Two local entries share one non-Hitomi key: associateBy keeps the last value (v5) at the
+        // first position, and the remote copy of the same key loses on version.
+        val localFirst = BackupManga(source = 42, url = "/dup", title = "Dup local v2").apply {
+            version = 2
+            lastModifiedAt = 5
+        }
+        val localSecond = BackupManga(source = 42, url = "/dup", title = "Dup local v5").apply {
+            version = 5
+            lastModifiedAt = 10
+            chapters = listOf(BackupChapter(url = "/dup/1", name = "/dup/1", version = 5, lastModifiedAt = 10))
+        }
+        val remoteDup = BackupManga(source = 42, url = "/dup", title = "Dup remote v3").apply {
+            version = 3
+            lastModifiedAt = 8
+        }
+        val remoteOnly = BackupManga(source = 43, url = "/remote-only", title = "Remote only").apply { version = 1 }
+
+        assertStreamingMatchesList(
+            local = Backup(backupManga = listOf(localFirst, localSecond), backupCategories = categories),
+            remote = Backup(backupManga = listOf(remoteDup, remoteOnly), backupCategories = categories),
+        )
+    }
+
+    @Test
+    fun `the streaming merge of two empty libraries is empty like the list merge`() = runTest {
+        assertStreamingMatchesList(local = Backup(), remote = Backup())
+
+        // The staged result itself carries no entries and no manga.
+        val stagedResult = service.mergeStaged(Backup(), Backup())
+        val staged = stagedResult.stagedBackup!!
+        try {
+            staged.entryCount shouldBe 0
+            service.stagedEntries(staged) shouldBe emptyList()
+            staged.metadata.backupManga shouldBe emptyList()
+        } finally {
+            staged.close()
+        }
+    }
+
+    @Test
+    fun `the settings-only streaming merge takes the remote entries untouched like the list merge`() = runTest {
+        // A coalescing merge would reorder this list and fold the two "/dup" keys into one entry;
+        // the settings-only branch must do neither, and the local entries must not appear at all.
+        val localA = BackupManga(source = 42, url = "/a", title = "Local A").apply {
+            version = 2
+            lastModifiedAt = 5
+        }
+        val localB = BackupManga(source = 42, url = "/b", title = "Local B").apply {
+            version = 2
+            lastModifiedAt = 5
+        }
+        // Unsorted and carrying a duplicate key: anything that coalesces, dedupes, sorts or
+        // filters would change this list.
+        val remoteZ = BackupManga(source = 43, url = "/z", title = "Remote Z").apply {
+            version = 7
+            lastModifiedAt = 40
+        }
+        val remoteDupFirst = BackupManga(source = 42, url = "/dup", title = "Remote dup v3").apply {
+            version = 3
+            lastModifiedAt = 8
+        }
+        val remoteDupSecond = BackupManga(source = 42, url = "/dup", title = "Remote dup v5").apply {
+            version = 5
+            lastModifiedAt = 10
+        }
+        val remoteA = BackupManga(source = 42, url = "/a", title = "Remote A").apply {
+            version = 9
+            lastModifiedAt = 20
+        }
+        val local = Backup(backupManga = listOf(localA, localB), backupCategories = categories)
+        val remote = Backup(
+            backupManga = listOf(remoteZ, remoteDupFirst, remoteDupSecond, remoteA),
+            backupCategories = categories,
+        )
+
+        syncSettings = SyncSettings(libraryEntries = false, readEntries = false)
+        try {
+            // The differential check: the streaming merge is entry-for-entry the list-based merge.
+            assertStreamingMatchesList(local = local, remote = remote)
+
+            // Directly: the remote list rides through untouched — its own order, its duplicate
+            // kept, no local entry, no coalescing, dedupe or filtering.
+            val stagedResult = service.mergeStaged(local, remote)
+            val staged = stagedResult.stagedBackup!!
+            try {
+                service.stagedEntries(staged).map { Triple(it.source, it.url, it.title) } shouldContainExactly listOf(
+                    Triple(43L, "/z", "Remote Z"),
+                    Triple(42L, "/dup", "Remote dup v3"),
+                    Triple(42L, "/dup", "Remote dup v5"),
+                    Triple(42L, "/a", "Remote A"),
+                )
+                // The metadata is still merged: the category both sides carry survives.
+                staged.metadata.backupCategories.map { it.name } shouldContainExactly listOf("Reading")
+            } finally {
+                staged.close()
+            }
+        } finally {
+            syncSettings = SyncSettings()
+        }
+    }
+    // KUN <--
 }

@@ -229,4 +229,6 @@
     <string name="pref_sync_force_push_snapshot_unavailable">서버의 현재 데이터를 읽을 수 없어 아무것도 변경하기 전에 강제 푸시를 중단했습니다. 서버에 연결할 수 있을 때 다시 시도하세요.</string>
     <string name="pref_sync_pinned_sources">고정된 소스 동기화</string>
     <string name="pref_sync_pinned_sources_summary">꺼져 있으면 고정된 소스가 이 기기에만 유지됩니다. 켜져 있으면 동기화되며, 병합된 집합이 모든 기기에서 고정된 소스를 바꿉니다.</string>
+    <!-- Full sync failure backoff -->
+    <string name="sync_full_failure_backoff">이전 전체 동기화가 완료되지 않았습니다. 메모리 보호를 위해 전체 동기화가 24시간 동안 일시 중지됩니다. 지금 다시 시도하려면 동기화 설정에서 강제 전체 동기화를 사용하세요.</string>
 </resources>

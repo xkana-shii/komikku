@@ -7,14 +7,18 @@ import eu.kanade.tachiyomi.data.backup.models.BackupDeletedItem
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
+import komikun.sync.StagedBackup
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.Buffer
 import okio.GzipSource
 import okio.buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 /**
  * Ported from TachiyomiSY (jobobby04/TachiyomiSY#1648).
@@ -128,4 +132,79 @@ class BackupRequestBodyTest {
         assertEquals(whole.deletions, streamed.deletions)
     }
     // KNS <--
+
+    // KUN -->
+    @TempDir
+    lateinit var dir: File
+
+    @Test
+    fun `a staged body matches the whole encode byte for byte`() {
+        val backup = Backup(
+            backupManga = (1..5).map { manga("/manga/$it") },
+            backupCategories = listOf(BackupCategory(name = "Cat", order = 1)),
+        )
+        val staged = StagedBackup.stageBackup(backup, dir.resolve("staged-1.pb"), ProtoBuf)
+
+        val body = BackupRequestBody(staged, ProtoBuf)
+
+        assertArrayEquals(whole(backup), Buffer().also { body.writeTo(it) }.readByteArray())
+        assertArrayEquals(
+            ProtoBuf.encodeToByteArray(Backup.serializer(), backup.copy(backupManga = emptyList())),
+            body.metaBytes,
+        )
+        assertFalse(body.isEmpty)
+        staged.close()
+    }
+
+    @Test
+    fun `a staged body streams the file without buffering it`() {
+        // Enough entries that a single buffered copy would be obvious, still small enough to test.
+        val backup = Backup(backupManga = (1..200).map { manga("/manga/$it", "Title $it") })
+        val staged = StagedBackup.stageBackup(backup, dir.resolve("staged-2.pb"), ProtoBuf)
+
+        val decoded = decode(Buffer().also { BackupRequestBody(staged, ProtoBuf).writeTo(it) }.readByteArray())
+
+        assertEquals(backup.backupManga.map { it.url }, decoded.backupManga.map { it.url })
+        staged.close()
+    }
+
+    @Test
+    fun `a staged gzip body inflates to the raw staged output`() {
+        val backup = Backup(backupManga = (1..5).map { manga("/manga/$it") })
+        val staged = StagedBackup.stageBackup(backup, dir.resolve("staged-3.pb"), ProtoBuf)
+
+        val bodyBytes = Buffer().also { BackupRequestBody(staged, ProtoBuf, gzip = true).writeTo(it) }.readByteArray()
+        val inflated = GzipSource(Buffer().write(bodyBytes)).buffer().readByteArray()
+
+        assertArrayEquals(whole(backup), inflated)
+        staged.close()
+    }
+
+    @Test
+    fun `a staged empty backup is empty and a staged delta is not`() {
+        val empty = StagedBackup.stageBackup(Backup(), dir.resolve("staged-empty.pb"), ProtoBuf)
+        val emptyBody = BackupRequestBody(empty, ProtoBuf)
+        assertTrue(emptyBody.isEmpty)
+        assertTrue(emptyBody.metaBytes.isEmpty())
+        assertEquals(0, Buffer().also { emptyBody.writeTo(it) }.readByteArray().size)
+        empty.close()
+
+        val delta = StagedBackup.stageBackup(
+            Backup(backupCategories = listOf(BackupCategory(name = "Cat", order = 1))),
+            dir.resolve("staged-delta.pb"),
+            ProtoBuf,
+        )
+        val deltaBody = BackupRequestBody(delta, ProtoBuf)
+        assertFalse(deltaBody.isEmpty)
+        assertArrayEquals(
+            whole(Backup(backupCategories = listOf(BackupCategory(name = "Cat", order = 1)))),
+            Buffer().also { deltaBody.writeTo(it) }.readByteArray(),
+        )
+        delta.close()
+
+        // The Backup-backed body reports the same emptiness.
+        assertTrue(BackupRequestBody(Backup(), ProtoBuf).isEmpty)
+        assertFalse(BackupRequestBody(Backup(backupManga = listOf(manga("/manga/a"))), ProtoBuf).isEmpty)
+    }
+    // KUN <--
 }

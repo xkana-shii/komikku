@@ -36,6 +36,7 @@ import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.PruneCategoryReferences
@@ -133,44 +134,46 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             graph.syncStatus.start()
             setForegroundSafely()
             // KNS <--
-            // KNS --> Only a completed local apply counts as WorkManager success.
-            val outcome = SyncManager(
-                context = context,
-                syncRepository = syncRepository,
-                chapterRepository = chapterRepository,
-                historyRepository = historyRepository,
-                categoryRepository = categoryRepository,
-                // KUN -->
-                mangaRepository = mangaRepository,
-                // KUN <--
-                syncPreferences = syncPreferences,
-                getCategories = getCategories,
-                // KUN -->
-                pruneCategoryReferences = pruneCategoryReferences,
-                downloadManager = downloadManager,
-                sourceManager = sourceManager,
-                savedSearchRepository = savedSearchRepository,
-                sourceCategoryRepository = sourceCategoryRepository,
-                pendingTombstones = pendingTombstones,
-                chapterActions = chapterActions,
-                // KUN <--
-                backupCreatorFactory = backupCreatorFactory,
-                notifier = notifier,
-                restorer = mangaRestorer,
-                json = graph.json,
-            ).syncData(
-                // KUN -->
-                forceFull = inputData.forceFullRequested(),
-                forcePush = inputData.forcePushRequested(),
-                // KUN <--
-            )
-            when (outcome) {
-                SyncRunOutcome.SUCCESS -> Result.success()
-                SyncRunOutcome.RETRY -> if (runAttemptCount < MAX_RUN_ATTEMPTS - 1) Result.retry() else Result.failure()
-                SyncRunOutcome.PERMANENT_FAILURE -> Result.failure()
+            // KUN -->
+            // A CoroutineWorker runs doWork on Dispatchers.Default, but a full-library sync stages
+            // hundreds of megabytes through disk-backed files: the sync itself runs on the IO
+            // dispatcher, so its file I/O does not block the CPU pool.
+            val outcome = withIOContext {
+                SyncManager(
+                    context = context,
+                    syncRepository = syncRepository,
+                    chapterRepository = chapterRepository,
+                    historyRepository = historyRepository,
+                    categoryRepository = categoryRepository,
+                    // KUN -->
+                    mangaRepository = mangaRepository,
+                    // KUN <--
+                    syncPreferences = syncPreferences,
+                    getCategories = getCategories,
+                    // KUN -->
+                    pruneCategoryReferences = pruneCategoryReferences,
+                    downloadManager = downloadManager,
+                    sourceManager = sourceManager,
+                    savedSearchRepository = savedSearchRepository,
+                    sourceCategoryRepository = sourceCategoryRepository,
+                    pendingTombstones = pendingTombstones,
+                    chapterActions = chapterActions,
+                    // KUN <--
+                    backupCreatorFactory = backupCreatorFactory,
+                    notifier = notifier,
+                    restorer = mangaRestorer,
+                    json = graph.json,
+                ).syncData(
+                    // KUN -->
+                    forceFull = inputData.forceFullRequested(),
+                    forcePush = inputData.forcePushRequested(),
+                    // KUN <--
+                )
             }
-            // KNS <--
-            // SY -->
+            // A connectivity failure is retried by WorkManager (bounded); anything else is left for
+            // the next scheduled run, as before.
+            resultOf(outcome, automatic)
+            // KUN <--
         } catch (e: OutOfMemoryError) {
             logcat(LogPriority.ERROR, e)
             notifier.showSyncError("Not enough memory to sync this library")
@@ -178,15 +181,16 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             Result.failure()
             // KNS <--
             // SY <--
-            // KNS --> Cancellation belongs to WorkManager; never turn it into a normal failure.
         } catch (e: CancellationException) {
+            // KUN -->
+            // A cancelled run is not a failure: WorkManager must see it as cancelled, not retried.
+            // KUN <--
             throw e
-            // KNS <--
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             notifier.showSyncError(e.message)
-            // KNS --> Retry transient failures with a finite attempt budget.
-            if (runAttemptCount < MAX_RUN_ATTEMPTS - 1) Result.retry() else Result.failure()
+            // KNS --> Retry connectivity failures; anything else is a failed run, not a success.
+            resultOf(outcomeOf(e), automatic)
             // KNS <--
         } finally {
             // KNS --> The gate is released even if status cleanup itself fails.
@@ -203,7 +207,13 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
 
     // KUN -->
     private fun resultOf(outcome: SyncOutcome, automatic: Boolean): Result =
-        if (shouldRetrySync(outcome, automatic, runAttemptCount)) Result.retry() else Result.success()
+        // KNS --> A run that did not complete is reported as failed.
+        when {
+            shouldRetrySync(outcome, automatic, runAttemptCount) -> Result.retry()
+            outcome == SyncOutcome.COMPLETED -> Result.success()
+            else -> Result.failure()
+        }
+    // KNS <--
     // KUN <--
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -219,15 +229,14 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     }
 
     companion object {
-        // KNS --> Bound retries; a later periodic or manual run can start fresh.
-        private const val MAX_RUN_ATTEMPTS = 3
+        // KNS -->
         private val runMutex = Mutex()
+
+        /** One-time automatic work must not replace the periodic schedule. */
+        private const val TAG_ONCE = "SyncDataJob:once"
         // KNS <--
         private const val TAG_JOB = "SyncDataJob"
         private const val TAG_AUTO = "$TAG_JOB:auto"
-        // KNS --> One-time automatic work must not replace the periodic schedule.
-        private const val TAG_ONCE = "$TAG_JOB:once"
-        // KNS <--
         const val TAG_MANUAL = "$TAG_JOB:manual"
         // KUN -->
         private const val BACKOFF_DELAY_MINUTES = 1L
@@ -301,22 +310,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             forcePush: Boolean = false,
             // KUN <--
         ) {
-            val wm = context.workManager
             // KNS --> Enqueue behind an active run; the mutex prevents simultaneous transfers.
             val tag = if (manual) TAG_MANUAL else TAG_ONCE
             // KNS <--
-            val request = OneTimeWorkRequestBuilder<SyncDataJob>()
-                .addTag(TAG_JOB)
-                .addTag(if (manual) TAG_MANUAL else TAG_AUTO)
-                // KUN -->
-                .setInputData(
-                    workDataOf(
-                        FORCE_FULL_SYNC_KEY to forceFull,
-                        FORCE_PUSH_SYNC_KEY to forcePush,
-                    ),
-                )
-                // KUN <--
-                .build()
+            // KUN -->
+            val request = oneTimeRequest(manual = manual, forceFull = forceFull, forcePush = forcePush)
+            // KUN <--
             // KUN -->
             // A force request must not be dropped because a normal manual sync is still queued
             // under the same unique name; KEEP would silently keep the older request.
