@@ -9,6 +9,21 @@ interface Migration {
     val isAlways: Boolean
         get() = version == ALWAYS
 
+    // KUN -->
+    /**
+     * Whether this migration still runs when an earlier migration in the same run failed.
+     *
+     * Normal migrations never opt in: a normal or repair failure stops downstream normal migrations
+     * so they never run against a half-migrated state. Repair migrations are independent, idempotent
+     * cleanups and still run after such a failure, while the failed version stays pending for the
+     * next launch. An `isAlways` migration exception is different: it does not stop independent
+     * normal migrations, but it fails the run, blocks completion, and prevents advancing the stored
+     * version to the target so the setup task retries on the next launch.
+     */
+    val runsAfterFailure: Boolean
+        get() = false
+    // KUN <--
+
     companion object {
         const val ALWAYS = -1f
 

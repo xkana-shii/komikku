@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SManga
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
@@ -20,8 +21,11 @@ import komikun.titlefilter.TitleFilterConfig
 import komikun.titlefilter.TitleFilterPattern
 import komikun.titlefilter.TitleFilterPatternType
 import komikun.titlefilter.TitleFilterPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -166,6 +170,182 @@ class MigrationListViewModelTest {
 
     // KUN -->
     @Test
+    fun `a CancellationException from an extension's migration does not end the migration`() =
+        runBlocking<Unit> {
+            val extensionCancellation = CancellationException("extension timeout")
+            val migrateManga = mockk<MigrateMangaUseCase> {
+                coEvery { this@mockk(any(), any(), any(), any(), any()) } throws extensionCancellation
+            }
+            val model = screenModel(runManually = true, migrateManga = migrateManga)
+            val migrating = migratingManga(model)
+            migrating.searchResult.value = SearchResult.Success(
+                manga = target,
+                chapterCount = 0,
+                latestChapter = null,
+                source = "Source $TARGET_SOURCE_ID",
+            )
+
+            model.migrateMangas()
+
+            // The failed item is skipped and the migration still navigates back
+            withTimeout(10.seconds) { model.navigateBackEvent.first() }
+            coVerify { migrateManga(current, target, true, any(), any()) }
+            withTimeout(10.seconds) { model.state.first { it.dialog == null } }
+        }
+
+    @Test
+    fun `a CancellationException from an extension's migration does not abort the remaining titles`() =
+        runBlocking<Unit> {
+            val second = Manga.create().copy(
+                id = 3L,
+                source = CURRENT_SOURCE_ID,
+                url = "/second",
+                ogTitle = TITLE,
+            )
+            coEvery { getManga.await(second.id) } returns second
+            val seen = CopyOnWriteArrayList<Long>()
+            val migrateManga = mockk<MigrateMangaUseCase> {
+                coEvery { this@mockk(any(), any(), any(), any(), any()) } coAnswers {
+                    val currentId = firstArg<Manga>().id
+                    seen += currentId
+                    if (currentId == current.id) throw CancellationException("extension timeout")
+                }
+            }
+            val model = screenModel(
+                runManually = true,
+                migrateManga = migrateManga,
+                mangaIds = listOf(current.id, second.id),
+            )
+            val items = withTimeout(10.seconds) {
+                model.state.first { it.items.size == 2 }.items
+            }
+            items.forEach {
+                it.searchResult.value = SearchResult.Success(
+                    manga = target,
+                    chapterCount = 0,
+                    latestChapter = null,
+                    source = "Source $TARGET_SOURCE_ID",
+                )
+            }
+
+            model.migrateMangas()
+
+            withTimeout(10.seconds) { model.navigateBackEvent.first() }
+            seen shouldBe listOf(current.id, second.id)
+        }
+
+    @Test
+    fun `cancelling the migration stops it without navigating back`() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val migrateManga = mockk<MigrateMangaUseCase> {
+            coEvery { this@mockk(any(), any(), any(), any(), any()) } coAnswers {
+                started.complete(Unit)
+                delay(Long.MAX_VALUE)
+                error("unreachable")
+            }
+        }
+        val model = screenModel(runManually = true, migrateManga = migrateManga)
+        val migrating = migratingManga(model)
+        migrating.searchResult.value = SearchResult.Success(
+            manga = target,
+            chapterCount = 0,
+            latestChapter = null,
+            source = "Source $TARGET_SOURCE_ID",
+        )
+
+        model.migrateMangas()
+        withTimeout(10.seconds) { started.await() }
+        model.cancelMigrate()
+
+        shouldThrow<TimeoutCancellationException> {
+            withTimeout(500) { model.navigateBackEvent.first() }
+        }
+        withTimeout(10.seconds) { model.state.first { it.dialog == null } }
+    }
+
+    @Test
+    fun `a CancellationException while updating a match's cover does not abort the migration`() = runBlocking<Unit> {
+        coEvery { targetSource.getSearchManga(any(), any(), any()) } returns MangasPage(
+            listOf(
+                SManga.create().apply {
+                    url = target.url
+                    title = TITLE
+                },
+            ),
+            hasNextPage = false,
+        )
+        coEvery {
+            updateMangaFromRemote(any<Manga>(), any(), any(), any(), any(), any())
+        } returns Result.failure(CancellationException("extension cover timeout"))
+
+        val migrating = migratingManga(screenModel())
+
+        withTimeout(10.seconds) { migrating.searchResult.first { it != SearchResult.Searching } }
+            .shouldBeInstanceOf<SearchResult.Success>()
+            .manga.id shouldBe target.id
+    }
+
+    @Test
+    fun `a search that throws a CancellationException while active counts as not found`() = runBlocking<Unit> {
+        coEvery { targetSource.getSearchManga(any(), any(), any()) } throws
+            CancellationException("extension search timeout")
+
+        val migrating = migratingManga(screenModel())
+
+        withTimeout(10.seconds) { migrating.searchResult.first { it != SearchResult.Searching } } shouldBe
+            SearchResult.NotFound
+    }
+
+    @Test
+    fun `cancelling a search's chapter fetch propagates cancellation instead of keeping the title`() =
+        runBlocking<Unit> {
+            coEvery { targetSource.getSearchManga(any(), any(), any()) } returns MangasPage(
+                listOf(
+                    SManga.create().apply {
+                        url = target.url
+                        title = TITLE
+                    },
+                ),
+                hasNextPage = false,
+            )
+            val started = CompletableDeferred<Unit>()
+            coEvery {
+                updateMangaFromRemote(any<Manga>(), any(), any(), any(), any(), any())
+            } coAnswers {
+                started.complete(Unit)
+                delay(Long.MAX_VALUE)
+                error("unreachable")
+            }
+
+            val migrating = migratingManga(screenModel())
+            withTimeout(10.seconds) { started.await() }
+            val searchJob = migrating.searchingJob!!
+            searchJob.cancel()
+            searchJob.join()
+
+            // A swallowed cancellation would have gone on to read the matched title's chapters
+            coVerify(exactly = 0) { getChapterSummaryByMangaId.await(target.id) }
+        }
+
+    @Test
+    fun `a title picked by hand whose chapters fail with a CancellationException shows as not found`() =
+        runBlocking<Unit> {
+            coEvery {
+                updateMangaFromRemote(any<Source>(), any(), any(), any(), any(), any(), any())
+            } returns Result.failure(CancellationException("extension timeout"))
+            val model = screenModel(runManually = true)
+            val migrating = migratingManga(model)
+            val missingChapters = CompletableDeferred<Unit>()
+
+            model.useMangaForMigration(current.id, target.id) { missingChapters.complete(Unit) }
+
+            withTimeout(10.seconds) { missingChapters.await() }
+            migrating.searchResult.value shouldBe SearchResult.NotFound
+        }
+    // KUN <--
+
+    // KUN -->
+    @Test
     fun `automatic migration searches each target source with its filtered title`() = runBlocking<Unit> {
         val titleFilterPreferences = TitleFilterPreferences(InMemoryPreferenceStore())
         titleFilterPreferences.setGlobalConfig(
@@ -251,9 +431,11 @@ class MigrationListViewModelTest {
         // KUN -->
         titleFilterPreferences: TitleFilterPreferences = TitleFilterPreferences(InMemoryPreferenceStore()),
         extraSearchQuery: String? = null,
+        migrateManga: MigrateMangaUseCase = mockk(),
+        mangaIds: Collection<Long> = listOf(current.id),
         // KUN <--
     ) = MigrationListViewModel(
-        mangaIds = listOf(current.id),
+        mangaIds = mangaIds,
         extraSearchQuery = extraSearchQuery,
         runManually = runManually,
         preferences = sourcePreferences,
@@ -261,7 +443,7 @@ class MigrationListViewModelTest {
         getManga = getManga,
         networkToLocalManga = networkToLocalManga,
         getChapterSummaryByMangaId = getChapterSummaryByMangaId,
-        migrateManga = mockk<MigrateMangaUseCase>(),
+        migrateManga = migrateManga,
         updateMangaFromRemote = updateMangaFromRemote,
         // KUN -->
         titleFilterPreferences = titleFilterPreferences,

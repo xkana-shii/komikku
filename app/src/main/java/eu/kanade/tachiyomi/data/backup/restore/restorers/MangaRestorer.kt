@@ -1,12 +1,18 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
 import dev.zacsweers.metro.Inject
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.sync.chapterKeyOf
+import eu.kanade.tachiyomi.data.sync.chapterTombstoneKey
+import eu.kanade.tachiyomi.data.sync.mangaKeyOf
+import eu.kanade.tachiyomi.data.sync.mangaTombstoneKey
 import exh.EXHMigrations
 import exh.source.MERGED_SOURCE_ID
 import komikun.hitomi.HitomiIdentity
 import komikun.hitomi.HitomiUrl
+import komikun.hitomi.coalesceHitomiBackupMangas
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.domain.backup.model.RestoredHistory
@@ -27,6 +33,9 @@ class MangaRestorer(
     private val getCategories: GetCategories,
     private val fetchInterval: FetchInterval,
     private val sourceManager: SourceManager,
+    // KUN -->
+    private val syncPreferences: SyncPreferences,
+    // KUN <--
 ) {
     var isSync: Boolean = false
     // KUN -->
@@ -81,6 +90,10 @@ class MangaRestorer(
         // KUN <--
     ) {
         // KUN -->
+        val coalescedBackupMangas = coalesceHitomiBackupMangas(
+            backupMangas,
+            completeChapterList = removeMissingChaptersBefore != null,
+        )
         val dbCategories = getCategories.await()
         val dbCategoriesByName = dbCategories.associateBy { it.name.trim().lowercase() }
         val dbCategoriesByUid = dbCategories.filter { it.uid != 0L }.associateBy { it.uid }
@@ -101,7 +114,9 @@ class MangaRestorer(
         val backupCategoriesList = backupCategories.sortedBy { it.order }
         // KUN <--
 
-        val entries = backupMangas.map { backupManga ->
+        // KUN -->
+        val entries = coalescedBackupMangas.map { backupManga ->
+            // KUN <--
             val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
             val language = (manga.language ?: sourceManager.getOrStub(manga.source).language).lowercase()
             RestoredManga(
@@ -203,6 +218,46 @@ class MangaRestorer(
                 ?.takeIf { it >= currentFetchWindow.start }
             if (preservedNextUpdate != null) update.apply { nextUpdate = preservedNextUpdate } else update
         }
+        // KUN -->
+        // A restored manga or chapter is live locally again: cancel any queued raw/canonical Hitomi
+        // tombstone so the next sync cannot delete what we just restored. A restore is explicit, so
+        // it cancels even a tombstone newer than the restored copy (backup timestamps can be older).
+        // The pending queues are read and checked under the tombstone lock inside SyncPreferences;
+        // keys are built lazily only for a non-empty queue and only for restored rows matching a
+        // queued identity, never expanding every chapter key of every chunk.
+        syncPreferences.cancelRestoredMangaTombstones { pending ->
+            val pendingIdentities = pending.mapNotNullTo(HashSet()) { deletion ->
+                val raw = mangaKeyOf(deletion.key) ?: return@mapNotNullTo null
+                HitomiIdentity.normalizeIdentity(raw.first, raw.second)
+            }
+            if (pendingIdentities.isEmpty()) return@cancelRestoredMangaTombstones emptyList()
+            entries.mapNotNull { entry ->
+                val (source, url) = HitomiIdentity.normalizeIdentity(entry.manga.source, entry.manga.url)
+                if ((source to url) in pendingIdentities) mangaTombstoneKey(source, url) else null
+            }
+        }
+        syncPreferences.cancelRestoredChapterTombstones { pending ->
+            val pendingUrlsByIdentity = HashMap<Pair<Long, String>, MutableSet<String>>()
+            pending.forEach { deletion ->
+                val raw = chapterKeyOf(deletion.key) ?: return@forEach
+                val identity = HitomiIdentity.normalizeIdentity(raw.sourceId, raw.mangaUrl)
+                pendingUrlsByIdentity.getOrPut(identity) { mutableSetOf() } += raw.chapterUrl
+            }
+            if (pendingUrlsByIdentity.isEmpty()) return@cancelRestoredChapterTombstones emptyList()
+            val restoredChapterKeys = ArrayList<String>()
+            entries.forEach { entry ->
+                val identity = HitomiIdentity.normalizeIdentity(entry.manga.source, entry.manga.url)
+                val pendingUrls = pendingUrlsByIdentity[identity] ?: return@forEach
+                val (source, url) = identity
+                entry.chapters.forEach { chapter ->
+                    if (chapter.url in pendingUrls) {
+                        restoredChapterKeys += chapterTombstoneKey(source, url, chapter.url)
+                    }
+                }
+            }
+            restoredChapterKeys
+        }
+        // KUN <--
     }
     // KMK/SY -->
     suspend fun updateManga(manga: Manga) {

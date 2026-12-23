@@ -75,6 +75,35 @@ CREATE TABLE manga(
 );
 
 CREATE INDEX manga_user_favorite_at_index ON manga(user_favorite_at) WHERE user_favorite_at IS NOT NULL;
+-- KUN -->
+-- Tombstone sweeps page candidate Hitomi sources by id; a source-leading index avoids walking
+-- raw ids outside those sources.
+CREATE INDEX manga_source_id_id_index ON manga(source_id, id);
+-- KUN <--
+
+-- KUN -->
+-- Legacy/non-canonical URLs of the delegated Hitomi family plus the pre-delegation in-app id.
+-- Canonical gallery URLs dominate the table while only legacy aliases ever need the URL-family
+-- fallback, so keeping them in a small partial index bounds those lookups. The source-id list and
+-- URL predicate must match the legacy queries below for SQLite to select this index. A canonical
+-- URL is exactly `https://hitomi.la/galleries/<digits>.html`; any other form (slug, type path,
+-- missing `.html`, query/fragment, malformed id, plain `http`, uppercase host) is a legacy alias.
+CREATE INDEX manga_hitomi_legacy_index ON manga(source_id, remote_url)
+WHERE source_id IN (
+    690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
+    6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,
+    3527959698638681794, 3137387913459348191, 4675241818028365305, 2806629479137588090,
+    2485667029890093714, 6889006204051558344, 1934919967422980093, 5925216506653833737,
+    721961972020678864, 5342308195627947507, 3818599797217502124, 5379755699214980223,
+    3909280091773603050, 4074034220834832549, 6776904750010591906, 9053782715781498920,
+    1859528116737393976, 7152495211541141858,
+    6910
+)
+AND (
+    remote_url NOT GLOB 'https://hitomi.la/galleries/[0-9]*.html'
+    OR remote_url GLOB 'https://hitomi.la/galleries/*[^0-9]*.html'
+);
+-- KUN <--
 
 -- SY -->
 CREATE TRIGGER update_last_modified_at_mangas
@@ -417,17 +446,29 @@ SELECT
     M.user_title, M.user_author, M.user_artist, M.user_thumbnail_url, M.user_description, M.user_genre, M.user_status,
     (
         SELECT count(*)
-        FROM chapter C
+        -- KUN -->
+        FROM chapter C INDEXED BY chapter_manga_id_stats_index
         WHERE C.manga_id = M.id
-        AND EXISTS (
-            SELECT 1
-            FROM chapter EC
-            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
-            WHERE EC.id = C.id
-            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
-        )
+        AND (
+            CASE WHEN NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = C.manga_id
+            ) THEN 1
+            ELSE EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = C.id
+                AND NOT EXISTS (
+                    SELECT 1 FROM excluded_scanlator ES2
+                    WHERE ES2.manga_id = EC.manga_id AND ES2.scanlator = S.value
+                )
+            ) END
+        ) = 1
+        -- KUN <--
     ) AS chapter_count
-FROM manga M
+-- KUN -->
+FROM manga M INDEXED BY manga_user_favorite_at_index
+-- KUN <--
 WHERE M.user_favorite_at IS NOT NULL
 AND M.id IN :ids;
 -- KNS <--
@@ -692,6 +733,15 @@ SET version = version + 1,
     last_modified_at = strftime('%s', 'now')
 WHERE id = :mangaId
 AND is_syncing = 0;
+
+-- Promote a legacy Hitomi alias row to its canonical (source_id, remote_url) in place. Keeping the
+-- row id preserves its chapters, history, favorite/user state and notes; only the identity key
+-- moves, so the normal insert-network conflict update runs on the same row instead of a shadow.
+normalizeHitomiMangaIdentity:
+UPDATE manga
+SET source_id = :sourceId,
+    remote_url = :remoteUrl
+WHERE id = :mangaId;
 -- KUN <--
 
 -- KNS -->
@@ -884,6 +934,86 @@ insertNetworkManga {
 -- SY -->
 getBySource:
 SELECT * FROM manga WHERE source_id = :sourceId;
+
+-- KUN -->
+-- Exact rows of target/source-id aliases, batched to test existence before a network page insert
+-- promotes legacy aliases. Also returns canonical residual rows under an alias source id (the old
+-- in-app id), which the partial legacy index excludes because their URL is already canonical.
+-- Uses UNIQUE(source_id, remote_url).
+getMangaBySourceIdsAndUrls:
+SELECT * FROM manga
+WHERE source_id IN :sourceIds
+AND remote_url IN :urls;
+
+-- Exact canonical rows for a URL under a set of source aliases (e.g. the first delegated Hitomi
+-- source and the old in-app id). Uses UNIQUE(source_id, remote_url).
+getMangaByUrlAndSourceIds:
+SELECT * FROM manga
+WHERE source_id IN :sourceIds
+AND remote_url = :remoteUrl;
+
+-- Non-canonical (legacy) rows of a set of Hitomi sources and one gallery id, used by the batched
+-- network-insert promotion, exact/alias lookups and membership lookup. The literal source list and
+-- URL predicate repeat `manga_hitomi_legacy_index`'s partial-index WHERE so only legacy rows are
+-- read. The gallery-id GLOB patterns narrow the candidates in SQL for every URL shape the parser
+-- accepts (a `-` or `/` before the id, optional `.html` in any case, optional trailing slash or
+-- query/fragment), so a per-card lookup does not return every legacy alias of the source; the
+-- caller still verifies the canonical identity and the ranking in Kotlin. Canonical old-id rows
+-- are fetched separately through the unique exact query above.
+getHitomiLegacyCandidatesBySourceIds:
+-- KUN -->
+-- Keep the partial legacy index chosen now that manga(source_id, id) exists.
+SELECT * FROM manga INDEXED BY manga_hitomi_legacy_index
+-- KUN <--
+WHERE source_id IN :sourceIds
+AND source_id IN (
+    690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
+    6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,
+    3527959698638681794, 3137387913459348191, 4675241818028365305, 2806629479137588090,
+    2485667029890093714, 6889006204051558344, 1934919967422980093, 5925216506653833737,
+    721961972020678864, 5342308195627947507, 3818599797217502124, 5379755699214980223,
+    3909280091773603050, 4074034220834832549, 6776904750010591906, 9053782715781498920,
+    1859528116737393976, 7152495211541141858,
+    6910
+)
+AND (
+    remote_url NOT GLOB 'https://hitomi.la/galleries/[0-9]*.html'
+    OR remote_url GLOB 'https://hitomi.la/galleries/*[^0-9]*.html'
+)
+AND (
+    lower(remote_url) GLOB ('*-' || :galleryId || '.html')
+    OR lower(remote_url) GLOB ('*-' || :galleryId || '.html[?#/]*')
+    OR lower(remote_url) GLOB ('*-' || :galleryId)
+    OR lower(remote_url) GLOB ('*-' || :galleryId || '[?#/]*')
+    OR lower(remote_url) GLOB ('*/' || :galleryId || '.html')
+    OR lower(remote_url) GLOB ('*/' || :galleryId || '.html[?#/]*')
+    OR lower(remote_url) GLOB ('*/' || :galleryId)
+    OR lower(remote_url) GLOB ('*/' || :galleryId || '[?#/]*')
+);
+
+-- Tombstone sweep: lightweight live rows under a candidate Hitomi source, keyset paged by id. The
+-- caller normalizes each row's identity in Kotlin, so no per-gallery LIKE scan or full mapping
+-- runs and memory stays bounded to one page.
+-- KUN -->
+-- One source at a time: `(source_id, id)` serves both the equality and the id range in order, so
+-- each page reads at most `limit` rows with no temp sort. The caller merges the per-source pages
+-- by id and keeps a global id keyset.
+getMangaTombstoneCandidatePage:
+SELECT id, source_id, remote_url, last_modified_at
+FROM manga
+WHERE source_id = :sourceId
+AND id > :afterId
+ORDER BY id
+LIMIT :limit;
+-- KUN <--
+
+-- Exact non-Hitomi tombstone lookup: uses the UNIQUE(source_id, remote_url) index, batched URLs.
+getMangaTombstoneCandidatesBySourceAndUrl:
+SELECT id, source_id, remote_url, last_modified_at
+FROM manga
+WHERE source_id = :sourceId
+AND remote_url IN :urls;
+-- KUN <--
 
 getAll:
 SELECT * FROM manga;

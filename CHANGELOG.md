@@ -124,6 +124,15 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Ported Komi-kun #130 (library performance, startup and downloads), without its OCR parts:
+  - Large libraries open faster: the library, history and updates views skip the per-chapter scanlator JSON work when a manga excludes nothing, split favourites from non-library entries, and use new covering indexes. Opening an entry no longer rewrites unchanged chapter flags, tracker rows or manga details. Hidden tabs stop running their queries.
+  - Startup migrations always clear their "migrating" state, survive Activity recreation, and a failing always-run migration no longer blocks the normal ones.
+  - The download queue is recovered after a failed restore instead of being dropped, keeps its order, and restarts when the Wi-Fi-only setting changes. Wi-Fi-only now uses a connected constraint plus a runtime check, so metered Wi-Fi works.
+  - A library update cancelled by an extension no longer counts as a success, and cancellation is respected by merged sources.
+  - Fixed `Page.getNumber()` compatibility for older extensions.
+- Ported Komi-kun #129 (fast Hitomi browsing): a partial index and a cheaper legacy-alias lookup for Hitomi sources.
+- Ported Komi-kun #128, which bounds memory use during library sync.
+
 - Restored the Komikku name in the launcher label, Discord description, redundant-extension message and Korean security/WebView messages after an upstream resource update reintroduced Komikun branding. The application ID and SyncYomi request name were already Komikku and remain unchanged.
 - The "Sync completed" notification now shows how long the whole sync took. It timed only the last step, applying the server's answer on the device, so a sync that spent minutes uploading and merging on the server showed "00 min, 00 sec".
 - SyncYomi now reports the app as Komikku instead of Komikun, so the server and its notifications (such as Discord's "Sync started") name the right app.
@@ -234,6 +243,9 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Databases created before bookmark colors reached the Updates list no longer break the Updates screen: database migration 58 recreates the Updates view with the color column. A view stores no data, so no user data is changed.
 
 ### Technical
+
+- Database migrations 77 and 78 (Komi-kun's 76 and 77, renumbered because 76 is already the Hitomi cleanup): `77` adds the Hitomi legacy-alias partial index; `78` recreates `libraryView`, `nonLibraryView`, `historyView` and `updatesView` (the last keeps the fork's `bookmarkColor`) and adds the chapter, history and manga lookup indexes. The schema version is now 79. Excluded scanlators on a merge entry still apply, and the ones set on a member entry now apply too.
+- Updated the mockk and Metro dependencies (Komi-kun #126). The OCR-related tests and constructor parameters from #130 were dropped; the `BackupCopies` helpers now also copy the fork's own backup fields (scanlator settings, bookmark colour, fillermark, category hierarchy), which Komi-kun's copies did not know about.
 
 - Added an opt-in two-device SyncYomi v1.7.4 integration test and disposable Docker runner for wire merge, snapshot, and legacy deletion acknowledgement checks. The container test has not run locally because Docker is unavailable.
 - SyncYomi v2 merge and force-push snapshot responses now use the existing entry-by-entry protobuf reader, avoiding a second full-response byte array. Added a decoder regression test and opt-in deterministic serialization benchmark scenarios, including the 20,362-manga target size.

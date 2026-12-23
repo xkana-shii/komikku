@@ -64,7 +64,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -459,7 +458,12 @@ class LibraryViewModel(
         // KMK <--
     }
         .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
+        // KUN -->
+        // Keep the last library snapshot for instant tab returns. The outer `state` gate holds the
+        // 5s grace period and stops the upstream queries after it; this inner gate stops immediately
+        // once the outer state lets go so the timeout is not paid twice.
+        .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(0.seconds), null)
+    // KUN <--
 
     private data class DisplayState(
         val activeCategoryIndex: Int,

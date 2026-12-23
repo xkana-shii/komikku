@@ -214,18 +214,25 @@ class MigrationListViewModel(
                 manga.searchingJob?.await()
                 // KMK <--
             } catch (_: CancellationException) {
+                // KUN -->
+                // A cancelled search job only skips this title; cancelling the migration itself propagates.
+                currentCoroutineContext().ensureActive()
+                // KUN <--
                 continue
             }
 
             if (result != null && result.first.thumbnailUrl == null) {
                 try {
                     updateMangaFromRemote(result.first, updateDetails = true, manualFetch = true).getOrThrow().manga
-                } catch (e: CancellationException) {
-                    throw e
+                } catch (_: Throwable) {
+                    // KUN -->
+                    // Genuine cancellation propagates; a CancellationException an extension throws while active
+                    // is ignored like any other failure, leaving the cover out.
+                    currentCoroutineContext().ensureActive()
+                    // KUN <--
                     // KMK -->
                     // Throwable, not Exception: getOrThrow() rethrows an Error from the extension (TODO(), a class
                     // missing from the app), which would crash the app instead of leaving the cover out
-                } catch (_: Throwable) {
                     // KMK <--
                 }
             }
@@ -274,15 +281,23 @@ class MigrationListViewModel(
                 // from the app), which would crash the app instead of keeping the title without its chapters
             } catch (e: Throwable) {
                 // KMK <--
+                // KUN -->
+                // Genuine cancellation propagates; a CancellationException an extension throws while active is
+                // logged like any other failure, keeping the title without its chapters.
+                currentCoroutineContext().ensureActive()
+                // KUN <--
                 logcat(LogPriority.ERROR, e)
             }
             localManga to getChapterInfo(localManga.id)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (e: Throwable) {
+            // KUN -->
+            // Genuine cancellation propagates; a CancellationException an extension's search throws while active
+            // counts as not found like any other failure.
+            currentCoroutineContext().ensureActive()
+            // KUN <--
             // KMK -->
             // Throwable, not Exception: an Error from the extension's search (TODO(), a class missing from the app)
             // would crash the app. The source only counts as not found, so log the Error's stack trace.
-        } catch (e: Throwable) {
             if (e is Error) {
                 xLogE("Migration search failed in ${source.name} (${source.lang}, ${source.id})", e)
             }
@@ -333,6 +348,11 @@ class MigrationListViewModel(
                     // missing from the app), which would crash the app instead of showing the title as not found
                 } catch (_: Throwable) {
                     // KMK <--
+                    // KUN -->
+                    // Genuine cancellation propagates; an extension's CancellationException while active shows
+                    // the title as not found like any other failure.
+                    currentCoroutineContext().ensureActive()
+                    // KUN <--
                     null
                 }
             }
@@ -383,7 +403,11 @@ class MigrationListViewModel(
                             )
                         }
                     } catch (e: Exception) {
-                        if (e is CancellationException) throw e
+                        // KUN -->
+                        // A CancellationException an extension throws while the migration is still active is
+                        // a failure of that item; only the job's own cancellation stops the migration.
+                        currentCoroutineContext().ensureActive()
+                        // KUN <--
                         logcat(LogPriority.WARN, throwable = e)
                     }
                     state.update {

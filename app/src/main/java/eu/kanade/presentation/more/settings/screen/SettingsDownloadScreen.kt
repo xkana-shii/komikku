@@ -41,6 +41,19 @@ data object SettingsDownloadScreen : SearchableSettings {
             Preference.PreferenceItem.SwitchPreference(
                 preference = downloadPreferences.downloadOnlyOverWifi,
                 title = stringResource(MR.strings.connected_to_wifi),
+                // KUN -->
+                // The worker enforces wifi-only at runtime under a plain CONNECTED constraint, so
+                // toggling the preference must re-enqueue a waiting/retrying request immediately
+                // instead of waiting for WorkManager backoff. Set first so the new worker reads it.
+                onValueChanged = { enabled ->
+                    downloadPreferences.downloadOnlyOverWifi.set(enabled)
+                    val downloadManager = context.appGraph.downloadManager
+                    if (downloadManager.queueState.value.isNotEmpty()) {
+                        downloadManager.startDownloads()
+                    }
+                    true
+                },
+                // KUN <--
             ),
             Preference.PreferenceItem.SwitchPreference(
                 preference = downloadPreferences.saveChaptersAsCBZ,

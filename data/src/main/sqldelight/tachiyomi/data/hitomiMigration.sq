@@ -546,15 +546,15 @@ SET
         user_notes,
         ''
     ),
-    user_reader_flags = (
-        SELECT D.user_reader_flags FROM manga D
-        WHERE (D.id = :keepId OR D.id = :dropId)
-        ORDER BY D.user_reader_flags DESC LIMIT 1
+    user_reader_flags = coalesce(
+        CASE WHEN user_reader_flags != 0 THEN user_reader_flags END,
+        (SELECT D.user_reader_flags FROM manga D WHERE D.id = :dropId),
+        user_reader_flags
     ),
-    user_chapter_flags = (
-        SELECT D.user_chapter_flags FROM manga D
-        WHERE (D.id = :keepId OR D.id = :dropId)
-        ORDER BY D.user_chapter_flags DESC LIMIT 1
+    user_chapter_flags = coalesce(
+        CASE WHEN user_chapter_flags != 0 THEN user_chapter_flags END,
+        (SELECT D.user_chapter_flags FROM manga D WHERE D.id = :dropId),
+        user_chapter_flags
     ),
     state_chapter_last_update = (
         SELECT max(D.state_chapter_last_update) FROM manga D

@@ -4,11 +4,14 @@ import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupDeletedItem
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.sync.service.DeletionItem
+import eu.kanade.tachiyomi.data.sync.service.deletionItems
 import komikun.hitomi.HitomiIdentity
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -139,45 +142,158 @@ class SyncDeltaTest {
 
     // KUN -->
     @Test
-    fun `hitomi tombstone keys normalize legacy urls and the old source id`() {
+    fun `hitomi tombstone keys keep the raw source id and url`() {
         val delegated = HitomiIdentity.SOURCE_IDS.first()
         val english = HitomiIdentity.SOURCE_IDS[1]
         val canonical = "https://hitomi.la/galleries/123.html"
 
+        // Opaque keys: the tombstone key builders never rewrite a legacy Hitomi identity.
         assertEquals(
-            "$delegated|$canonical",
+            "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html",
             mangaTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html"),
         )
-        assertEquals("$delegated|$canonical", mangaTombstoneKey(delegated, "/manga/legacy-slug-123.html"))
-        assertEquals("$delegated|$canonical", mangaTombstoneKey(delegated, "/imageset/other-123.html"))
+        assertEquals("$delegated|/manga/legacy-slug-123.html", mangaTombstoneKey(delegated, "/manga/legacy-slug-123.html"))
+        assertEquals("$delegated|/imageset/other-123.html", mangaTombstoneKey(delegated, "/imageset/other-123.html"))
         assertEquals(
-            "$delegated|$canonical\u001f/m/ch1",
+            "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html\u001f/m/ch1",
             chapterTombstoneKey(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html", "/m/ch1"),
         )
-
-        // Another Hitomi language source keeps its own id.
-        assertEquals("$english|$canonical", mangaTombstoneKey(english, "/doujinshi/slug-123.html"))
+        assertEquals("$english|$canonical", mangaTombstoneKey(english, canonical))
         // Non-Hitomi keys stay byte for byte exact.
         assertEquals("42|/manga/slug-123.html", mangaTombstoneKey(42, "/manga/slug-123.html"))
         assertEquals("42|/manga/x\u001f/c", chapterTombstoneKey(42, "/manga/x", "/c"))
     }
 
     @Test
-    fun `pending manga parse normalizes hitomi keys and keeps atSeconds`() {
+    fun `a legacy hitomi local deletion queues both its raw key and its canonical alias`() {
         val delegated = HitomiIdentity.SOURCE_IDS.first()
         val canonical = "https://hitomi.la/galleries/123.html"
 
         assertEquals(
-            PendingMangaDeletion("$delegated|$canonical", 1_700_000_000),
+            listOf(
+                "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html",
+                "$delegated|$canonical",
+            ),
+            mangaDeletionKeys(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html"),
+        )
+        assertEquals(
+            listOf(
+                "$delegated|/manga/legacy-slug-123.html",
+                "$delegated|$canonical",
+            ),
+            mangaDeletionKeys("$delegated|/manga/legacy-slug-123.html"),
+        )
+        // A canonical Hitomi row and a non-Hitomi row queue only their own key.
+        assertEquals(listOf("$delegated|$canonical"), mangaDeletionKeys(delegated, canonical))
+        assertEquals(listOf("42|/manga/x"), mangaDeletionKeys(42, "/manga/x"))
+
+        assertEquals(
+            listOf(
+                "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html\u001f/m/ch1",
+                "$delegated|$canonical\u001f/m/ch1",
+            ),
+            chapterDeletionKeys(HitomiIdentity.OLD_SOURCE_ID, "/doujinshi/slug-123.html", "/m/ch1"),
+        )
+        assertEquals(
+            listOf("$delegated|$canonical\u001f/m/ch1"),
+            chapterDeletionKeys(delegated, canonical, "/m/ch1"),
+        )
+        assertEquals(listOf("42|/manga/x\u001f/c"), chapterDeletionKeys(42, "/manga/x", "/c"))
+    }
+
+    @Test
+    fun `pending manga parse keeps raw hitomi keys and keeps atSeconds`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+
+        // Parsing is opaque: a legacy key stays exactly as queued, timed or untimed.
+        assertEquals(
+            PendingMangaDeletion(
+                "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html",
+                1_700_000_000,
+            ),
             parsePendingMangaDeletion("@1700000000|${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html"),
         )
         assertEquals(
-            PendingMangaDeletion("$delegated|$canonical", null),
+            PendingMangaDeletion("${HitomiIdentity.OLD_SOURCE_ID}|/manga/legacy-slug-123.html", null),
             parsePendingMangaDeletion("${HitomiIdentity.OLD_SOURCE_ID}|/manga/legacy-slug-123.html"),
         )
+        assertEquals(PendingMangaDeletion("$delegated|$canonical", null), parsePendingMangaDeletion("$delegated|$canonical"))
         // Non-Hitomi and unreadable entries keep their existing behavior.
         assertEquals(PendingMangaDeletion("1|/a", null), parsePendingMangaDeletion("1|/a"))
         assertNull(parsePendingMangaDeletion("@1700|no-separator"))
+    }
+
+    @Test
+    fun `pending chapter deletion round-trips timed and untimed raw keys`() {
+        val legacyKey =
+            "${HitomiIdentity.OLD_SOURCE_ID}|/doujinshi/slug-123.html\u001f/m/ch1"
+
+        assertEquals(
+            PendingChapterDeletion(legacyKey, 1_700_000_000),
+            parsePendingChapterDeletion(PendingChapterDeletion(legacyKey, 1_700_000_000).encode()),
+        )
+        assertEquals(
+            PendingChapterDeletion(legacyKey, 1_700_000_000).encode(),
+            "@1700000000|$legacyKey",
+        )
+        // A bare legacy key from an older build decodes as untimed and stays raw.
+        assertEquals(PendingChapterDeletion(legacyKey, null), parsePendingChapterDeletion(legacyKey))
+        assertEquals(legacyKey, PendingChapterDeletion(legacyKey, null).encode())
+        assertEquals(legacyKey, PendingChapterDeletion(legacyKey, 0).encode())
+        // Unreadable entry forms are dropped rather than guessed.
+        assertNull(parsePendingChapterDeletion("garbage"))
+        assertNull(parsePendingChapterDeletion("@1700000000|no-separator"))
+        assertNull(parsePendingChapterDeletion("@0|1|/m\u001f/m/ch1"))
+    }
+
+    @Test
+    fun `a wire chapter tombstone keeps its action time`() {
+        // field 1 (kind) as "chapter", then `int64 at = 4` = 1234.
+        val payload = byteArrayOf(0x0A, 0x07) + "chapter".toByteArray() + byteArrayOf(0x20, 0xD2.toByte(), 0x09)
+        val item = ProtoBuf.decodeFromByteArray(BackupDeletedItem.serializer(), payload)
+
+        assertEquals("chapter", item.kind)
+        assertEquals(1234L, item.at)
+        assertEquals(
+            listOf(ChapterTombstone(1, "/m", "/m/ch1", atSeconds = 1234)),
+            deletionPlan(listOf(item.copy(key = "1|/m\u001f/m/ch1"))).chapters,
+        )
+    }
+
+    @Test
+    fun `a timed chapter deletion item carries at and an untimed one omits it`() {
+        val json = Json { encodeDefaults = true }
+        val serializer = ListSerializer(DeletionItem.serializer())
+        val timed = deletionItems(
+            chapters = listOf(PendingChapterDeletion("c1", 1_700_000_000)),
+            mangas = emptyList(),
+        )
+        assertEquals(
+            listOf(DeletionItem("chapter", "c1", at = 1_700_000_000)),
+            timed,
+        )
+        assertEquals(
+            """[{"kind":"chapter","key":"c1","at":1700000000}]""",
+            json.encodeToString(serializer, timed),
+        )
+
+        val untimed = deletionItems(
+            chapters = listOf(PendingChapterDeletion("c1", null)),
+            mangas = emptyList(),
+        )
+        assertEquals(
+            """[{"kind":"chapter","key":"c1"}]""",
+            json.encodeToString(serializer, untimed),
+        )
+        val zeroTime = deletionItems(
+            chapters = listOf(PendingChapterDeletion("c1", 0)),
+            mangas = emptyList(),
+        )
+        assertEquals(
+            """[{"kind":"chapter","key":"c1"}]""",
+            json.encodeToString(serializer, zeroTime),
+        )
     }
 
     @Test
@@ -193,16 +309,19 @@ class SyncDeltaTest {
         )
         val local = BackupManga(source = delegated, url = canonical, title = "Local title")
 
-        preserveForcePushSections(
+        val uploaded = preserveForcePushSections(
             localManga = listOf(local),
             remoteManga = listOf(remote),
             settings = SyncSettings(history = false, customInfo = false),
-        )
+        ).single()
 
-        assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), local.history)
-        assertEquals("Remote title", local.customTitle)
+        assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), uploaded.history)
+        assertEquals("Remote title", uploaded.customTitle)
+        assertEquals(canonical, uploaded.url)
+        // Inputs stay untouched, including the legacy remote identity.
         assertEquals(canonical, local.url)
-        assertEquals(canonical, remote.url)
+        assertTrue(local.history.isEmpty())
+        assertEquals("/doujinshi/slug-123.html", remote.url)
     }
 
     @Test
@@ -441,7 +560,7 @@ class SyncDeltaTest {
         )
         val local = BackupManga(source = 1, url = "/m", title = "Local title")
 
-        preserveForcePushSections(
+        val uploaded = preserveForcePushSections(
             localManga = listOf(local),
             remoteManga = listOf(remote),
             settings = SyncSettings(
@@ -450,14 +569,87 @@ class SyncDeltaTest {
                 history = false,
                 customInfo = false,
             ),
+        ).single()
+
+        assertEquals(remote.history, uploaded.history)
+        assertEquals(remote.tracking, uploaded.tracking)
+        assertEquals(remote.categories, uploaded.categories)
+        assertEquals("Remote title", uploaded.customTitle)
+        assertEquals(2, uploaded.customStatus)
+        assertEquals(true, uploaded.customInfoIncluded)
+        // The local input keeps its enabled payload and the remote input keeps its values.
+        assertTrue(local.history.isEmpty())
+        assertTrue(local.tracking.isEmpty())
+        assertTrue(local.categories.isEmpty())
+        assertEquals(null, local.customTitle)
+        assertEquals(0, local.customStatus)
+        assertEquals(null, local.customInfoIncluded)
+    }
+
+    @Test
+    fun `force push copies disabled sections from coalesced duplicate remote entries`() {
+        val delegated = HitomiIdentity.SOURCE_IDS.first()
+        val canonical = "https://hitomi.la/galleries/123.html"
+        val legacy = "/doujinshi/slug-123.html"
+        val remoteStale = BackupManga(
+            source = HitomiIdentity.OLD_SOURCE_ID,
+            url = legacy,
+            title = "old",
+            version = 2,
+            lastModifiedAt = 20,
+            history = listOf(BackupHistory(url = "/old", lastRead = 10)),
+            categories = listOf(1),
+            customTitle = "old",
+            customStatus = 1,
+        )
+        val remoteLive = BackupManga(
+            source = delegated,
+            url = canonical,
+            title = "live",
+            version = 5,
+            lastModifiedAt = 50,
+            history = listOf(BackupHistory(url = "/live", lastRead = 20)),
+            tracking = listOf(BackupTracking(syncId = 2, title = "track")),
+            categories = listOf(3),
+            customTitle = "live",
+            customStatus = 2,
+            customInfoIncluded = true,
+        )
+        val localLegacy = BackupManga(source = HitomiIdentity.OLD_SOURCE_ID, url = legacy, title = "local old")
+        val localCanonical = BackupManga(source = delegated, url = canonical, title = "local live")
+
+        val uploaded = preserveForcePushSections(
+            localManga = listOf(localLegacy, localCanonical),
+            remoteManga = listOf(remoteStale, remoteLive),
+            settings = SyncSettings(
+                categories = false,
+                tracking = false,
+                history = false,
+                customInfo = false,
+            ),
         )
 
-        assertEquals(remote.history, local.history)
-        assertEquals(remote.tracking, local.tracking)
-        assertEquals(remote.categories, local.categories)
-        assertEquals("Remote title", local.customTitle)
-        assertEquals(2, local.customStatus)
-        assertEquals(true, local.customInfoIncluded)
+        for (local in uploaded) {
+            assertEquals(delegated, local.source)
+            assertEquals(canonical, local.url)
+            assertEquals(listOf("/old", "/live"), local.history.map { it.url })
+            assertEquals(remoteLive.tracking, local.tracking)
+            assertEquals(listOf(1L, 3L), local.categories)
+            assertEquals("live", local.customTitle)
+            assertEquals(2, local.customStatus)
+            assertEquals(true, local.customInfoIncluded)
+        }
+        // Inputs stay untouched: legacy local identity/sections and both remote entries.
+        assertEquals(HitomiIdentity.OLD_SOURCE_ID, localLegacy.source)
+        assertEquals(legacy, localLegacy.url)
+        assertTrue(localLegacy.history.isEmpty())
+        assertEquals(delegated, localCanonical.source)
+        assertEquals(canonical, localCanonical.url)
+        assertTrue(localCanonical.history.isEmpty())
+        assertEquals(HitomiIdentity.OLD_SOURCE_ID, remoteStale.source)
+        assertEquals(legacy, remoteStale.url)
+        assertEquals(delegated, remoteLive.source)
+        assertEquals(canonical, remoteLive.url)
     }
 
     @Test
@@ -472,16 +664,17 @@ class SyncDeltaTest {
         )
         val local = BackupManga(source = 1, url = "/m", title = "Local title")
 
-        preserveForcePushSections(
+        val uploaded = preserveForcePushSections(
             localManga = listOf(local),
             remoteManga = listOf(remote),
             settings = SyncSettings(),
-        )
+        ).single()
 
-        assertTrue(local.history.isEmpty())
-        assertTrue(local.tracking.isEmpty())
-        assertTrue(local.categories.isEmpty())
-        assertEquals(null, local.customTitle)
+        assertTrue(uploaded.history.isEmpty())
+        assertTrue(uploaded.tracking.isEmpty())
+        assertTrue(uploaded.categories.isEmpty())
+        assertEquals(null, uploaded.customTitle)
+        assertEquals("Local title", local.title)
     }
 
     @Test
@@ -501,7 +694,7 @@ class SyncDeltaTest {
             backupCategories = listOf(category),
         )
 
-        applyForcePushVersions(
+        val raised = applyForcePushVersions(
             backup = backup,
             forceVersion = 1_700_000_000_000,
             forceModifiedAt = 1_600_000_000,
@@ -509,14 +702,22 @@ class SyncDeltaTest {
             bumpCategories = true,
         )
 
-        val manga = backup.backupManga.single()
+        val manga = raised.backupManga.single()
         assertEquals(1_700_000_000_000L, manga.version)
         assertEquals(1_600_000_000L, manga.lastModifiedAt)
         assertEquals(1_700_000_001L, manga.favoriteModifiedAt)
         assertEquals(1_700_000_000_000L, manga.chapters.single().version)
         assertEquals(1_600_000_000L, manga.chapters.single().lastModifiedAt)
-        assertEquals(1_700_000_000_000L, category.version)
-        assertEquals(1_600_000_000L, category.lastModifiedAt)
+        assertEquals(1_700_000_000_000L, raised.backupCategories.single().version)
+        assertEquals(1_600_000_000L, raised.backupCategories.single().lastModifiedAt)
+        // The input snapshot and its children are unchanged.
+        assertEquals(3L, backup.backupManga.single().version)
+        assertEquals(10L, backup.backupManga.single().lastModifiedAt)
+        assertEquals(20L, backup.backupManga.single().favoriteModifiedAt)
+        assertEquals(0L, backup.backupManga.single().chapters.single().version)
+        assertEquals(5L, backup.backupManga.single().chapters.single().lastModifiedAt)
+        assertEquals(2L, category.version)
+        assertEquals(10L, category.lastModifiedAt)
     }
 
     @Test
@@ -527,7 +728,7 @@ class SyncDeltaTest {
             backupCategories = listOf(category),
         )
 
-        applyForcePushVersions(
+        val raised = applyForcePushVersions(
             backup = backup,
             forceVersion = 1_700_000_000_000,
             forceModifiedAt = 1_600_000_000,
@@ -536,10 +737,12 @@ class SyncDeltaTest {
         )
 
         // The upload carries the server's categories as-is; only the manga/chapter rows are raised.
-        assertEquals(42L, category.version)
-        assertEquals(99L, category.lastModifiedAt)
-        assertEquals(1_700_000_000_000L, backup.backupManga.single().version)
-        assertEquals(1_600_000_000L, backup.backupManga.single().lastModifiedAt)
+        assertEquals(42L, raised.backupCategories.single().version)
+        assertEquals(99L, raised.backupCategories.single().lastModifiedAt)
+        assertEquals(1_700_000_000_000L, raised.backupManga.single().version)
+        assertEquals(1_600_000_000L, raised.backupManga.single().lastModifiedAt)
+        assertEquals(9L, backup.backupManga.single().version)
+        assertEquals(99L, backup.backupManga.single().lastModifiedAt)
     }
 
     @Test
@@ -562,22 +765,27 @@ class SyncDeltaTest {
         val backup = Backup(backupManga = listOf(manga))
 
         // History and custom info are disabled; tracking and categories are enabled.
-        clearDisabledSectionsForRestore(
+        val cleared = clearDisabledSectionsForRestore(
             backup,
             SyncSettings(history = false, tracking = true, customInfo = false, categories = true),
-        )
+        ).backupManga.single()
 
-        assertTrue(manga.history.isEmpty())
-        assertEquals(listOf(BackupTracking(syncId = 2, title = "track")), manga.tracking)
-        assertEquals(listOf(3L), manga.categories)
-        assertEquals(null, manga.customTitle)
-        assertEquals(null, manga.customArtist)
-        assertEquals(null, manga.customAuthor)
-        assertEquals(null, manga.customThumbnailUrl)
-        assertEquals(null, manga.customDescription)
-        assertEquals(null, manga.customGenre)
-        assertEquals(0, manga.customStatus)
-        assertEquals(false, manga.customInfoIncluded)
+        assertTrue(cleared.history.isEmpty())
+        assertEquals(listOf(BackupTracking(syncId = 2, title = "track")), cleared.tracking)
+        assertEquals(listOf(3L), cleared.categories)
+        assertEquals(null, cleared.customTitle)
+        assertEquals(null, cleared.customArtist)
+        assertEquals(null, cleared.customAuthor)
+        assertEquals(null, cleared.customThumbnailUrl)
+        assertEquals(null, cleared.customDescription)
+        assertEquals(null, cleared.customGenre)
+        assertEquals(0, cleared.customStatus)
+        assertEquals(false, cleared.customInfoIncluded)
+        // The input backup's manga keeps its disabled sections.
+        assertEquals(listOf(BackupHistory(url = "/m/1", lastRead = 10)), manga.history)
+        assertEquals("Custom title", manga.customTitle)
+        assertEquals(2, manga.customStatus)
+        assertEquals(true, manga.customInfoIncluded)
     }
 
     @Test
@@ -592,13 +800,16 @@ class SyncDeltaTest {
             customInfoIncluded = true,
         )
 
-        clearDisabledSectionsForRestore(Backup(backupManga = listOf(manga)), SyncSettings())
+        val cleared = clearDisabledSectionsForRestore(Backup(backupManga = listOf(manga)), SyncSettings())
+            .backupManga.single()
 
+        assertEquals(1, cleared.history.size)
+        assertEquals(1, cleared.tracking.size)
+        assertEquals("Custom title", cleared.customTitle)
+        assertEquals(2, cleared.customStatus)
+        assertEquals(true, cleared.customInfoIncluded)
         assertEquals(1, manga.history.size)
-        assertEquals(1, manga.tracking.size)
         assertEquals("Custom title", manga.customTitle)
-        assertEquals(2, manga.customStatus)
-        assertEquals(true, manga.customInfoIncluded)
     }
 
     @Test

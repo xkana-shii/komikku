@@ -79,10 +79,12 @@ class DownloadCache(
     // KMK <--
 ) {
 
-    private val _changes: Channel<Unit> = Channel(Channel.UNLIMITED)
-    val changes = _changes.receiveAsFlow()
-        .onStart { emit(Unit) }
-        .shareIn(scope, SharingStarted.Lazily, 1)
+    // KUN -->
+    // Coalesce download notifications: awaiters are level-triggered (each recomputes the current index),
+    // so one pending invalidation is enough even when notifications arrive faster than recomputes finish.
+    private val invalidations = DownloadCacheInvalidations(scope)
+    val changes = invalidations.changes
+    // KUN <--
 
     /**
      * The interval after which this cache should be invalidated. 1 hour shouldn't cause major
@@ -553,7 +555,9 @@ class DownloadCache(
     }
 
     private fun notifyChanges() {
-        _changes.trySend(Unit)
+        // KUN -->
+        invalidations.notifyChanges()
+        // KUN <--
         updateDiskCache()
     }
 
@@ -578,6 +582,28 @@ class DownloadCache(
         }
     }
 }
+
+// KUN -->
+/**
+ * Coalescing invalidation signal behind [DownloadCache.changes].
+ *
+ * The single conflated slot holds at most one pending invalidation: consumers only need to know that the
+ * index changed since their last read, so notifications arriving while a recompute is still running
+ * collapse into one and a burst can never grow an unbounded buffer. [changes] replays the latest
+ * invalidation (or the initial one) to late subscribers.
+ */
+internal class DownloadCacheInvalidations(scope: CoroutineScope) {
+    private val _changes = Channel<Unit>(Channel.CONFLATED)
+
+    val changes = _changes.receiveAsFlow()
+        .onStart { emit(Unit) }
+        .shareIn(scope, SharingStarted.Lazily, 1)
+
+    fun notifyChanges() {
+        _changes.trySend(Unit)
+    }
+}
+// KUN <--
 
 /**
  * Class to store the files under the root downloads directory.

@@ -7,6 +7,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import komikun.sync.LiveChapterTombstoneRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import logcat.LogPriority
@@ -322,6 +323,39 @@ class ChapterRepositoryImpl(
             .getChaptersByMangaIds(mangaIds, ChapterMapper::mapChapter)
             .awaitAsList()
     }
+
+    override suspend fun getChapterTombstoneCandidates(
+        mangaIds: Collection<Long>,
+        chapterUrls: Collection<String>,
+    ): List<LiveChapterTombstoneRow> {
+        if (mangaIds.isEmpty() || chapterUrls.isEmpty()) return emptyList()
+        val urlSet = chapterUrls.toHashSet()
+        val rows = ArrayList<LiveChapterTombstoneRow>()
+        val ids = mangaIds.distinct().sorted()
+        for (idChunk in ids.chunked(MAX_TOMBSTONE_BOUND_IDS)) {
+            var afterMangaId = 0L
+            var afterUrl = ""
+            while (true) {
+                val page = database.chapterQueries.getChapterTombstoneCandidatePage(
+                    mangaIds = idChunk,
+                    afterMangaId = afterMangaId,
+                    afterUrl = afterUrl,
+                    limit = MAX_TOMBSTONE_BOUND_IDS.toLong(),
+                    mapper = { mangaId, remoteUrl, lastModifiedAt ->
+                        LiveChapterTombstoneRow(mangaId, remoteUrl, lastModifiedAt)
+                    },
+                ).awaitAsList()
+                page.forEach { row ->
+                    if (row.url in urlSet) rows += row
+                }
+                if (page.size < MAX_TOMBSTONE_BOUND_IDS) break
+                val last = page.last()
+                afterMangaId = last.mangaId
+                afterUrl = last.url
+            }
+        }
+        return rows
+    }
     // KUN <--
 
     // SY -->
@@ -384,4 +418,11 @@ class ChapterRepositoryImpl(
             .map { scanlators -> scanlators.flatMap { it.ifEmpty { listOf("") } }.distinct() }
     }
     // SY <--
+
+    // KUN -->
+    internal companion object {
+        /** Bind ids per statement: SQLite allows 999 variables before Android 11. */
+        const val MAX_TOMBSTONE_BOUND_IDS = 400
+    }
+    // KUN <--
 }

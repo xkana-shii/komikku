@@ -51,6 +51,18 @@ CREATE INDEX chapter_remote_url_index ON chapter(remote_url);
 -- The fork's tachiyomix 1.7 chapter schema names this column `last_modified_at`.
 CREATE INDEX chapter_manga_id_last_modified_at_index ON chapter(manga_id, last_modified_at);
 -- KUN <--
+-- KUN -->
+-- Library/chapter stats aggregate over a manga's chapters reads only these columns, so the scan
+-- stays on the covering index instead of the table. The state_date_fetch variant lets the updates
+-- feed and per-manga date range lookups seek by date.
+CREATE INDEX chapter_manga_id_stats_index
+    ON chapter(manga_id, user_read, user_bookmark, remote_date_upload, state_date_fetch);
+CREATE INDEX chapter_manga_id_state_date_fetch_index
+    ON chapter(manga_id, state_date_fetch);
+-- Tombstone sweep pages a manga's chapters by (remote_url) and needs last_modified_at.
+CREATE INDEX chapter_manga_id_remote_url_last_modified_at_index
+    ON chapter(manga_id, remote_url, last_modified_at);
+-- KUN <--
 -- SY <--
 
 -- SY -->
@@ -117,13 +129,25 @@ AND (
     :applyFilter = 0
     -- KMK -->
     OR (
-        EXISTS (
-            SELECT 1
-            FROM chapter EC
-            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
-            WHERE EC.id = C.id
-            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
-        )
+        -- KUN -->
+        -- Short-circuit when the manga excludes nothing: avoids json_each/JSON parsing for every
+        -- chapter of every unfiltered manga.
+        (
+            CASE WHEN NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = C.manga_id
+            ) THEN 1
+            ELSE EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = C.id
+                AND NOT EXISTS (
+                    SELECT 1 FROM excluded_scanlator ES2
+                    WHERE ES2.manga_id = EC.manga_id AND ES2.scanlator = S.value
+                )
+            ) END
+        ) = 1
+        -- KUN <--
         AND ((M.user_chapter_flags & :bookmarkUnmask) = 0 OR C.user_bookmark = 0)
         AND ((M.user_chapter_flags & :bookmarkMask) = 0 OR C.user_bookmark = 1)
     )
@@ -138,6 +162,19 @@ SELECT
 FROM chapter
 WHERE manga_id IN :mangaIds
 ORDER BY manga_id, remote_url;
+
+-- KUN -->
+-- Tombstone sweep: lightweight live chapters under the candidate manga ids, paged by the unique
+-- (manga_id, remote_url) index. The caller filters the pending chapter URLs in Kotlin, so memory
+-- stays bounded to one page and there is no pending-URL cross-product.
+getChapterTombstoneCandidatePage:
+SELECT manga_id, remote_url, last_modified_at
+FROM chapter
+WHERE manga_id IN :mangaIds
+AND (manga_id > :afterMangaId OR (manga_id = :afterMangaId AND remote_url > :afterUrl))
+ORDER BY manga_id, remote_url
+LIMIT :limit;
+-- KUN <--
 
 getChapterSummaryByMangaId:
 -- KUN -->
@@ -243,6 +280,13 @@ WITH refs AS (
     WHERE merge_id = :mangaId
     -- KUN <--
 ),
+-- KUN -->
+-- Binds `sortMode` before `applyFilter` so the generated positional parameter order stays
+-- `(mangaId, sortMode, applyFilter, bookmarkUnmask, bookmarkMask)` for the repository call.
+sort_mode AS (
+    SELECT CAST(:sortMode AS INTEGER) AS value
+),
+-- KUN <--
 base AS (
     SELECT
         C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlators, C.remote_volume, C.remote_number,
@@ -293,15 +337,28 @@ base AS (
         :applyFilter = 0
         -- KMK -->
         OR (
-            EXISTS (
-                SELECT 1
-                FROM chapter EC
-                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
-                WHERE EC.id = C.id
-                -- KNS --> a merge's excluded scanlators are stored on the merge entry itself, as before
-                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = :mangaId)
-                -- KNS <--
-            )
+            -- KUN -->
+            (
+                CASE WHEN NOT EXISTS (
+                    -- KNS --> a merge's excluded scanlators are stored on the merge entry itself, as before;
+                    -- Komi-kun also honours the ones set on a member entry
+                    SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id IN (:mangaId, C.manga_id)
+                    -- KNS <--
+                ) THEN 1
+                ELSE EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = C.id
+                    -- KNS -->
+                    AND NOT EXISTS (
+                        SELECT 1 FROM excluded_scanlator ES2
+                        WHERE ES2.manga_id IN (:mangaId, EC.manga_id) AND ES2.scanlator = S.value
+                    )
+                    -- KNS <--
+                ) END
+            ) = 1
+            -- KUN <--
             AND ((MA.user_chapter_flags & :bookmarkUnmask) = 0 OR C.user_bookmark = 0)
             AND ((MA.user_chapter_flags & :bookmarkMask) = 0 OR C.user_bookmark = 1)
         )
@@ -318,8 +375,9 @@ SELECT
     B.user_bookmark_color
     -- KNS <--
 FROM base B
-WHERE :sortMode = 0
-OR (:sortMode = 1 AND (
+CROSS JOIN sort_mode
+WHERE sort_mode.value = 0
+OR (sort_mode.value = 1 AND (
     B.chapter_number < 0
     OR NOT EXISTS (
         SELECT 1
@@ -332,14 +390,14 @@ OR (:sortMode = 1 AND (
         )
     )
 ))
-OR (:sortMode = 2 AND B.manga_id = (
+OR (sort_mode.value = 2 AND B.manga_id = (
     SELECT B2.manga_id
     FROM base B2
     GROUP BY B2.manga_id
     ORDER BY COUNT(*) DESC, B2.manga_id
     LIMIT 1
 ))
-OR (:sortMode = 3 AND B.manga_id = (
+OR (sort_mode.value = 3 AND B.manga_id = (
     SELECT B2.manga_id
     FROM base B2
     WHERE B2.chapter_number >= 0

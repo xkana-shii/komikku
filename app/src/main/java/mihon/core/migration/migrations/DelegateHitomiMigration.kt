@@ -34,6 +34,9 @@ class DelegateHitomiMigration(
         sourceMigrationRepository.migrateHitomiSource(
             newId = delegatedId,
             oldId = HitomiIdentity.OLD_SOURCE_ID,
+            // Queued history tombstones from pre-90 builds stay opaque: rewriting them here could
+            // canonicalize an identity whose provenance was already lost.
+            rewritePendingHistory = false,
         )
 
         val oldId = HitomiIdentity.OLD_SOURCE_ID.toString()

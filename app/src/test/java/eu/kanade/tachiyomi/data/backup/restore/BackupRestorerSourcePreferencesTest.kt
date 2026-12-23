@@ -110,7 +110,7 @@ class BackupRestorerSourcePreferencesTest {
         backup: Backup,
     ): BackupRestorer {
         val backupDecoder = mockk<BackupDecoder>()
-        every { backupDecoder.decodeMetadata(any()) } returns BackupDecoder.Metadata(0, backup)
+        every { backupDecoder.decodeRestoreMetadata(any()) } returns BackupDecoder.Metadata(0, backup)
         return BackupRestorer(
             notifier = notifier,
             isSync = false,

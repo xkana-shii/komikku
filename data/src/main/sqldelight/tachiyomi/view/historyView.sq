@@ -20,8 +20,6 @@ SELECT
     -- KMK <--
     history.read_at AS readAt,
     history.read_duration AS readDuration,
-    max_read.read_at AS maxReadAt,
-    max_read.chapter_id AS maxReadAtChapterId,
     -- SY -->
     manga.user_title AS userTitle,
     manga.user_thumbnail_url AS userThumbnailUrl
@@ -31,12 +29,6 @@ JOIN chapter
 ON manga.id = chapter.manga_id
 JOIN history
 ON chapter.id = history.chapter_id
-JOIN (
-    SELECT manga_id, chapter_id, MAX(read_at) AS read_at
-    FROM history
-    GROUP BY manga_id
-) AS max_read
-ON chapter.manga_id = max_read.manga_id
 -- KMK -->
 LEFT JOIN(
     SELECT
@@ -45,106 +37,146 @@ LEFT JOIN(
         sum(user_read) AS readCount,
         sum(user_bookmark) AS bookmarkCount,
         sum(CASE WHEN user_bookmark = 1 AND user_read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount
-    FROM chapter
-    WHERE EXISTS (
-        SELECT 1
-        FROM chapter EC
-        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
-        WHERE EC.id = chapter.id
-        AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
-    )
+    -- KUN -->
+    FROM chapter INDEXED BY chapter_manga_id_stats_index
+    WHERE chapter.manga_id IN (SELECT DISTINCT manga_id FROM history)
+    AND (
+        CASE WHEN NOT EXISTS (
+            SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = chapter.manga_id
+        ) THEN 1
+        ELSE EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator ES2
+                WHERE ES2.manga_id = EC.manga_id AND ES2.scanlator = S.value
+            )
+        ) END
+    ) = 1
+    -- KUN <--
     GROUP BY chapter.manga_id
 ) AS C
 ON manga.id = C.manga_id;
 -- KMK <--
 
 history:
+-- KUN -->
+WITH bind_order AS (
+    SELECT
+        CAST(:bookmarkUnmask AS INTEGER) AS bookmark_unmask,
+        CAST(:bookmarkMask AS INTEGER) AS bookmark_mask,
+        CAST(:unfinishedManga AS INTEGER) AS unfinished_manga
+),
+-- Keep the generated bind order (`bookmarkUnmask`, `bookmarkMask`, `unfinishedManga`,
+-- `unfinishedChapter`, ...) compatible with the repository's positional call; the CTE binds those
+-- three values once and the query reads them by name.
+latest_history AS (
+    SELECT
+        history_manga_ids.manga_id,
+        (
+            SELECT H2.id
+            FROM history AS H2
+            JOIN chapter AS C2
+            ON C2.id = H2.chapter_id
+            WHERE H2.manga_id = history_manga_ids.manga_id
+            AND H2.read_at IS NOT NULL
+            AND H2.read_at > 0
+            AND (:unfinishedChapter IS NULL OR C2.user_read != :unfinishedChapter)
+            ORDER BY H2.read_at DESC, H2.id DESC
+            LIMIT 1
+        ) AS history_id
+    FROM (
+        SELECT DISTINCT history.manga_id
+        FROM history
+        WHERE history.read_at IS NOT NULL
+        AND history.read_at > 0
+    ) AS history_manga_ids
+)
 SELECT
-id,
-mangaId,
-chapterId,
-title,
-thumbnailUrl,
-sourceId,
-favorite,
-coverLastModified,
-chapterNumber,
--- KMK -->
-read,
-lastPageRead,
-CASE
-    WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN totalCount - bookmarkCount
-    WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkCount
-    ELSE totalCount
-END AS totalCountCalculated,
-CASE
-    WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN readCount - bookmarkReadCount
-    WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkReadCount
-    ELSE readCount
-END AS readCountCalculated,
--- KMK <--
-readAt,
-readDuration,
--- SY -->
-userTitle,
-userThumbnailUrl
--- SY <--
+    historyView.id AS id,
+    historyView.mangaId AS mangaId,
+    historyView.chapterId AS chapterId,
+    historyView.title AS title,
+    historyView.thumbnailUrl AS thumbnailUrl,
+    historyView.sourceId AS sourceId,
+    historyView.favorite AS favorite,
+    historyView.coverLastModified AS coverLastModified,
+    historyView.chapterNumber AS chapterNumber,
+    -- KMK -->
+    historyView.read AS read,
+    historyView.lastPageRead AS lastPageRead,
+    CASE
+        WHEN (historyView.chapterFlags & bind_order.bookmark_unmask) != 0 THEN historyView.totalCount - historyView.bookmarkCount
+        WHEN (historyView.chapterFlags & bind_order.bookmark_mask) != 0 THEN historyView.bookmarkCount
+        ELSE historyView.totalCount
+    END AS totalCountCalculated,
+    CASE
+        WHEN (historyView.chapterFlags & bind_order.bookmark_unmask) != 0 THEN historyView.readCount - historyView.bookmarkReadCount
+        WHEN (historyView.chapterFlags & bind_order.bookmark_mask) != 0 THEN historyView.bookmarkReadCount
+        ELSE historyView.readCount
+    END AS readCountCalculated,
+    -- KMK <--
+    historyView.readAt AS readAt,
+    historyView.readDuration AS readDuration,
+    -- SY -->
+    historyView.userTitle AS userTitle,
+    historyView.userThumbnailUrl AS userThumbnailUrl
+    -- SY <--
 FROM historyView
+-- KUN -->
+JOIN latest_history
+ON latest_history.history_id = historyView.id
+CROSS JOIN bind_order
+-- KUN <--
 WHERE historyView.readAt IS NOT NULL
 -- KUN -->
--- The guard predates 64.sqm, which nulls every non-positive read date, so nothing should reach it
--- any more; it stays as a backstop so a future writer's date can never render as a 1970 entry.
 AND historyView.readAt > 0
 -- KUN <--
 -- KMK -->
 AND (
-    :unfinishedManga IS NULL
-    OR (:unfinishedManga = 1 AND totalCountCalculated > readCountCalculated)
-    OR (:unfinishedManga = 0 AND totalCountCalculated <= readCountCalculated)
+    bind_order.unfinished_manga IS NULL
+    OR (bind_order.unfinished_manga = 1 AND totalCountCalculated > readCountCalculated)
+    OR (bind_order.unfinished_manga = 0 AND totalCountCalculated <= readCountCalculated)
 )
-AND (:unfinishedChapter IS NULL OR read != :unfinishedChapter)
 AND (:nonLibraryEntries IS NULL OR favorite != :nonLibraryEntries)
 -- KMK <--
 -- KUN -->
 AND (
-    -- includedEmpty being true expresses "don't care" state and bypasses the membership filter
     :includedEmpty
     OR EXISTS (
         SELECT 1 FROM manga_category
-        WHERE manga_category.manga_id = mangaId
+        WHERE manga_category.manga_id = historyView.mangaId
         AND manga_category.category_id IN :includedCategories
     )
     OR (0 IN :includedCategories AND NOT EXISTS (
-        SELECT 1 FROM manga_category mc WHERE mc.manga_id = mangaId)
+        SELECT 1 FROM manga_category mc WHERE mc.manga_id = historyView.mangaId)
     )
 )
 AND (
-    -- excludedEmpty being true expresses "don't care" state and bypasses the membership filter
     :excludedEmpty
     OR (
         NOT EXISTS (
             SELECT 1 FROM manga_category
-            WHERE manga_category.manga_id = mangaId
+            WHERE manga_category.manga_id = historyView.mangaId
             AND manga_category.category_id IN :excludedCategories
         )
         AND (
             0 NOT IN :excludedCategories
-            OR EXISTS (SELECT 1 FROM manga_category WHERE manga_category.manga_id = mangaId)
+            OR EXISTS (SELECT 1 FROM manga_category WHERE manga_category.manga_id = historyView.mangaId)
         )
     )
-    -- When inclusion wins, an explicit include match rescues the entry from an excluded category.
-    -- The include bypass (`:includedEmpty`) is deliberately not part of it: an empty include list
-    -- must not defeat exclusions.
     OR (
         :inclusionWins
         AND (
             EXISTS (
                 SELECT 1 FROM manga_category
-                WHERE manga_category.manga_id = mangaId
+                WHERE manga_category.manga_id = historyView.mangaId
                 AND manga_category.category_id IN :includedCategories
             )
             OR (0 IN :includedCategories AND NOT EXISTS (
-                SELECT 1 FROM manga_category mc WHERE mc.manga_id = mangaId)
+                SELECT 1 FROM manga_category mc WHERE mc.manga_id = historyView.mangaId)
             )
         )
     )
@@ -153,4 +185,5 @@ AND (
 AND lower(historyView.title) LIKE ('%' || :query || '%')
 -- KUN -->
 ORDER BY readAt DESC, id DESC;
+-- KUN <--
 -- KUN <--

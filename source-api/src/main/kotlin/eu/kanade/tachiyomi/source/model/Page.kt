@@ -34,6 +34,17 @@ open class Page(
     open val index: Int
         get() = legacyIndex ?: error(LEGACY_ONLY)
 
+    // KUN -->
+    /**
+     * Legacy 1-based page number kept for precompiled extensions: before tachiyomix 1.7 `Page` exposed
+     * `val number: Int get() = index + 1` (`getNumber()I`). The app numbers pages itself now.
+     */
+    @Suppress("DEPRECATION")
+    @Deprecated("Not used by the app", ReplaceWith("index + 1"))
+    open val number: Int
+        get() = index + 1
+    // KUN <--
+
     @Deprecated("Not used by sources")
     @Transient
     var uri: Uri? = null

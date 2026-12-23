@@ -55,8 +55,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
@@ -219,9 +221,12 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
             deleteLibraryUpdateErrors.cleanUnrelevantMangaErrors()
             try {
                 setForegroundSafely()
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                // KUN -->
+                // Only cancelling the worker propagates; a CancellationException thrown while the worker
+                // is still active is logged and skipped like any other foreground failure.
+                currentCoroutineContext().ensureActive()
+                // KUN <--
                 logcat(LogPriority.ERROR, e) { "Library update could not switch to foreground; continuing in background" }
             }
 
@@ -255,8 +260,16 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                     // Keep the existing processing-phase cancellation result.
                     Result.success()
                 } catch (e: Exception) {
-                    logcat(LogPriority.ERROR, e)
-                    Result.failure()
+                    // KUN -->
+                    // Assume success only when this worker was actually cancelled; a CancellationException
+                    // an extension throws while active fails the run like any other error.
+                    if (isLibraryUpdateCancellation(e, currentCoroutineContext().isActive)) {
+                        Result.success()
+                    } else {
+                        logcat(LogPriority.ERROR, e)
+                        Result.failure()
+                    }
+                    // KUN <--
                 }
             }
         } catch (e: CancellationException) {
@@ -548,7 +561,12 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                                                 upsertTrack.await(mdList.refresh(track).toDomainTrack(false)!!)
                                             }
                                         } catch (e: Exception) {
-                                            if (e is CancellationException) throw e
+                                            // KUN -->
+                                            // Only this coroutine's own cancellation stops the loop; a
+                                            // CancellationException the tracker/extension throws while the
+                                            // coroutine is still active is logged like any other failure.
+                                            currentCoroutineContext().ensureActive()
+                                            // KUN <--
                                             xLogE("Error adding initial track for ${manga.title}", e)
                                         }
                                     }
@@ -590,6 +608,11 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                                         }
                                         clearErrorFromDB(mangaId = manga.id)
                                     } catch (e: Throwable) {
+                                        // KUN -->
+                                        // Genuine cancellation propagates; an extension's CancellationException
+                                        // while active is recorded as this title's failure like any other error.
+                                        currentCoroutineContext().ensureActive()
+                                        // KUN <--
                                         val errorMessage = when (e) {
                                             is NoChaptersException ->
                                                 context.stringResource(MR.strings.no_chapters_error)
@@ -766,7 +789,9 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                                     updateManga.awaitUpdateFetchInterval(dbManga)
                                 }
                             } catch (e: Exception) {
-                                if (e is CancellationException) throw e
+                                // KUN -->
+                                currentCoroutineContext().ensureActive()
+                                // KUN <--
                                 logcat(LogPriority.ERROR, e)
                             }
                         }
@@ -1091,6 +1116,14 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 }
 
 // KUN -->
+/**
+ * Whether a library-update failure means this worker was actually cancelled (treated as success)
+ * instead of an error. A CancellationException an extension throws while the worker is still active
+ * is an error, not cancellation.
+ */
+internal fun isLibraryUpdateCancellation(e: Throwable, isActive: Boolean): Boolean =
+    e is CancellationException && !isActive
+
 /**
  * Folds only MangaDex's `followStatus` into the stored SY metadata. The follows list builds a bare
  * [exh.metadata.metadata.MangaDexSearchMetadata] whose serialization also carries empty tags/titles

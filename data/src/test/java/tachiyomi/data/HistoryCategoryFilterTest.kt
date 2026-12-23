@@ -145,16 +145,16 @@ class HistoryCategoryFilterTest {
     }
 
     @Test
-    fun `every read chapter is listed and equal read dates follow the history id`() {
+    fun `each manga lists its latest read chapter and equal read dates follow the history id`() {
         runBlocking {
             val driver = newDriver()
             try {
                 val database = DatabaseBindings.providesDatabase(driver)
                 driver.insertHistoryFixture()
 
-                // Manga 1 read two chapters and contributes both rows, the later one first; the
-                // rest were all read at 3000.
-                historyChapterIds(database) shouldBe listOf(104L, 201L, 103L, 102L, 101L)
+                // Manga 1 read two chapters but contributes only its later one, the row order is by
+                // read date and the rest were all read at 3000.
+                historyChapterIds(database) shouldBe listOf(104L, 201L, 103L, 102L)
                 historyMangaIds(database) shouldBe listOf(1L, 2L, 3L, 4L)
             } finally {
                 driver.close()
@@ -177,9 +177,9 @@ class HistoryCategoryFilterTest {
                     historyId = secondHistoryIdFor(3L),
                 )
 
-                // Four rows tie at 3000, so the tiebreaker decides the order: history id 2003
-                // first, then 1003, 1002 and 1001.
-                historyChapterIds(database) shouldBe listOf(104L, 201L, 203L, 103L, 102L, 101L)
+                // Manga 3's later history id wins its equal-date row; the remaining tie between
+                // manga 3 and manga 2 is ordered by descending history id too.
+                historyChapterIds(database) shouldBe listOf(104L, 201L, 203L, 102L)
             } finally {
                 driver.close()
             }
@@ -206,8 +206,9 @@ class HistoryCategoryFilterTest {
                     readAt = 0L,
                 )
 
-                // Manga 5's 0 row and manga 2's 0 row are gone, but manga 1's earlier chapter stays.
-                historyChapterIds(database) shouldBe listOf(104L, 201L, 103L, 102L, 101L)
+                // Manga 5's 0 row and manga 2's 0 row are gone; every remaining row is the
+                // latest positive read of its manga.
+                historyChapterIds(database) shouldBe listOf(104L, 201L, 103L, 102L)
                 historyMangaIds(database) shouldBe listOf(1L, 2L, 3L, 4L)
             } finally {
                 driver.close()
@@ -255,9 +256,9 @@ class HistoryCategoryFilterTest {
         inclusionWins: Boolean = false,
     ): List<Long> {
         return historyRows(database, included, excluded, inclusionWins)
-            // A manga can have several read chapters, and these cases are about membership
+            // The query returns one latest row per manga; sort so these cases compare category
+            // membership regardless of read-date order.
             .map { it.mangaId }
-            .distinct()
             .sorted()
     }
 

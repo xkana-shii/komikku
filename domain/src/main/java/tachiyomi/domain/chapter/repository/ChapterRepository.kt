@@ -1,5 +1,6 @@
 package tachiyomi.domain.chapter.repository
 
+import komikun.sync.LiveChapterTombstoneRow
 import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
@@ -33,6 +34,15 @@ interface ChapterRepository {
 
     // KUN -->
     suspend fun getChaptersByMangaIds(mangaIds: List<Long>): List<Chapter>
+
+    /**
+     * Live local chapters under [mangaIds] whose URL is in [chapterUrls], selected as identity and
+     * modification time only. Used by the sync tombstone sweep so it never loads the whole library.
+     */
+    suspend fun getChapterTombstoneCandidates(
+        mangaIds: Collection<Long>,
+        chapterUrls: Collection<String>,
+    ): List<LiveChapterTombstoneRow>
     // KUN <--
 
     suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary

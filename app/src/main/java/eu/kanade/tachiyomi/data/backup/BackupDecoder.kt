@@ -5,10 +5,15 @@ import android.net.Uri
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import komikun.hitomi.HitomiIdentity
+import komikun.hitomi.HitomiIdentityFingerprint
+import komikun.hitomi.hitomiIdentityFingerprint
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.serialization.protobuf.ProtoNumber
 import okio.BufferedSource
 import okio.buffer
 import okio.gzip
@@ -37,6 +42,51 @@ class BackupDecoder(
             }
         }
     }
+
+    // KUN -->
+    /**
+     * Like [decodeMetadata], but also counts the Hitomi entries [coalesceHitomiBackupMangas] will
+     * coalesce away (`countHitomiDuplicateIdentities`) and keeps compact fingerprints of the
+     * duplicate identities, so a restore can size its progress and buffer only entries that
+     * actually have duplicates without materializing the whole library. Each entry is read for
+     * only its source and url; every other field is skipped. The scanner retains one 128-bit
+     * fingerprint per Hitomi identity, never the entry or its URL.
+     */
+    fun decodeRestoreMetadata(uri: Uri): Metadata {
+        return read(uri) { reader ->
+            orInvalid {
+                var entryCount = 0
+                var hitomiDuplicates = 0
+                val seen = HashSet<HitomiIdentityFingerprint>()
+                val duplicateFingerprints = HashSet<HitomiIdentityFingerprint>()
+                while (reader.nextEntry()) {
+                    val identity = reader.readEntry(EntryIdentity.serializer())
+                    if (HitomiIdentity.isHitomiSourceId(identity.source)) {
+                        val fingerprint = hitomiIdentityFingerprint(identity.source, identity.url)
+                        if (!seen.add(fingerprint)) {
+                            hitomiDuplicates++
+                            duplicateFingerprints += fingerprint
+                        }
+                    }
+                    entryCount++
+                }
+                Metadata(
+                    entryCount = entryCount,
+                    backup = reader.readMetadata(),
+                    hitomiDuplicates = hitomiDuplicates,
+                    hitomiDuplicateFingerprints = duplicateFingerprints,
+                )
+            }
+        }
+    }
+
+    /** The fields a restore progress count needs from one entry: its Hitomi identity only. */
+    @Serializable
+    private class EntryIdentity(
+        @ProtoNumber(1) val source: Long = 0,
+        @ProtoNumber(2) val url: String = "",
+    )
+    // KUN <--
 
     /**
      * Like [decodeMetadata], but hands each entry to [onEntry] decoded as [entry], which can declare only the fields
@@ -107,6 +157,19 @@ class BackupDecoder(
     data class Metadata(
         val entryCount: Int,
         val backup: Backup,
+        // KUN -->
+        /**
+         * How many Hitomi entries duplicate another entry's normalized identity and are coalesced
+         * away before chunking; 0 for the plain [BackupDecoder.decodeMetadata] count.
+         */
+        val hitomiDuplicates: Int = 0,
+        /**
+         * Compact 128-bit fingerprints (see [komikun.hitomi.hitomiIdentityFingerprint]) of the
+         * Hitomi identities that have more than one entry; only those identities need to be
+         * buffered for cross-chunk coalescing.
+         */
+        val hitomiDuplicateFingerprints: Set<HitomiIdentityFingerprint> = emptySet(),
+        // KUN <--
     )
 
     companion object {

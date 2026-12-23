@@ -2,18 +2,24 @@
 package tachiyomi.data
 
 import app.cash.sqldelight.async.coroutines.await
+import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import io.kotest.matchers.shouldBe
 import komikun.hitomi.HitomiIdentity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
 import org.junit.jupiter.api.Test
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaUpdate
 import kotlin.time.Instant
 
@@ -317,15 +323,267 @@ class HitomiFavoriteLookupTest {
         }
     }
 
+    @Test
+    fun `legacy hitomi favorite is found by canonical and listing lookups`() {
+        runBlocking {
+            withDatabase { repository, database ->
+                val legacyUrl = "/imageset/legacy-slug-610.html"
+                val legacy = database.insertLegacyManga(
+                    sourceId = jvSource,
+                    url = legacyUrl,
+                    favorite = true,
+                    title = "Legacy favorite",
+                )
+
+                listOf("https://hitomi.la/galleries/610.html", "/manga/listing-slug-610.html").forEach { lookupUrl ->
+                    val found = repository.getMembershipMangaByUrlAndSourceIds(
+                        lookupUrl,
+                        HitomiIdentity.SOURCE_IDS,
+                        preferredSourceId = enSource,
+                    )
+                    found?.id shouldBe legacy
+                    found?.source shouldBe jvSource
+                    found?.favorite shouldBe true
+                    found?.url shouldBe legacyUrl
+                    repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                        lookupUrl,
+                        HitomiIdentity.SOURCE_IDS,
+                        preferredSourceId = enSource,
+                    ).first()?.id shouldBe legacy
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `legacy hitomi favorite beats an exact canonical nonfavorite`() {
+        runBlocking {
+            withDatabase { repository, database ->
+                val canonicalUrl = "https://hitomi.la/galleries/611.html"
+                val shadow = insertManga(repository, enSource, canonicalUrl, favorite = false, title = "Shadow")
+                val legacyFavorite = database.insertLegacyManga(
+                    sourceId = jvSource,
+                    url = "/imageset/legacy-slug-611.html",
+                    favorite = true,
+                    title = "Legacy favorite",
+                )
+                (shadow.id != legacyFavorite) shouldBe true
+
+                repository.getMembershipMangaByUrlAndSourceIds(
+                    canonicalUrl,
+                    HitomiIdentity.SOURCE_IDS,
+                    preferredSourceId = enSource,
+                )?.let {
+                    it.id shouldBe legacyFavorite
+                    it.source shouldBe jvSource
+                    it.favorite shouldBe true
+                } ?: error("legacy favorite was not found")
+                repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                    canonicalUrl,
+                    HitomiIdentity.SOURCE_IDS,
+                    preferredSourceId = enSource,
+                ).first()?.id shouldBe legacyFavorite
+            }
+        }
+    }
+
+    @Test
+    fun `legacy nonfavorite is the preferred source fallback and foreign legacy nonfavorites are excluded`() {
+        runBlocking {
+            withDatabase { repository, database ->
+                val preferredLegacyUrl = "/doujinshi/legacy-slug-612.html"
+                val preferred = database.insertLegacyManga(
+                    sourceId = enSource,
+                    url = preferredLegacyUrl,
+                    favorite = false,
+                    title = "Legacy preferred",
+                )
+                val foreign = database.insertLegacyManga(
+                    sourceId = jvSource,
+                    url = "/imageset/legacy-slug-613.html",
+                    favorite = false,
+                    title = "Legacy foreign",
+                )
+                (preferred != foreign) shouldBe true
+
+                repository.getMembershipMangaByUrlAndSourceIds(
+                    "https://hitomi.la/galleries/612.html",
+                    HitomiIdentity.SOURCE_IDS,
+                    preferredSourceId = enSource,
+                )?.let {
+                    it.id shouldBe preferred
+                    it.source shouldBe enSource
+                    it.favorite shouldBe false
+                    it.url shouldBe preferredLegacyUrl
+                } ?: error("preferred legacy nonfavorite was not found")
+                repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                    "https://hitomi.la/galleries/612.html",
+                    HitomiIdentity.SOURCE_IDS,
+                    preferredSourceId = enSource,
+                ).first()?.id shouldBe preferred
+
+                repository.getMembershipMangaByUrlAndSourceIds(
+                    "https://hitomi.la/galleries/613.html",
+                    HitomiIdentity.SOURCE_IDS,
+                    preferredSourceId = enSource,
+                ) shouldBe null
+                repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                    "https://hitomi.la/galleries/613.html",
+                    HitomiIdentity.SOURCE_IDS,
+                    preferredSourceId = enSource,
+                ).first() shouldBe null
+            }
+        }
+    }
+
+    @Test
+    fun `legacy hitomi membership lookup does not cross source ids`() {
+        runBlocking {
+            withDatabase { repository, database ->
+                val legacyJv = database.insertLegacyManga(
+                    sourceId = jvSource,
+                    url = "/imageset/legacy-slug-615.html",
+                    favorite = true,
+                    title = "Legacy JV",
+                )
+                val canonicalUrl = "https://hitomi.la/galleries/615.html"
+
+                repository.getMembershipMangaByUrlAndSourceIds(
+                    canonicalUrl,
+                    listOf(enSource),
+                    preferredSourceId = enSource,
+                ) shouldBe null
+                repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                    canonicalUrl,
+                    listOf(enSource),
+                    preferredSourceId = enSource,
+                ).first() shouldBe null
+                repository.getMembershipMangaByUrlAndSourceIds(
+                    canonicalUrl,
+                    listOf(jvSource),
+                    preferredSourceId = enSource,
+                )?.id shouldBe legacyJv
+                repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                    canonicalUrl,
+                    listOf(jvSource),
+                    preferredSourceId = enSource,
+                ).first()?.id shouldBe legacyJv
+            }
+        }
+    }
+
+    @Test
+    fun `legacy hitomi membership flow reacts to insert favorite update and delete`() {
+        runBlocking {
+            withDatabase { repository, database ->
+                val lookupUrl = "https://hitomi.la/galleries/614.html"
+                val emissions = Channel<Manga?>(Channel.UNLIMITED)
+                val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                    repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                        lookupUrl,
+                        HitomiIdentity.SOURCE_IDS,
+                        preferredSourceId = enSource,
+                    ).collect { emissions.send(it) }
+                }
+                try {
+                    withTimeout(5_000) { emissions.receive() } shouldBe null
+
+                    val added = database.insertLegacyManga(
+                        sourceId = jvSource,
+                        url = "/imageset/legacy-slug-614.html",
+                        favorite = true,
+                        title = "Legacy favorite",
+                    )
+                    withTimeout(5_000) { emissions.receive()?.id } shouldBe added
+
+                    repository.update(
+                        MangaUpdate(added) {
+                            favorite = false
+                            dateAdded = null
+                        },
+                    ) shouldBe true
+                    withTimeout(5_000) { emissions.receive() } shouldBe null
+
+                    repository.update(
+                        MangaUpdate(added) {
+                            favorite = true
+                            dateAdded = Instant.fromEpochMilliseconds(2_000)
+                        },
+                    ) shouldBe true
+                    withTimeout(5_000) { emissions.receive()?.id } shouldBe added
+
+                    repository.deleteManga(added)
+                    withTimeout(5_000) { emissions.receive() } shouldBe null
+                } finally {
+                    job.cancel()
+                }
+            }
+        }
+    }
+
     private suspend fun withRepository(block: suspend (MangaRepositoryImpl) -> Unit) {
+        withDatabase { repository, _ -> block(repository) }
+    }
+
+    private suspend fun withDatabase(block: suspend (MangaRepositoryImpl, Database) -> Unit) {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
             Database.Schema.create(driver).await()
-            block(MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver)))
+            val database = DatabaseBindings.providesDatabase(driver)
+            block(MangaRepositoryImpl(database), database)
         } finally {
             driver.close()
         }
     }
+
+    private suspend fun Database.insertLegacyManga(
+        sourceId: Long,
+        url: String,
+        favorite: Boolean,
+        title: String,
+    ): Long = mangaQueries.insert(
+        sourceId = sourceId,
+        remoteUrl = url,
+        remoteTitle = title,
+        remoteAuthor = null,
+        remoteArtist = null,
+        remoteDescription = null,
+        remoteGenre = null,
+        remoteStatus = MangaStatus.Unknown,
+        remoteCover = null,
+        remoteUpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
+        remoteMemo = buildJsonObject {},
+        remoteAltTitles = emptyList(),
+        remoteBanner = null,
+        remoteLanguage = null,
+        remoteOriginalLanguage = null,
+        remoteContentRating = null,
+        remoteRating = null,
+        remoteReadingMode = null,
+        remoteExternalLinks = emptyList(),
+        remoteExtraInfo = emptyList(),
+        remoteTrackers = emptyMap(),
+        remoteStats = MangaStats(),
+        userFavoriteAt = if (favorite) Instant.fromEpochMilliseconds(1_000) else null,
+        userNotes = "",
+        userReaderFlags = 0,
+        userChapterFlags = 0,
+        stateChapterLastUpdate = null,
+        stateChapterNextUpdate = null,
+        stateChapterFetchInterval = 0,
+        stateCoverLastModified = null,
+        stateInitialized = true,
+        lastModifiedAt = 0,
+        version = 0,
+        isSyncing = 0,
+        favoriteModifiedAt = null,
+        // KNS -->
+        userBlacklistedChapters = emptyList(),
+        userScanlatorPriority = emptyList(),
+        userScanlatorRangeRules = emptyList(),
+        userSmartMergeOverride = null,
+        // KNS <--
+    ).awaitAsOne()
 
     private suspend fun insertManga(
         repository: MangaRepositoryImpl,

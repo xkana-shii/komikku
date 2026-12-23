@@ -3,7 +3,6 @@ package exh.metadata.metadata
 import android.content.Context
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
-import eu.kanade.tachiyomi.source.model.copy
 import exh.metadata.MetadataUtil
 import exh.util.nullIfEmpty
 import komikun.hitomi.HitomiUrl
@@ -50,28 +49,30 @@ class HitomiSearchMetadata : RaisedSearchMetadata() {
     override fun createMangaInfo(manga: SManga): SManga {
         val cover = thumbnailUrl
 
-        val title = title
-
+        // KUN -->
+        val metadataTitle = title
         // Copy tags -> genres
-        val genres = tagsToGenreString()
+        val metadataGenres = tagsToGenreString()
+        val metadataArtist = artists.joinToString()
 
-        val artist = artists.joinToString()
-
-        return manga.copy(
-            // KUN -->
+        // The legacy `SManga.copy(...)` overload only carries a handful of fields, so it dropped
+        // altTitles/banner/language/originalLanguage/contentRating/rating/readingMode/
+        // externalLinks/extraInfo/trackers/stats on every remote update. Start from the full-field
+        // copy and apply only the Hitomi-derived overrides.
+        return manga.copy().apply {
             // A gallery id is the identity: listings, URL imports and gallery pages all collapse
             // to the same canonical URL, so a library entry matches whichever form the source
             // lists today.
-            url = hlId?.let { urlFromHlId(it) } ?: manga.url,
-            // KUN <--
-            thumbnail_url = cover ?: manga.thumbnail_url,
-            title = title ?: manga.title,
-            genre = genres,
-            artist = artist,
-            status = SManga.COMPLETED,
-            description = "",
-            updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE,
-        )
+            this.url = hlId?.let { urlFromHlId(it) } ?: manga.url
+            this.thumbnail_url = cover ?: manga.thumbnail_url
+            this.title = metadataTitle ?: manga.title
+            this.genre = metadataGenres
+            this.artist = metadataArtist
+            this.status = SManga.COMPLETED
+            this.description = ""
+            this.update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
+        }
+        // KUN <--
     }
 
     override fun getExtraInfoPairs(context: Context): List<Pair<String, String>> {

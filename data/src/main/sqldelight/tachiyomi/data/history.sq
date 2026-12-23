@@ -21,6 +21,11 @@ CREATE TABLE history(
 
 CREATE INDEX history_manga_id_index ON history(manga_id);
 CREATE INDEX history_read_at_index ON history(read_at);
+-- KUN -->
+-- Latest-row lookup per manga seeks by (manga_id, read_at, id); the read_at ordering index is for
+-- history listings/paging.
+CREATE INDEX history_manga_id_read_at_id_index ON history(manga_id, read_at, id);
+-- KUN <--
 
 -- KUN -->
 -- The SyncYomi `history` tombstones this device still owes the server. The queue is its own table,
@@ -38,6 +43,9 @@ CREATE TABLE pending_history_deletion(
     removed_at_ms INTEGER NOT NULL,
     UNIQUE(source_id, manga_url, chapter_url)
 );
+-- The lookup by chapter URL (single and batched) is covering for its selected identity columns.
+CREATE INDEX pending_history_deletion_chapter_url_index
+    ON pending_history_deletion(chapter_url, source_id, manga_url);
 -- KUN <--
 
 getHistoryByMangaId:
@@ -94,6 +102,94 @@ JOIN chapter ON chapter.id = history.chapter_id
 JOIN manga ON manga.id = history.manga_id
 WHERE history.read_at IS NOT NULL;
 
+-- KUN -->
+-- The rows a removal still resets, with the urls their tombstone identities are built from. The
+-- repository inserts both the raw identity and, for a legacy Hitomi row, its canonical alias with
+-- the same removal time.
+getHistoryDeletionTargetsByIds:
+SELECT manga.source_id, manga.remote_url, chapter.remote_url
+FROM history
+JOIN chapter ON chapter.id = history.chapter_id
+JOIN manga ON manga.id = history.manga_id
+WHERE history.id IN :historyIds AND history.read_at IS NOT NULL;
+
+getHistoryDeletionTargetsByMangaIds:
+SELECT manga.source_id, manga.remote_url, chapter.remote_url
+FROM history
+JOIN chapter ON chapter.id = history.chapter_id
+JOIN manga ON manga.id = history.manga_id
+WHERE history.manga_id IN :mangaIds AND history.read_at IS NOT NULL;
+
+getAllHistoryDeletionTargets:
+SELECT manga.source_id, manga.remote_url, chapter.remote_url
+FROM history
+JOIN chapter ON chapter.id = history.chapter_id
+JOIN manga ON manga.id = history.manga_id
+WHERE history.read_at IS NOT NULL;
+
+-- One queue row by explicit identity: the raw key and its canonical Hitomi alias share the time.
+queuePendingHistoryDeletion:
+INSERT OR IGNORE INTO pending_history_deletion(source_id, manga_url, chapter_url, removed_at_ms)
+VALUES (:sourceId, :mangaUrl, :chapterUrl, :removedAtMs);
+
+-- The identity of the chapter a read/upsert supersedes, used to cancel both raw and canonical
+-- queued tombstones for it.
+getChapterHistoryIdentity:
+SELECT manga.source_id, manga.remote_url, chapter.remote_url
+FROM chapter
+JOIN manga ON manga.id = chapter.manga_id
+WHERE chapter.id = :chapterId;
+
+deletePendingHistoryDeletionByKey:
+DELETE FROM pending_history_deletion
+WHERE source_id = :sourceId AND manga_url = :mangaUrl AND chapter_url = :chapterUrl;
+
+-- Pending removals for one chapter URL, whatever source/manga identity they carry. Finds a
+-- legacy Hitomi alias row after the manga row was canonicalised: the current identity alone
+-- cannot name it.
+getPendingHistoryDeletionsByChapterUrl:
+SELECT source_id, manga_url, chapter_url
+FROM pending_history_deletion
+WHERE chapter_url = :chapterUrl;
+
+-- Pending removals for a batch of chapter URLs, so a restore loads the identities it needs once
+-- instead of querying the table once per incoming history entry.
+getPendingHistoryDeletionsByChapterUrls:
+SELECT source_id, manga_url, chapter_url
+FROM pending_history_deletion
+WHERE chapter_url IN :chapterUrls;
+
+countPendingHistoryDeletionsByKey:
+SELECT count(*)
+FROM pending_history_deletion
+WHERE source_id = :sourceId AND manga_url = :mangaUrl AND chapter_url = :chapterUrl;
+
+-- The identities of a batch of chapters for a batched upsert's tombstone cancellation: one query
+-- per bind chunk instead of one per chapter.
+getChapterHistoryIdentitiesByChapterIds:
+SELECT chapter.id, manga.source_id, manga.remote_url, chapter.remote_url
+FROM chapter
+JOIN manga ON manga.id = chapter.manga_id
+WHERE chapter.id IN :chapterIds;
+
+-- One page of live Hitomi deletion targets after a history id, so "clear all history" can queue
+-- the canonical aliases without materialising every row in memory. The CROSS JOIN fixes the outer
+-- history primary-key keyset scan and avoids a temp sort.
+getHistoryDeletionTargetsPageAfterId:
+SELECT history.id, manga.source_id, manga.remote_url, chapter.remote_url
+FROM history
+CROSS JOIN chapter
+CROSS JOIN manga
+WHERE chapter.id = history.chapter_id
+AND manga.id = history.manga_id
+AND history.read_at IS NOT NULL
+AND history.id > :afterId
+AND manga.source_id IN :sourceIds
+ORDER BY history.id
+LIMIT :limit;
+
+-- KUN <--
+
 -- Paged by the queue row id: a page is a range scan from the cursor instead of a scan of the whole
 -- table, and "clear all history" can queue a whole library.
 getPendingHistoryDeletions:
@@ -120,18 +216,6 @@ DELETE FROM pending_history_deletion;
 -- "clear all history" can fill with a whole library.
 deletePendingHistoryDeletionByChapterId:
 DELETE FROM pending_history_deletion
-WHERE (source_id, manga_url, chapter_url) IN (
-    SELECT manga.source_id, manga.remote_url, chapter.remote_url
-    FROM chapter
-    JOIN manga ON manga.id = chapter.manga_id
-    WHERE chapter.id = :chapterId
-);
-
--- Whether a removal of that chapter is still queued: a restore's insert branch refuses a payload read
--- over it for the same reason `setHistoryFromRestore` does, so the answer comes from the same key.
-countPendingHistoryDeletionsByChapterId:
-SELECT count(*)
-FROM pending_history_deletion
 WHERE (source_id, manga_url, chapter_url) IN (
     SELECT manga.source_id, manga.remote_url, chapter.remote_url
     FROM chapter

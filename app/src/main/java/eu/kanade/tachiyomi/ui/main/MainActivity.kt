@@ -115,11 +115,11 @@ import exh.debug.DebugToggles
 import exh.eh.EHentaiUpdateWorker
 import exh.log.DebugModeOverlay
 import exh.source.ExhPreferences
+import komikun.migration.AppMigrationGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -134,7 +134,6 @@ import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
-import mihon.core.migration.Migrator
 import mihon.core.migration.Migrator.scope
 import mihon.core.navigation.AssistContentManager
 import mihon.core.navigation.BrowseSourceRoute
@@ -220,12 +219,12 @@ class MainActivity : BaseActivity() {
 
     @Inject private lateinit var databaseRepository: DatabaseRepository
 
-    private val isAppMigrating = MutableStateFlow(Migrator.isRunning)
-
     // KUN -->
-    // Komikku reads the migration result for the "What's new" dialog; it is written by the migration
-    // coroutine below before `isAppMigrating` flips so the gated composition always sees the final value.
-    private var didMigration = false
+    // Komikku reads the migration result for the "What's new" dialog; the gate writes it before
+    // `isMigrating` flips so the gated composition always sees the final value, and always clears
+    // the flag even when the await fails or the Activity is recreated.
+    private val appMigrationGate = AppMigrationGate()
+    private val isAppMigrating = appMigrationGate.isMigrating
     // KUN <--
 
     @Inject private lateinit var getIncognitoState: GetIncognitoState
@@ -293,15 +292,21 @@ class MainActivity : BaseActivity() {
         lifecycleScope.launch {
             // KUN -->
             // Keep the migration result while letting the app draw the migrating screen instead of
-            // blocking the main thread; set it before releasing the screen below.
-            didMigration = if (isLaunch) Migrator.awaitAndRelease() else false
+            // blocking the main thread. The gate awaits the app-scoped migration result (releasing
+            // it once this Activity saw it), logs failures and always resets the migrating flag;
+            // a recreated Activity awaits the same in-flight result instead of dropping the screen.
+            appMigrationGate.await(isLaunch)
             // KUN <--
-            isAppMigrating.value = false
         }
 
+        // KUN -->
         // Uncaught on purpose: a failed database migration otherwise leaves the migrating screen up for good,
-        // while the crash screen tells what went wrong and lets the logs be shared
+        // while the crash screen tells what went wrong and lets the logs be shared. The open itself runs on
+        // the app scope in DatabaseRepositoryImpl, so a recreated Activity awaits the same attempt and a
+        // failure clears the migrating flag before surfacing here; there is no automatic retry — a later
+        // awaitOpen() call starts a new attempt.
         lifecycleScope.launch { databaseRepository.awaitOpen() }
+        // KUN <--
 
         // Do not let the launcher create a new activity http://stackoverflow.com/questions/16283079
         if (!isTaskRoot) {
@@ -562,8 +567,10 @@ class MainActivity : BaseActivity() {
             var showChangelog by remember {
                 mutableStateOf(
                     // KMK -->
-                    (isReleaseBuildType && didMigration) ||
+                    // KUN -->
+                    (isReleaseBuildType && appMigrationGate.didMigration) ||
                         (isNightlyBuildType && previewCurrentVersion > previewLastVersion.get()),
+                    // KUN <--
                     // KMK <--
                 )
             }
