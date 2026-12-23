@@ -1,0 +1,20 @@
+-- KUN -->
+-- Partial index for legacy Hitomi aliases (see manga.sq). Only the exact canonical
+-- `https://hitomi.la/galleries/<digits>.html` form is excluded so the family/legacy lookups read
+-- old or uncanonicalised rows (slug/type paths, missing `.html`, malformed ids, query/fragment).
+CREATE INDEX manga_hitomi_legacy_index ON manga(source_id, remote_url)
+WHERE source_id IN (
+    690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
+    6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,
+    3527959698638681794, 3137387913459348191, 4675241818028365305, 2806629479137588090,
+    2485667029890093714, 6889006204051558344, 1934919967422980093, 5925216506653833737,
+    721961972020678864, 5342308195627947507, 3818599797217502124, 5379755699214980223,
+    3909280091773603050, 4074034220834832549, 6776904750010591906, 9053782715781498920,
+    1859528116737393976, 7152495211541141858,
+    6910
+)
+AND (
+    remote_url NOT GLOB 'https://hitomi.la/galleries/[0-9]*.html'
+    OR remote_url GLOB 'https://hitomi.la/galleries/*[^0-9]*.html'
+);
+-- KUN <--

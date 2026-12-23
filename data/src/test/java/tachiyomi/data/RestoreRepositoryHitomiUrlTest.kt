@@ -260,6 +260,203 @@ class RestoreRepositoryHitomiUrlTest {
         }
     }
 
+    @Test
+    fun `a canonical local row under the old hitomi id converges without a duplicate`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = restoreRepository(database)
+                driver.insertManga(
+                    id = 15L,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = CANONICAL_123,
+                    favorite = true,
+                )
+                driver.insertManga(
+                    id = 16L,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = CANONICAL_456,
+                    favorite = true,
+                )
+
+                restoreEntry(
+                    repository = repository,
+                    manga = hitomiManga(
+                        source = DELEGATED,
+                        url = "/doujinshi/legacy-slug-123.html",
+                        title = "Restored 123",
+                        version = 5L,
+                        lastModifiedAt = 50L,
+                    ),
+                )
+                restoreEntry(
+                    repository = repository,
+                    manga = hitomiManga(
+                        source = HitomiIdentity.OLD_SOURCE_ID,
+                        url = CANONICAL_456,
+                        title = "Restored 456",
+                        version = 5L,
+                        lastModifiedAt = 50L,
+                    ),
+                )
+
+                driver.mangaRows() shouldBe listOf(
+                    Row(id = 15L, sourceId = DELEGATED, url = CANONICAL_123),
+                    Row(id = 16L, sourceId = DELEGATED, url = CANONICAL_456),
+                )
+                driver.titleOf(15L) shouldBe "Restored 123"
+                driver.titleOf(16L) shouldBe "Restored 456"
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `digit leading and html less legacy local rows converge to canonical without duplicates`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = restoreRepository(database)
+                driver.insertManga(
+                    id = 17L,
+                    sourceId = DELEGATED,
+                    url = "https://hitomi.la/galleries/2d-slug-123.html",
+                    favorite = true,
+                )
+                driver.insertManga(
+                    id = 18L,
+                    sourceId = DELEGATED,
+                    url = "/manga/slug-456",
+                    favorite = true,
+                )
+
+                restoreEntry(
+                    repository = repository,
+                    manga = hitomiManga(
+                        source = DELEGATED,
+                        url = CANONICAL_123,
+                        title = "Restored 123",
+                        version = 5L,
+                        lastModifiedAt = 50L,
+                    ),
+                )
+                restoreEntry(
+                    repository = repository,
+                    manga = hitomiManga(
+                        source = DELEGATED,
+                        url = "/doujinshi/listing-slug-456.html",
+                        title = "Restored 456",
+                        version = 5L,
+                        lastModifiedAt = 50L,
+                    ),
+                )
+
+                driver.mangaRows() shouldBe listOf(
+                    Row(id = 17L, sourceId = DELEGATED, url = CANONICAL_123),
+                    Row(id = 18L, sourceId = DELEGATED, url = CANONICAL_456),
+                )
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `restoring over coexisting canonical old id and delegated rows merges into the delegated row`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = restoreRepository(database)
+                driver.insertManga(
+                    id = 20L,
+                    sourceId = DELEGATED,
+                    url = CANONICAL_123,
+                    favorite = false,
+                )
+                driver.insertManga(
+                    id = 10L,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = CANONICAL_123,
+                    favorite = true,
+                )
+                driver.insertChapter(mangaId = 20L, chapterId = 120L)
+                driver.insertChapter(mangaId = 10L, chapterId = 110L)
+
+                restoreEntry(
+                    repository = repository,
+                    manga = hitomiManga(
+                        source = DELEGATED,
+                        url = "/doujinshi/legacy-slug-123.html",
+                        title = "Restored",
+                        version = 5L,
+                        lastModifiedAt = 50L,
+                    ).copy(favorite = false, favoriteModifiedAt = null),
+                )
+
+                // No UNIQUE(source_id, remote_url) failure, no new duplicate row: the target row is
+                // updated in place and the old-id row stays intact with its chapter and favorite.
+                driver.mangaRows() shouldBe listOf(
+                    Row(id = 10L, sourceId = HitomiIdentity.OLD_SOURCE_ID, url = CANONICAL_123),
+                    Row(id = 20L, sourceId = DELEGATED, url = CANONICAL_123),
+                )
+                driver.titleOf(20L) shouldBe "Restored"
+                driver.favoriteOf(20L) shouldBe true
+                driver.favoriteOf(10L) shouldBe true
+                driver.scalarLong(
+                    "SELECT count(*) FROM manga WHERE source_id = $DELEGATED AND remote_url = '$CANONICAL_123'",
+                ) shouldBe 1L
+                driver.scalarLong("SELECT count(*) FROM chapter WHERE manga_id = 10") shouldBe 1L
+                driver.scalarLong("SELECT count(*) FROM chapter WHERE manga_id = 20") shouldBe 1L
+                driver.scalarLong("SELECT count(*) FROM manga") shouldBe 2L
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `restoring a legacy old id row promotes it in place with its chapter and favorite`() {
+        runBlocking {
+            val driver = newDriver()
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = restoreRepository(database)
+                driver.insertManga(
+                    id = 21L,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = "/doujinshi/old-legacy-slug-123.html",
+                    favorite = true,
+                )
+                driver.insertChapter(mangaId = 21L, chapterId = 121L)
+
+                restoreEntry(
+                    repository = repository,
+                    manga = hitomiManga(
+                        source = DELEGATED,
+                        url = CANONICAL_123,
+                        title = "Promoted",
+                        version = 5L,
+                        lastModifiedAt = 50L,
+                    ),
+                )
+
+                driver.mangaRows() shouldBe listOf(
+                    Row(id = 21L, sourceId = DELEGATED, url = CANONICAL_123),
+                )
+                driver.titleOf(21L) shouldBe "Promoted"
+                driver.favoriteOf(21L) shouldBe true
+                driver.scalarLong("SELECT count(*) FROM chapter WHERE manga_id = 21") shouldBe 1L
+                driver.scalarLong("SELECT count(*) FROM manga") shouldBe 1L
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
     private suspend fun restoreEntry(
         repository: RestoreRepositoryImpl,
         manga: Manga,
@@ -427,6 +624,43 @@ class RestoreRepositoryHitomiUrlTest {
             { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getString(0) else null) },
             0,
         ).value
+
+    private fun SqlDriver.favoriteOf(id: Long): Boolean? =
+        executeQuery(
+            null,
+            "SELECT user_favorite_at FROM manga WHERE id = $id",
+            { cursor ->
+                QueryResult.Value(
+                    if (cursor.next().value) cursor.getLong(0) != null else null,
+                )
+            },
+            0,
+        ).value
+
+    private suspend fun SqlDriver.scalarLong(sql: String): Long? = executeQuery(
+        null,
+        sql,
+        { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) else null) },
+        0,
+    ).value
+
+    private suspend fun SqlDriver.insertChapter(mangaId: Long, chapterId: Long) {
+        execute(
+            null,
+            """
+            INSERT INTO chapter(
+                id, manga_id, remote_url, remote_name, remote_number, remote_order, remote_memo,
+                user_read, user_bookmark, user_last_page_read, state_date_fetch,
+                last_modified_at, version, is_syncing, remote_scanlators, remote_content_access,
+                remote_stats, remote_has_music
+            ) VALUES (
+                $chapterId, $mangaId, '/chapter/$chapterId', 'Chapter', 1.0, 1, CAST('{}' AS BLOB),
+                1, 1, 5, 100, 10, 1, 0, '[]', 0, '{}', 0
+            )
+            """.trimIndent(),
+            0,
+        ).await()
+    }
 
     private companion object {
         val DELEGATED = HitomiIdentity.SOURCE_IDS.first()

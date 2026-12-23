@@ -14,6 +14,7 @@ import komikun.hitomi.HitomiIdentity
 import komikun.hitomi.HitomiUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -98,28 +99,25 @@ class MangaRepositoryImpl(
                 .getMangaByUrlAndSource(sourceId, canonicalUrl, MangaMapper::mapManga)
                 .awaitAsOneOrNull()
         }
-        // Indexed exact lookup first (UNIQUE(source_id, remote_url)): a canonical favourite row wins
-        // the favorite > canonical-url > id ranking outright, so the common canonical restore
-        // lookup reads one index row instead of mapping every row of the source.
+        val aliasSourceIds = aliasSourceIdsFor(sourceId)
+        // Indexed exact lookup first (UNIQUE(source_id, remote_url)) for the target source and its
+        // alias ids: a requested-source canonical favourite row wins the whole ranking outright, so
+        // the common canonical restore lookup reads one index row instead of mapping every row of
+        // the source. An alias-source (old-id) favourite is ranked below the requested-source row,
+        // so it cannot early-return across a coexisting target row.
         val exact = database.mangaQueries
-            .getMangaByUrlAndSource(sourceId, canonicalUrl, MangaMapper::mapManga)
-            .awaitAsOneOrNull()
-        if (exact != null && exact.favorite) return exact
-        // A legacy alias row can still win (a favourite alias outranks an exact non-favourite row),
-        // so narrow the remaining candidates in SQL by the gallery id rather than loading the whole
-        // source; selectLegacyHitomiRow applies the exact identity check and the favorite > canonical
-        // > id ranking. A query with no parseable gallery id can only match its unique exact row,
-        // which is already known, so there is no fallback to run.
-        val galleryId = HitomiUrl.hlIdFromUrl(canonicalUrl) ?: return exact
-        val candidates = database.mangaQueries
-            .getHitomiLegacyCandidates(
-                sourceId = sourceId,
-                slashPattern = "%/$galleryId.html%",
-                dashPattern = "%-$galleryId.html%",
-                mapper = MangaMapper::mapManga,
-            )
+            .getMangaByUrlAndSourceIds(aliasSourceIds, canonicalUrl, MangaMapper::mapManga)
             .awaitAsList()
-        return candidates.selectLegacyHitomiRow(canonicalUrl)
+        exact.filter { it.source == sourceId && it.favorite }.minByOrNull { it.id }?.let { return it }
+        // A same-source legacy alias row can still win (a favourite alias outranks an exact
+        // non-favourite row), so query only the aliases' non-canonical rows through the partial
+        // index narrowed by gallery id, then apply the exact identity check and the source >
+        // favorite > canonical > id ranking. A query with no parseable gallery id can only match
+        // its unique exact rows, already known.
+        val galleryId = HitomiUrl.hlIdFromUrl(canonicalUrl)
+            ?: return exact.selectLegacyHitomiRow(canonicalUrl, sourceId)
+        val candidates = legacyHitomiCandidates(aliasSourceIds, galleryId)
+        return (exact + candidates).selectLegacyHitomiRow(canonicalUrl, sourceId)
     }
 
     override fun getMangaByUrlAndSourceIdAsFlow(url: String, sourceId: Long): Flow<Manga?> {
@@ -129,19 +127,34 @@ class MangaRepositoryImpl(
                 .getMangaByUrlAndSource(sourceId, canonicalUrl, MangaMapper::mapManga)
                 .subscribeToOneOrNull()
         }
-        // Mirror the suspend lookup reactively: react to any row under this source so legacy
-        // non-canonical rows match by gallery identity in id order too.
-        return database.mangaQueries
-            .getBySource(sourceId, MangaMapper::mapManga)
+        val aliasSourceIds = aliasSourceIdsFor(sourceId)
+        // Combine the indexed exact rows with the partial-index legacy aliases narrowed by gallery
+        // id, so both stay reactive without loading every legacy row of the source.
+        val exactFlow = database.mangaQueries
+            .getMangaByUrlAndSourceIds(aliasSourceIds, canonicalUrl, MangaMapper::mapManga)
             .subscribeToList()
-            .map { rows -> rows.selectLegacyHitomiRow(canonicalUrl) }
-            .distinctUntilChanged()
+        val galleryId = HitomiUrl.hlIdFromUrl(canonicalUrl)
+        if (galleryId == null) {
+            return exactFlow
+                .map { rows -> rows.selectLegacyHitomiRow(canonicalUrl, sourceId) }
+                .distinctUntilChanged()
+        }
+        val legacyFlow = legacyHitomiCandidatesAsFlow(aliasSourceIds, galleryId)
+        return combine(exactFlow, legacyFlow) { exact, legacy ->
+            (exact + legacy).selectLegacyHitomiRow(canonicalUrl, sourceId)
+        }.distinctUntilChanged()
     }
 
-    private fun List<Manga>.selectLegacyHitomiRow(canonicalUrl: String): Manga? =
+    private fun List<Manga>.selectLegacyHitomiRow(
+        canonicalUrl: String,
+        preferredSourceId: Long? = null,
+    ): Manga? =
         filter { HitomiUrl.canonicalUrl(it.url) == canonicalUrl }
             .sortedWith(
-                compareBy<Manga> { if (it.favorite) 0 else 1 }
+                compareBy<Manga> {
+                    if (preferredSourceId != null && it.source != preferredSourceId) 1 else 0
+                }
+                    .thenBy { if (it.favorite) 0 else 1 }
                     .thenBy { if (it.url == canonicalUrl) 0 else 1 }
                     .thenBy { it.id },
             )
@@ -165,11 +178,19 @@ class MangaRepositoryImpl(
                 .awaitAsOneOrNull()
         }
         // Rows written before URL canonicalisation keep a legacy Hitomi URL, which the exact SQL
-        // match cannot see, so load the sources' rows and rank them by identity in Kotlin.
-        return database.mangaQueries
-            .getBySourceIds(sourceIds, MangaMapper::mapManga)
-            .awaitAsList()
-            .selectMembershipManga(lookupUrl, sourceIds, preferredSourceId)
+        // match cannot see: combine the indexed exact row with the partial-index legacy aliases
+        // scoped to these sources and rank them by identity in Kotlin.
+        val exact = database.mangaQueries
+            .getMembershipByUrlAndSourceIds(
+                remoteUrl = lookupUrl,
+                sourceIds = sourceIds,
+                preferredSourceId = preferredSourceId,
+                mapper = MangaMapper::mapManga,
+            )
+            .awaitAsOneOrNull()
+        val galleryId = HitomiUrl.hlIdFromUrl(lookupUrl) ?: return exact
+        val legacy = legacyHitomiCandidates(sourceIds, galleryId)
+        return (listOfNotNull(exact) + legacy).selectMembershipManga(lookupUrl, sourceIds, preferredSourceId)
     }
 
     override fun getMembershipMangaByUrlAndSourceIdsAsFlow(
@@ -189,13 +210,40 @@ class MangaRepositoryImpl(
                 )
                 .subscribeToOneOrNull()
         }
-        // Reactive mirror of the suspend lookup, reacting to every row under these Hitomi sources.
-        return database.mangaQueries
-            .getBySourceIds(sourceIds, MangaMapper::mapManga)
-            .subscribeToList()
-            .map { rows -> rows.selectMembershipManga(lookupUrl, sourceIds, preferredSourceId) }
-            .distinctUntilChanged()
+        // Reactive mirror of the suspend lookup: combine the indexed exact row flow with the
+        // partial-index legacy alias flow, both bounded to these source ids.
+        val exactFlow = database.mangaQueries
+            .getMembershipByUrlAndSourceIds(
+                remoteUrl = lookupUrl,
+                sourceIds = sourceIds,
+                preferredSourceId = preferredSourceId,
+                mapper = MangaMapper::mapManga,
+            )
+            .subscribeToOneOrNull()
+        val galleryId = HitomiUrl.hlIdFromUrl(lookupUrl) ?: return exactFlow.distinctUntilChanged()
+        val legacyFlow = legacyHitomiCandidatesAsFlow(sourceIds, galleryId)
+        return combine(exactFlow, legacyFlow) { exact, legacy ->
+            (listOfNotNull(exact) + legacy).selectMembershipManga(lookupUrl, sourceIds, preferredSourceId)
+        }.distinctUntilChanged()
     }
+
+    private suspend fun legacyHitomiCandidates(sourceIds: List<Long>, galleryId: String): List<Manga> =
+        database.mangaQueries
+            .getHitomiLegacyCandidatesBySourceIds(
+                sourceIds = sourceIds,
+                galleryId = galleryId,
+                mapper = MangaMapper::mapManga,
+            )
+            .awaitAsList()
+
+    private fun legacyHitomiCandidatesAsFlow(sourceIds: List<Long>, galleryId: String): Flow<List<Manga>> =
+        database.mangaQueries
+            .getHitomiLegacyCandidatesBySourceIds(
+                sourceIds = sourceIds,
+                galleryId = galleryId,
+                mapper = MangaMapper::mapManga,
+            )
+            .subscribeToList()
 
     private fun isHitomiMembershipLookup(sourceIds: List<Long>, preferredSourceId: Long): Boolean =
         sourceIds.any { HitomiIdentity.isHitomiSourceId(it) } ||
@@ -226,6 +274,19 @@ class MangaRepositoryImpl(
         sourceIds: List<Long>,
         preferredSourceId: Long,
     ): String = HitomiUrl.canonicalizeUrlForSources(sourceIds + preferredSourceId, url)
+
+    /**
+     * Sources whose alias rows one normalized Hitomi source owns: every source owns its own rows,
+     * and the first delegated source also owns residual pre-delegation rows (`6910`). Lookups under
+     * `OLD_SOURCE_ID` itself stay scoped to old-id rows; normalization maps it to the first
+     * delegated source before it reaches here from insert/restore.
+     */
+    private fun aliasSourceIdsFor(sourceId: Long): List<Long> =
+        if (sourceId == HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID)) {
+            listOf(sourceId, HitomiIdentity.OLD_SOURCE_ID)
+        } else {
+            listOf(sourceId)
+        }
     // KUN <--
 
     override suspend fun getFavorites(): List<Manga> {
@@ -470,37 +531,79 @@ class MangaRepositoryImpl(
         // KMK <--
     ): List<Manga> {
         return database.transactionWithResult {
+            // KUN -->
+            if (manga.isEmpty()) return@transactionWithResult emptyList()
+            // Normalize both the source id (legacy 6910 maps to the first delegated id) and the
+            // gallery URL so the stored row and the returned model match lookup/merge/restore.
+            val normalized = manga.map { it to HitomiIdentity.normalizeIdentity(it.source, it.url) }
+            val hitomiEntries = normalized.filter { (_, key) ->
+                HitomiIdentity.isHitomiSourceId(key.first)
+            }
+
+            // Batch-check exact existence for each target source and its alias ids (the first
+            // delegated source also owns residual old-id rows) through UNIQUE(source_id,
+            // remote_url) instead of dumping a whole source for every entry. The query returns the
+            // matching rows rather than only URLs, so a canonical residual old-id row, which the
+            // partial legacy index excludes because its URL is already canonical, is promoted just
+            // like a non-canonical alias row. When no exact canonical row exists under the target
+            // source, promote the deterministic alias in place (keeping its id, chapters and
+            // library state) so the normal conflict update below applies the fresh details to that
+            // same row. Other Hitomi languages only resolve their own id.
+            val existingExact = mutableSetOf<Pair<Long, String>>()
+            val exactRowsBySource = mutableMapOf<Long, MutableList<Manga>>()
+            hitomiEntries
+                .groupBy({ it.second.first }, { it.second.second })
+                .forEach { (sourceId, urls) ->
+                    val aliasSourceIds = aliasSourceIdsFor(sourceId)
+                    urls.distinct().chunked(MAX_BOUND_IDS).forEach { chunk ->
+                        val rows = database.mangaQueries
+                            .getMangaBySourceIdsAndUrls(aliasSourceIds, chunk, MangaMapper::mapManga)
+                            .awaitAsList()
+                        rows.groupByTo(exactRowsBySource) { it.source }
+                        val exactUrls = rows
+                            .filter { it.source == sourceId }
+                            .mapTo(mutableSetOf()) { it.url }
+                        chunk.filterTo(mutableSetOf()) { it in exactUrls }
+                            .forEach { url -> existingExact += sourceId to url }
+                    }
+                }
+            val missingKeys = hitomiEntries
+                .map { (_, key) -> key }
+                .filter { key -> key !in existingExact }
+                .distinct()
+            val legacyByKey = if (missingKeys.isEmpty()) {
+                emptyMap()
+            } else {
+                missingKeys.mapNotNull { key ->
+                    val (sourceId, remoteUrl) = key
+                    val aliasSourceIds = aliasSourceIdsFor(sourceId)
+                    val galleryId = HitomiUrl.hlIdFromUrl(remoteUrl)
+                    val legacyRows = if (galleryId == null) {
+                        emptyList()
+                    } else {
+                        legacyHitomiCandidates(aliasSourceIds, galleryId)
+                    }
+                    val exactAliasRows = aliasSourceIds.flatMap { exactRowsBySource[it].orEmpty() }
+                    (legacyRows + exactAliasRows)
+                        .selectLegacyHitomiRow(remoteUrl, sourceId)
+                        ?.let { legacy -> key to legacy }
+                }.toMap()
+            }
+            val promoted = mutableSetOf<Triple<Long, Long, String>>()
+            // KUN <--
+
             manga.map {
                 // KUN -->
-                // Normalize both the source id (legacy 6910 maps to the first delegated id) and the
-                // gallery URL so the stored row and the returned model match lookup/merge/restore.
                 val (sourceId, remoteUrl) = HitomiIdentity.normalizeIdentity(it.source, it.url)
-                // A legacy alias row still carrying a non-canonical URL would otherwise miss the
-                // unique (source_id, remote_url) conflict and gain a canonical shadow row. When no
-                // exact canonical row exists, promote the deterministic alias in place (keeping its
-                // id, chapters and library state) so the normal conflict update below applies the
-                // fresh details to that same row. The first delegated source also owns residual
-                // old-id rows; other Hitomi languages only resolve their own id.
-                if (HitomiIdentity.isHitomiSourceId(it.source) &&
-                    database.mangaQueries
-                        .getMangaByUrlAndSource(sourceId, remoteUrl, MangaMapper::mapManga)
-                        .awaitAsOneOrNull() == null
-                ) {
-                    val aliasSourceIds = if (sourceId == HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID)) {
-                        listOf(sourceId, HitomiIdentity.OLD_SOURCE_ID)
-                    } else {
-                        listOf(sourceId)
-                    }
-                    val legacy = database.mangaQueries
-                        .getBySourceIds(aliasSourceIds, MangaMapper::mapManga)
-                        .awaitAsList()
-                        .selectLegacyHitomiRow(remoteUrl)
-                    if (legacy != null) {
-                        database.mangaQueries.normalizeHitomiMangaIdentity(
-                            sourceId = sourceId,
-                            remoteUrl = remoteUrl,
-                            mangaId = legacy.id,
-                        )
+                if (HitomiIdentity.isHitomiSourceId(it.source)) {
+                    legacyByKey[sourceId to remoteUrl]?.let { legacy ->
+                        if (promoted.add(Triple(legacy.id, sourceId, remoteUrl))) {
+                            database.mangaQueries.normalizeHitomiMangaIdentity(
+                                sourceId = sourceId,
+                                remoteUrl = remoteUrl,
+                                mangaId = legacy.id,
+                            )
+                        }
                     }
                 }
                 // KUN <--

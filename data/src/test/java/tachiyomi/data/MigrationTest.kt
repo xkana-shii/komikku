@@ -2,13 +2,16 @@ package tachiyomi.data
 
 import app.cash.sqldelight.async.coroutines.await
 import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import exh.metadata.metadata.base.RaisedTag
 import exh.metadata.metadata.base.RaisedTitle
 import exh.metadata.metadata.syMetadata
 import exh.metadata.metadata.syMetadataTagsTitles
 import io.kotest.matchers.shouldBe
+import komikun.hitomi.HitomiIdentity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
@@ -593,6 +596,135 @@ class MigrationTest {
         }
     }
     // KNS <--
+
+    // KNS --> Komi-kun's 76.sqm is 77.sqm here
+    // KUN -->
+    /**
+     * `77.sqm` adds the partial index for legacy Hitomi aliases. It must exist after upgrading and
+     * match the fresh schema, and the legacy query's source predicate must make SQLite select it.
+     */
+    @Test
+    fun `migrations 77 adds the hitomi legacy partial index and legacy queries use it`() {
+        runBlocking {
+            val dbFile = Files.createTempFile("komikku-migration-hitomi-index-test", ".db")
+            Files.copy(Path.of("src/main/sqldelight/49.db"), dbFile, REPLACE_EXISTING)
+            val driver = JdbcSqliteDriver("jdbc:sqlite:$dbFile")
+            try {
+                Database.Schema.migrate(driver, 49L, 77L).await()
+                ("manga_hitomi_legacy_index" in driver.indexList("manga").map { it.first }) shouldBe false
+
+                Database.Schema.migrate(driver, 77L, Database.Schema.version).await()
+
+                ("manga_hitomi_legacy_index" in driver.indexList("manga").map { it.first }) shouldBe true
+                driver.indexColumns("manga_hitomi_legacy_index") shouldBe listOf("source_id", "remote_url")
+                val migratedSql = driver.indexSql("manga_hitomi_legacy_index")
+                migratedSql?.contains("WHERE source_id IN") shouldBe true
+                migratedSql?.contains("remote_url NOT GLOB 'https://hitomi.la/galleries/[0-9]*.html'") shouldBe true
+                migratedSql?.contains("remote_url GLOB 'https://hitomi.la/galleries/*[^0-9]*.html'") shouldBe true
+
+                val fresh = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+                try {
+                    Database.Schema.create(fresh).await()
+                    fresh.indexColumns("manga_hitomi_legacy_index") shouldBe
+                        driver.indexColumns("manga_hitomi_legacy_index")
+                    fresh.indexSql("manga_hitomi_legacy_index") shouldBe migratedSql
+                    fresh.indexSql("manga_hitomi_legacy_index")?.contains("WHERE source_id IN") shouldBe true
+                } finally {
+                    fresh.close()
+                }
+
+                // Execute the real repository lookup against the migrated schema and run EXPLAIN
+                // on the actual generated statements (with bind placeholders), rather than
+                // hand-building a query that can drift from manga.sq.
+                val generatedSql = mutableListOf<String>()
+                val recorder = object : SqlDriver by driver {
+                    override fun <R> executeQuery(
+                        identifier: Int?,
+                        sql: String,
+                        mapper: (SqlCursor) -> QueryResult<R>,
+                        parameters: Int,
+                        binders: (SqlPreparedStatement.() -> Unit)?,
+                    ): QueryResult<R> {
+                        if (sql.trimStart().startsWith("SELECT", ignoreCase = true)) generatedSql += sql
+                        return driver.executeQuery(identifier, sql, mapper, parameters, binders)
+                    }
+                }
+                MangaRepositoryImpl(DatabaseBindings.providesDatabase(recorder)).getMangaByUrlAndSourceId(
+                    "https://hitomi.la/galleries/999.html",
+                    HitomiIdentity.SOURCE_IDS.first(),
+                )
+                generatedSql.size shouldBe 2
+                val exactSql = generatedSql.single { it.contains("remote_url = ?") }
+                val legacySql = generatedSql.single { it.contains("remote_url NOT GLOB") }
+                val exactPlan = driver.queryPlan(exactSql.replace("?", "NULL"))
+                exactPlan.any { it.contains("sqlite_autoindex_manga_1") } shouldBe true
+                exactPlan.none { it.contains("SCAN manga") } shouldBe true
+                val legacyPlan = driver.queryPlan(legacySql.replace("?", "NULL"))
+                legacyPlan.any { it.contains("manga_hitomi_legacy_index") } shouldBe true
+                legacyPlan.none { it.contains("SCAN manga") } shouldBe true
+            } finally {
+                driver.close()
+            }
+        }
+    }
+    // KUN <--
+
+    // KNS <--
+
+    // KUN -->
+    private fun SqlDriver.columnNames(table: String): List<String> = executeQuery(
+        null,
+        "SELECT name FROM pragma_table_info('$table') ORDER BY cid",
+        { cursor ->
+            val names = mutableListOf<String>()
+            while (cursor.next().value) names += cursor.getString(0)!!
+            QueryResult.Value<List<String>>(names.toList())
+        },
+        0,
+    ).value
+
+    /**
+     * `(name, "unique")` per explicit index on [table], from `PRAGMA index_list`, ordered by name.
+     * An `INTEGER PRIMARY KEY` is a rowid alias, so no implicit index shows up and the list is exactly
+     * the indices the schema declares.
+     */
+    private fun SqlDriver.indexList(table: String): List<Pair<String, Long>> = executeQuery(
+        null,
+        "SELECT name, \"unique\" FROM pragma_index_list('$table') ORDER BY name",
+        { cursor ->
+            val indices = mutableListOf<Pair<String, Long>>()
+            while (cursor.next().value) indices += cursor.getString(0)!! to cursor.getLong(1)!!
+            QueryResult.Value<List<Pair<String, Long>>>(indices.toList())
+        },
+        0,
+    ).value
+
+    private fun SqlDriver.indexColumns(index: String): List<String> = executeQuery(
+        null,
+        "SELECT name FROM pragma_index_info('$index') ORDER BY seqno",
+        { cursor ->
+            val columns = mutableListOf<String>()
+            while (cursor.next().value) columns += cursor.getString(0)!!
+            QueryResult.Value<List<String>>(columns.toList())
+        },
+        0,
+    ).value
+
+    private fun SqlDriver.indexSql(index: String): String? = scalarString(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = '$index'",
+    )?.trimEnd(';')
+
+    private fun SqlDriver.queryPlan(sql: String): List<String> = executeQuery(
+        null,
+        "EXPLAIN QUERY PLAN $sql",
+        { cursor ->
+            val details = mutableListOf<String>()
+            while (cursor.next().value) details += cursor.getString(3)!!
+            QueryResult.Value(details.toList())
+        },
+        0,
+    ).value
+    // KUN <--
 
     private fun populateOldSchema(driver: SqlDriver) = runBlocking {
         // The old schema's triggers would otherwise bump version/last_modified_at while seeding

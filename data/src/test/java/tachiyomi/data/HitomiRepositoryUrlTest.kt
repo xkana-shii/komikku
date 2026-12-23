@@ -11,10 +11,14 @@ import io.kotest.matchers.shouldBe
 import komikun.hitomi.HitomiIdentity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -830,72 +834,364 @@ class HitomiRepositoryUrlTest {
     }
 
     @Test
-    fun `a canonical favorite lookup runs only the indexed exact query among many source rows`() = runBlocking {
-        val delegate = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            Database.Schema.create(delegate).await()
-            repeat(200) { index ->
+    fun `a canonical favorite lookup runs only the indexed exact query among many source rows`() {
+        runBlocking {
+            val delegate = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(delegate).await()
+                repeat(200) { index ->
+                    delegate.insertLegacyManga(
+                        id = (index + 1).toLong(),
+                        sourceId = HITOMI_ID,
+                        url = "/doujinshi/slug-${1_000 + index}.html",
+                    )
+                }
                 delegate.insertLegacyManga(
-                    id = (index + 1).toLong(),
+                    id = 500L,
                     sourceId = HITOMI_ID,
-                    url = "/doujinshi/slug-${1_000 + index}.html",
+                    url = canonicalUrl(999),
+                    favoriteAt = 1_000,
                 )
+                val driver = RecordingSqlDriver(delegate)
+                val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+
+                driver.statements.clear()
+                val found = repository.getMangaByUrlAndSourceId(canonicalUrl(999), HITOMI_ID)
+
+                found?.id shouldBe 500L
+                found?.favorite shouldBe true
+                // The exact unique-index lookup alone answers it: no whole-source scan is issued.
+                assertEquals(1, driver.statements.size)
+                assertTrue(driver.statements.single().contains("remote_url = ?"))
+            } finally {
+                delegate.close()
             }
-            delegate.insertLegacyManga(
-                id = 500L,
-                sourceId = HITOMI_ID,
-                url = canonicalUrl(999),
-                favoriteAt = 1_000,
-            )
-            val driver = RecordingSqlDriver(delegate)
-            val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
-
-            driver.statements.clear()
-            val found = repository.getMangaByUrlAndSourceId(canonicalUrl(999), HITOMI_ID)
-
-            found?.id shouldBe 500L
-            found?.favorite shouldBe true
-            // The exact unique-index lookup alone answers it: no whole-source scan is issued.
-            assertEquals(1, driver.statements.size)
-            assertTrue(driver.statements.single().contains("remote_url = ?"))
-        } finally {
-            delegate.close()
         }
     }
 
     @Test
-    fun `a legacy hitomi lookup narrows its candidates instead of scanning the source`() = runBlocking {
-        val delegate = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            Database.Schema.create(delegate).await()
-            repeat(200) { index ->
+    fun `a legacy hitomi lookup narrows its candidates instead of scanning the source`() {
+        runBlocking {
+            val delegate = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(delegate).await()
+                repeat(200) { index ->
+                    delegate.insertLegacyManga(
+                        id = (index + 1).toLong(),
+                        sourceId = HITOMI_ID,
+                        url = "/doujinshi/slug-${1_000 + index}.html",
+                    )
+                }
                 delegate.insertLegacyManga(
-                    id = (index + 1).toLong(),
+                    id = 500L,
                     sourceId = HITOMI_ID,
-                    url = "/doujinshi/slug-${1_000 + index}.html",
+                    url = "/doujinshi/legacy-slug-999.html",
+                    favoriteAt = 1_000,
                 )
+                val driver = RecordingSqlDriver(delegate)
+                val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+
+                driver.statements.clear()
+                val found = repository.getMangaByUrlAndSourceId(canonicalUrl(999), HITOMI_ID)
+
+                found?.id shouldBe 500L
+                found?.favorite shouldBe true
+                // The exact lookup misses, then the legacy candidate query narrows by gallery id in
+                // SQL over the partial index; no statement is a full-source `getBySource` scan.
+                assertEquals(2, driver.statements.size)
+                assertTrue(driver.statements.all { it.contains("remote_url") })
+                assertTrue(
+                    driver.statements.any {
+                        it.contains("remote_url NOT GLOB 'https://hitomi.la/galleries/[0-9]*.html'") &&
+                            it.contains("remote_url GLOB 'https://hitomi.la/galleries/*[^0-9]*.html'") &&
+                            it.contains("GLOB ('*-' || ? || '.html')")
+                    },
+                )
+            } finally {
+                delegate.close()
             }
-            delegate.insertLegacyManga(
-                id = 500L,
-                sourceId = HITOMI_ID,
-                url = "/doujinshi/legacy-slug-999.html",
-                favoriteAt = 1_000,
-            )
-            val driver = RecordingSqlDriver(delegate)
-            val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+        }
+    }
 
-            driver.statements.clear()
-            val found = repository.getMangaByUrlAndSourceId(canonicalUrl(999), HITOMI_ID)
+    @Test
+    fun `legacy url forms outside the canonical glob match their gallery identity`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
 
-            found?.id shouldBe 500L
-            found?.favorite shouldBe true
-            // The exact lookup misses, then the legacy candidate query filters by gallery id in SQL;
-            // no statement is a full-source `getBySource` scan.
-            assertEquals(2, driver.statements.size)
-            assertTrue(driver.statements.all { it.contains("remote_url") })
-            assertTrue(driver.statements.any { it.contains("lower(remote_url) LIKE") })
-        } finally {
-            delegate.close()
+                driver.insertLegacyManga(
+                    id = 601,
+                    sourceId = HITOMI_ID,
+                    url = "https://hitomi.la/galleries/2d-slug-1001.html",
+                    favoriteAt = 1_000,
+                )
+                driver.insertLegacyManga(
+                    id = 602,
+                    sourceId = HITOMI_ID,
+                    url = "/manga/slug-1002",
+                    favoriteAt = 1_000,
+                )
+                driver.insertLegacyManga(
+                    id = 603,
+                    sourceId = HITOMI_ID,
+                    url = "https://hitomi.la/galleries/1003abc.html",
+                )
+
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1001), HITOMI_ID)?.id shouldBe 601L
+                repository.getMangaByUrlAndSourceIdAsFlow(canonicalUrl(1001), HITOMI_ID).first()?.id shouldBe 601L
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1002), HITOMI_ID)?.id shouldBe 602L
+                repository.getMangaByUrlAndSourceIdAsFlow(canonicalUrl(1002), HITOMI_ID).first()?.id shouldBe 602L
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1003), HITOMI_ID) shouldBe null
+                repository.getMangaByUrlAndSourceId(
+                    "https://hitomi.la/galleries/1003abc.html",
+                    HITOMI_ID,
+                )?.id shouldBe 603L
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1001), OTHER_SOURCE_ID) shouldBe null
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `legacy gallery id patterns cover accepted resolver url forms`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+                val forms = listOf(
+                    6_100L to ("https://hitomi.la/galleries/2d-slug-1501.HTML" to 1501L),
+                    6_101L to ("/doujinshi/1502.html" to 1502L),
+                    6_102L to ("/doujinshi/1503" to 1503L),
+                    6_103L to ("http://www.hitomi.la/manga/1504.html?x=1#f" to 1504L),
+                    6_104L to ("/imageset/slug-1505.html/" to 1505L),
+                    6_105L to ("/imageset/1506?x=1" to 1506L),
+                    6_106L to ("https://hitomi.la/galleries/slug-1507?x=1#f" to 1507L),
+                    6_107L to ("/doujinshi/slug-1508#" to 1508L),
+                    6_108L to ("/doujinshi/1509/#f" to 1509L),
+                )
+                forms.forEach { (rowId, pair) ->
+                    driver.insertLegacyManga(
+                        id = rowId,
+                        sourceId = HITOMI_ID,
+                        url = pair.first,
+                        favoriteAt = 1_000,
+                    )
+                }
+
+                forms.forEach { (rowId, pair) ->
+                    val canonical = canonicalUrl(pair.second)
+                    repository.getMangaByUrlAndSourceId(canonical, HITOMI_ID)?.id shouldBe rowId
+                    repository.getMangaByUrlAndSourceIdAsFlow(canonical, HITOMI_ID).first()?.id shouldBe rowId
+                }
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `a canonical old source id row is found by the first delegated source and promotes without a shadow`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+                val delegated = HitomiIdentity.SOURCE_IDS.first()
+
+                driver.insertPreservedLegacyManga(
+                    id = 70,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = canonicalUrl(1101),
+                    favoriteAt = 1_000,
+                )
+                driver.insertChapterAndHistory(mangaId = 70, chapterId = 170, historyId = 270)
+                driver.insertPreservedLegacyManga(
+                    id = 71,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = canonicalUrl(1102),
+                    favoriteAt = 1_000,
+                )
+
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1101), delegated)?.let {
+                    it.id shouldBe 70L
+                    it.favorite shouldBe true
+                    it.url shouldBe canonicalUrl(1101)
+                } ?: error("canonical old-id row was not found")
+                repository.getMangaByUrlAndSourceIdAsFlow(canonicalUrl(1101), delegated).first()?.id shouldBe 70L
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1101), HitomiIdentity.SOURCE_IDS[1]) shouldBe null
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1101), HitomiIdentity.OLD_SOURCE_ID)?.id shouldBe 70L
+
+                val promoted = repository.insertNetworkManga(
+                    listOf(
+                        Manga.create().copy(
+                            source = delegated,
+                            url = canonicalUrl(1101),
+                            favorite = false,
+                            initialized = true,
+                            ogTitle = "Fresh",
+                        ),
+                    ),
+                    updateInfo = true,
+                ).single()
+                promoted.id shouldBe 70L
+                promoted.source shouldBe delegated
+                promoted.url shouldBe canonicalUrl(1101)
+                promoted.favorite shouldBe true
+                promoted.notes shouldBe "my notes"
+                driver.scalarLong("SELECT count(*) FROM chapter WHERE manga_id = 70") shouldBe 1L
+                driver.scalarLong("SELECT count(*) FROM history WHERE manga_id = 70") shouldBe 1L
+
+                val promotedFromOldId = repository.insertNetworkManga(
+                    listOf(
+                        Manga.create().copy(
+                            source = HitomiIdentity.OLD_SOURCE_ID,
+                            url = canonicalUrl(1102),
+                            favorite = false,
+                            initialized = true,
+                            ogTitle = "Fresh old",
+                        ),
+                    ),
+                    updateInfo = true,
+                ).single()
+                promotedFromOldId.id shouldBe 71L
+                promotedFromOldId.source shouldBe delegated
+                promotedFromOldId.url shouldBe canonicalUrl(1102)
+                promotedFromOldId.favorite shouldBe true
+                repository.getAll().size shouldBe 2
+                driver.scalarLong(
+                    "SELECT count(*) FROM manga WHERE source_id = ${HitomiIdentity.OLD_SOURCE_ID}",
+                ) shouldBe 0L
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `exact lookup prefers the requested source row over a coexisting old id alias`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+                val delegated = HitomiIdentity.SOURCE_IDS.first()
+                driver.insertPreservedLegacyManga(
+                    id = 30,
+                    sourceId = delegated,
+                    url = canonicalUrl(1201),
+                    favoriteAt = null,
+                )
+                driver.insertPreservedLegacyManga(
+                    id = 29,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = canonicalUrl(1201),
+                    favoriteAt = 1_000,
+                )
+                driver.insertPreservedLegacyManga(
+                    id = 31,
+                    sourceId = HitomiIdentity.OLD_SOURCE_ID,
+                    url = canonicalUrl(1202),
+                    favoriteAt = 1_000,
+                )
+
+                // Both canonical rows exist: the requested source row wins over the lower-id,
+                // favourite old-id alias; the alias's favorite does not outrank source preference.
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1201), delegated).let {
+                    it?.id shouldBe 30L
+                    it?.favorite shouldBe false
+                }
+                repository.getMangaByUrlAndSourceIdAsFlow(canonicalUrl(1201), delegated).first()?.id shouldBe 30L
+                // Asking for the old id itself still resolves its own row.
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1201), HitomiIdentity.OLD_SOURCE_ID)?.id shouldBe 29L
+                // With no requested-source row the old-id alias is still found.
+                repository.getMangaByUrlAndSourceId(canonicalUrl(1202), delegated)?.let {
+                    it.id shouldBe 31L
+                    it.favorite shouldBe true
+                }
+                repository.getMangaByUrlAndSourceIdAsFlow(canonicalUrl(1202), delegated).first()?.id shouldBe 31L
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `hitomi flows with no gallery id suppress duplicate emissions`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                val repository = MangaRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+                val delegated = HitomiIdentity.SOURCE_IDS.first()
+                driver.insertLegacyManga(
+                    id = 80,
+                    sourceId = delegated,
+                    url = "/favicon.ico",
+                    favoriteAt = 1_000,
+                )
+
+                assertDistinctNoGalleryIdFlow(
+                    repository = repository,
+                    flow = repository.getMangaByUrlAndSourceIdAsFlow("/favicon.ico", delegated),
+                    rowId = 80L,
+                    updatedNotes = "exact-updated",
+                )
+                assertDistinctNoGalleryIdFlow(
+                    repository = repository,
+                    flow = repository.getMembershipMangaByUrlAndSourceIdsAsFlow(
+                        "/favicon.ico",
+                        HitomiIdentity.SOURCE_IDS,
+                        preferredSourceId = delegated,
+                    ),
+                    rowId = 80L,
+                    updatedNotes = "membership-updated",
+                )
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    private suspend fun assertDistinctNoGalleryIdFlow(
+        repository: MangaRepositoryImpl,
+        flow: Flow<Manga?>,
+        rowId: Long,
+        updatedNotes: String,
+    ) {
+        coroutineScope {
+            val emissions = Channel<Manga?>(Channel.UNLIMITED)
+            val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                flow.collect { emissions.send(it) }
+            }
+            try {
+                withTimeout(5_000) { emissions.receive() }?.id shouldBe rowId
+
+                repository.insertNetworkManga(
+                    listOf(
+                        Manga.create().copy(
+                            source = OTHER_SOURCE_ID,
+                            url = "/other/noise-$updatedNotes",
+                            favorite = false,
+                            initialized = true,
+                        ),
+                    ),
+                    updateInfo = true,
+                )
+                withTimeoutOrNull(1_000) { emissions.receive() } shouldBe null
+
+                repository.update(
+                    MangaUpdate(rowId) {
+                        notes = updatedNotes
+                    },
+                ) shouldBe true
+                withTimeout(5_000) { emissions.receive() }?.notes shouldBe updatedNotes
+            } finally {
+                job.cancel()
+            }
         }
     }
 
