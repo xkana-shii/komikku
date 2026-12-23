@@ -57,6 +57,7 @@ import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
 import eu.kanade.presentation.manga.components.ClearMangaDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
+import eu.kanade.presentation.manga.components.MangaAboutSheet
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.ScanlatorPreferencesDialog
 import eu.kanade.presentation.manga.components.ScanlatorPreferencesDraft
@@ -454,6 +455,7 @@ fun MangaDetailContent(
         }.takeIf { isHttpSource },
         onDownloadActionClicked = viewModel::runDownloadAction.takeIf { !successState.source.isLocalOrStub() },
         onEditCategoryClicked = viewModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
+        onAboutClicked = viewModel::showAboutSheet.takeIf { successState.hasAboutDetails },
         onEditFetchIntervalClicked = viewModel::showSetFetchIntervalDialog.takeIf {
             successState.manga.favorite
         },
@@ -706,6 +708,11 @@ fun MangaDetailContent(
                 scope.launch { scanlatorPreferences = viewModel.loadScanlatorPreferences() }
             },
             // KNS <--
+        )
+        MangaViewModel.Dialog.AboutSheet -> MangaAboutSheet(
+            manga = successState.manga,
+            trackerLinks = successState.trackerLinks,
+            onDismissRequest = onDismissRequest,
         )
         MangaViewModel.Dialog.FullCover -> {
             val vm =

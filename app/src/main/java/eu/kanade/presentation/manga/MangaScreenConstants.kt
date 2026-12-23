@@ -23,6 +23,7 @@ enum class MangaScreenItem {
     METADATA_INFO,
 
     // SY <--
+    ABOUT_CARD,
     DESCRIPTION_WITH_TAG,
 
     // SY -->

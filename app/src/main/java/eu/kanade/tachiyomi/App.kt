@@ -47,7 +47,6 @@ import eu.kanade.tachiyomi.crash.GlobalExceptionHandler
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.cache.PagePreviewCache
 import eu.kanade.tachiyomi.data.coil.BufferedSourceFetcher
-import eu.kanade.tachiyomi.data.coil.ChapterThumbnailImage
 import eu.kanade.tachiyomi.data.coil.CoverRequestInterceptor
 import eu.kanade.tachiyomi.data.coil.ExtensionIconFetcher
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
@@ -59,6 +58,7 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverMetadata
 import eu.kanade.tachiyomi.data.coil.MangaKeyer
 import eu.kanade.tachiyomi.data.coil.PagePreviewFetcher
 import eu.kanade.tachiyomi.data.coil.PagePreviewKeyer
+import eu.kanade.tachiyomi.data.coil.SourceImage
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
@@ -406,14 +406,14 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 // KUN -->
                 add(MangaCoverFetcher.MangaCoverFactory(callFactoryLazy, coverCache, sourceManager, uiPreferences, coverRefresh))
                 add(MangaCoverFetcher.MangaFactory(callFactoryLazy, coverCache, sourceManager, uiPreferences, coverRefresh))
-                add(MangaCoverFetcher.ChapterThumbnailFactory(callFactoryLazy, sourceManager, uiPreferences, coverCache))
+                add(MangaCoverFetcher.SourceImageFactory(callFactoryLazy, sourceManager, uiPreferences, coverCache))
                 // KUN <--
                 add(ExtensionIconFetcher.ExtensionFactory(context))
                 add(ExtensionIconFetcher.SourceFactory(context, extensionManager))
                 // Keyer
                 add(MangaCoverKeyer(coverCache))
                 add(MangaKeyer())
-                add(Keyer<ChapterThumbnailImage> { data, _ -> data.url })
+                add(Keyer<SourceImage> { data, _ -> data.url })
                 add(InstalledExtensionIconKeyer())
                 add(InstalledSourceIconKeyer())
                 // SY -->

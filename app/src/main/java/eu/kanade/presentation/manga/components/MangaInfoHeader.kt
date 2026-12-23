@@ -7,6 +7,7 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,10 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -73,6 +76,7 @@ import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.coil.SourceImage
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import komikun.titlefilter.TitleFilterUi
@@ -89,14 +93,17 @@ import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.Favorite
 import mihon.icons.materialsymbols.rounded.HourglassDisabled
 import mihon.icons.materialsymbols.rounded.HourglassEmpty
+import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
 import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.Sync
+import mihon.icons.materialsymbols.rounded.Translate
 import mihon.icons.materialsymbols.rounded.UpdateDisabled
 import mihon.icons.materialsymbols.roundedfilled.Brush
 import mihon.icons.materialsymbols.roundedfilled.Favorite
 import mihon.icons.materialsymbols.roundedfilled.Pause
+import mihon.icons.materialsymbols.roundedfilled.Star
 import mihon.icons.materialsymbols.roundedfilled.Warning
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -140,6 +147,7 @@ fun MangaInfoBox(
     // KUN -->
     doSearch: (query: String, global: Boolean, titleDerived: Boolean) -> Unit,
     // KUN <--
+    onAboutClicked: (() -> Unit)?,
     modifier: Modifier = Modifier,
     // KMK -->
     librarySearch: (query: String) -> Unit,
@@ -158,9 +166,16 @@ fun MangaInfoBox(
             Color.Transparent,
             MaterialTheme.colorScheme.background,
         )
+        val banner = manga.banner
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
-                .data(manga)
+                .data(
+                    if (banner != null) {
+                        SourceImage(manga.source, banner)
+                    } else {
+                        manga
+                    },
+                )
                 .crossfade(true)
                 .build(),
             contentDescription = null,
@@ -171,8 +186,17 @@ fun MangaInfoBox(
                 coverRatio.floatValue = image.height.toFloat() / image.width
             },
             // KMK <--
+            alignment = Alignment.TopCenter,
             modifier = Modifier
-                .matchParentSize()
+                .then(
+                    if (banner != null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(appBarPadding + BannerHeight)
+                    } else {
+                        Modifier.matchParentSize()
+                    },
+                )
                 .drawWithContent {
                     drawContent()
                     drawRect(
@@ -184,12 +208,18 @@ fun MangaInfoBox(
                         ),
                     )
                 }
-                // KMK -->
-                .background(MaterialTheme.colorScheme.surfaceTint.copy(alpha = 0.4f))
-                .blur(7.dp)
-                // .blur(4.dp)
-                // KMK <--
-                .alpha(0.2f),
+                .then(
+                    if (banner != null) {
+                        Modifier.alpha(0.35f)
+                    } else {
+                        Modifier
+                            // KMK -->
+                            .background(MaterialTheme.colorScheme.surfaceTint.copy(alpha = 0.4f))
+                            .blur(7.dp)
+                            .alpha(0.2f)
+                        // KMK <--
+                    },
+                ),
         )
 
         // Manga & source info
@@ -216,6 +246,7 @@ fun MangaInfoBox(
                     usePanoramaCover = usePanoramaCover,
                     topAlignCover = topAlignCover,
                     // KMK <--
+                    onAboutClicked = onAboutClicked,
                 )
             } else {
                 MangaAndSourceTitlesLarge(
@@ -238,6 +269,7 @@ fun MangaInfoBox(
                     coverRatio = coverRatio,
                     usePanoramaCover = usePanoramaCover,
                     // KMK <--
+                    onAboutClicked = onAboutClicked,
                 )
             }
         }
@@ -538,6 +570,7 @@ private fun MangaAndSourceTitlesLarge(
     coverRatio: MutableFloatState,
     usePanoramaCover: Boolean = false,
     // KMK <--
+    onAboutClicked: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -588,6 +621,8 @@ private fun MangaAndSourceTitlesLarge(
             author = manga.author,
             artist = manga.artist,
             status = manga.status,
+            altTitles = manga.altTitles,
+            onAltTitlesClick = onAboutClicked,
             source = source,
             // KMK -->
             sourceName = sourceName,
@@ -630,6 +665,7 @@ private fun MangaAndSourceTitlesSmall(
     usePanoramaCover: Boolean = false,
     topAlignCover: Boolean = false,
     // KMK <--
+    onAboutClicked: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -691,6 +727,8 @@ private fun MangaAndSourceTitlesSmall(
                 author = manga.author,
                 artist = manga.artist,
                 status = manga.status,
+                altTitles = manga.altTitles,
+                onAltTitlesClick = onAboutClicked,
                 source = source,
                 // KMK -->
                 sourceName = sourceName,
@@ -716,6 +754,8 @@ private fun ColumnScope.MangaContentInfo(
     author: String?,
     artist: String?,
     status: MangaStatus,
+    altTitles: List<String>,
+    onAltTitlesClick: (() -> Unit)?,
     source: Source,
     // KMK -->
     sourceName: String,
@@ -823,6 +863,36 @@ private fun ColumnScope.MangaContentInfo(
         ),
         textAlign = textAlign,
     )
+
+    if (altTitles.isNotEmpty()) {
+        Row(
+            modifier = Modifier
+                .secondaryItemAlpha()
+                .then(
+                    if (onAltTitlesClick != null) {
+                        Modifier.clickable(onClick = onAltTitlesClick)
+                    } else {
+                        Modifier
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = altTitles.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onAltTitlesClick != null) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
 
     Spacer(modifier = Modifier.height(2.dp))
 
@@ -975,6 +1045,124 @@ private fun ColumnScope.MangaContentInfo(
     }
 }
 
+@Composable
+fun MangaAboutCard(
+    manga: Manga,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rating = manga.rating
+    val contentRating = manga.contentRating
+    val originalLanguage = manga.originalLanguage?.takeIf { originalTag ->
+        val entryLanguage = manga.language
+        entryLanguage == null || !isSameLanguage(entryLanguage, originalTag)
+    }
+    Row(
+        modifier = modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (rating != null) {
+            RatingStars(fraction = rating.fraction)
+            Text(text = formatRatingScore(rating), style = MaterialTheme.typography.titleSmall)
+        }
+        if (contentRating != null) {
+            Pill(text = stringResource(contentRating.label))
+        }
+        if (rating == null && contentRating == null && originalLanguage == null) {
+            Text(
+                text = stringResource(MR.strings.manga_about),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.secondaryItemAlpha(),
+            )
+        }
+        val showLanguageFirst = rating == null && contentRating == null
+        if (originalLanguage != null && showLanguageFirst) {
+            OriginalLanguageLabel(originalLanguage)
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        if (originalLanguage != null && !showLanguageFirst) {
+            OriginalLanguageLabel(originalLanguage)
+        }
+        Icon(
+            imageVector = MaterialSymbols.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun OriginalLanguageLabel(tag: String) {
+    Row(
+        modifier = Modifier.secondaryItemAlpha(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MangaInfoIcon(MaterialSymbols.Rounded.Translate)
+        Text(
+            text = languageDisplayName(tag),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun RatingStars(fraction: Float) {
+    val starColor = MaterialTheme.colorScheme.primary
+    Row {
+        repeat(5) { starIndex ->
+            val exactFill = fraction * 5 - starIndex
+            val filledQuarters = (exactFill * 4)
+                .roundToInt()
+                .coerceIn(0, 4)
+            val fill = filledQuarters / 4f
+            Box {
+                StarIcon(tint = starColor.copy(alpha = 0.25f))
+                if (fill > 0f) {
+                    StarIcon(
+                        tint = starColor,
+                        modifier = Modifier.drawWithContent {
+                            val fillEdge = size.width * (STAR_START + fill * (STAR_END - STAR_START))
+                            clipRect(right = fillEdge) { this@drawWithContent.drawContent() }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val STAR_START = 140f / 960f
+private const val STAR_END = 820f / 960f
+
+@Composable
+private fun StarIcon(tint: Color, modifier: Modifier = Modifier) {
+    Icon(
+        imageVector = MaterialSymbols.RoundedFilled.Star,
+        contentDescription = null,
+        tint = tint,
+        modifier = modifier.size(18.dp),
+    )
+}
+
+@Composable
+private fun MangaInfoIcon(icon: ImageVector) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .size(16.dp),
+    )
+}
+
 private fun Source.query(): String {
     // KUN -->
     val langPart = if (legacyLang.isNotBlank()) " lang:$legacyLang" else ""
@@ -1119,6 +1307,8 @@ private fun MangaSummary(
         }
     }
 }
+
+private val BannerHeight = 120.dp
 
 private val DefaultTagChipModifier = Modifier.padding(vertical = 4.dp)
 

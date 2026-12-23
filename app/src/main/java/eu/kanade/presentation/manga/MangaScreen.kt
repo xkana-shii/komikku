@@ -70,6 +70,7 @@ import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
 import eu.kanade.presentation.manga.components.ExpandableMangaDescription
+import eu.kanade.presentation.manga.components.MangaAboutCard
 import eu.kanade.presentation.manga.components.MangaActionRow
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaChapterListItem
@@ -84,7 +85,7 @@ import eu.kanade.presentation.manga.components.RelatedMangasRow
 import eu.kanade.presentation.manga.components.SearchMetadataChips
 import eu.kanade.presentation.manga.components.SequelPrequelRow
 import eu.kanade.presentation.util.formatChapterNumber
-import eu.kanade.tachiyomi.data.coil.ChapterThumbnailImage
+import eu.kanade.tachiyomi.data.coil.SourceImage
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
@@ -181,6 +182,7 @@ fun MangaScreen(
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
+    onAboutClicked: (() -> Unit)?,
     onEditFetchIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
@@ -265,6 +267,7 @@ fun MangaScreen(
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
+            onAboutClicked = onAboutClicked,
             onEditIntervalClicked = onEditFetchIntervalClicked,
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
@@ -335,6 +338,7 @@ fun MangaScreen(
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
+            onAboutClicked = onAboutClicked,
             onEditIntervalClicked = onEditFetchIntervalClicked,
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
@@ -417,6 +421,7 @@ private fun MangaScreenSmallImpl(
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
+    onAboutClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
@@ -673,6 +678,7 @@ private fun MangaScreenSmallImpl(
                             onCoverLoaded = onCoverLoaded,
                             coverRatio = coverRatio,
                             // KMK <--
+                            onAboutClicked = onAboutClicked,
                         )
                     }
 
@@ -718,6 +724,17 @@ private fun MangaScreenSmallImpl(
                         }
                     }
                     // SY <--
+                    if (onAboutClicked != null) {
+                        item(
+                            key = MangaScreenItem.ABOUT_CARD,
+                            contentType = MangaScreenItem.ABOUT_CARD,
+                        ) {
+                            MangaAboutCard(
+                                manga = state.manga,
+                                onClick = onAboutClicked,
+                            )
+                        }
+                    }
 
                     item(
                         key = MangaScreenItem.DESCRIPTION_WITH_TAG,
@@ -900,6 +917,7 @@ private fun MangaScreenLargeImpl(
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
+    onAboutClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
@@ -1146,6 +1164,7 @@ private fun MangaScreenLargeImpl(
                             onCoverLoaded = onCoverLoaded,
                             coverRatio = coverRatio,
                             // KMK <--
+                            onAboutClicked = onAboutClicked,
                         )
                         MangaActionRow(
                             favorite = state.manga.favorite,
@@ -1176,6 +1195,12 @@ private fun MangaScreenLargeImpl(
                             // KUN <--
                         }
                         // SY <--
+                        if (onAboutClicked != null) {
+                            MangaAboutCard(
+                                manga = state.manga,
+                                onClick = onAboutClicked,
+                            )
+                        }
                         ExpandableMangaDescription(
                             defaultExpandState = true,
                             description = state.manga.description,
@@ -1454,7 +1479,7 @@ private fun LazyListScope.sharedChapterItems(
                     // SY <--
                     thumbnail = if (manga.showChapterThumbnail) {
                         item.chapter.thumbnail
-                            ?.let { ChapterThumbnailImage(manga.source, it.url) }
+                            ?.let { SourceImage(manga.source, it.url) }
                             ?: manga.asMangaCover()
                     } else {
                         null

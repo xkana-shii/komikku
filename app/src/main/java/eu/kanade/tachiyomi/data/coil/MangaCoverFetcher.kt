@@ -68,7 +68,7 @@ class MangaCoverFetcher(
     private val options: Options,
     // KUN -->
     // Upstream's `coverFileLazy` does not exist in this fork's fetcher; keep a nullable
-    // default so [ChapterThumbnailFactory] can omit the custom cover file.
+    // default so [SourceImageFactory] can omit the custom cover file.
     private val customCoverFileLazy: Lazy<File?> = lazy { null },
     // KUN <--
     private val diskCacheKeyLazy: Lazy<String>,
@@ -640,16 +640,16 @@ class MangaCoverFetcher(
         }
     }
 
-    class ChapterThumbnailFactory(
+    class SourceImageFactory(
         private val callFactoryLazy: Lazy<Call.Factory>,
         private val sourceManager: SourceManager,
         // KUN -->
         private val uiPreferences: UiPreferences,
         private val coverCache: CoverCache,
         // KUN <--
-    ) : Fetcher.Factory<ChapterThumbnailImage> {
+    ) : Fetcher.Factory<SourceImage> {
 
-        override fun create(data: ChapterThumbnailImage, options: Options, imageLoader: ImageLoader): Fetcher {
+        override fun create(data: SourceImage, options: Options, imageLoader: ImageLoader): Fetcher {
             return MangaCoverFetcher(
                 // KUN -->
                 mangaCover = MangaCover(
@@ -712,4 +712,4 @@ internal fun Throwable.isRecoverableCoverFailure(): Boolean {
 }
 // KUN <--
 
-data class ChapterThumbnailImage(val sourceId: Long, val url: String)
+data class SourceImage(val sourceId: Long, val url: String)

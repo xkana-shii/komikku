@@ -58,6 +58,7 @@ import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ScanlatorPreferencesDraft
 import eu.kanade.presentation.manga.components.ScanlatorStats
+import eu.kanade.presentation.manga.components.TrackerLink
 import eu.kanade.presentation.manga.components.scanlatorStatsOf
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.data.cache.CoverCache
@@ -68,6 +69,7 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.data.track.TrackerUrlResolvers
 import eu.kanade.tachiyomi.data.track.mdlist.MdList
 import eu.kanade.tachiyomi.source.PagePreviewSource
 import eu.kanade.tachiyomi.source.Source
@@ -372,6 +374,10 @@ class MangaViewModel(
 
     private val hideMissingChapters = libraryPreferences.hideMissingChapters.get()
 
+    // KNS -->
+    private val trackerUrlResolvers = TrackerUrlResolvers(trackerManager)
+    // KNS <--
+
     private var hasPromptedToAddBefore = false
 
     // SY -->
@@ -505,6 +511,9 @@ class MangaViewModel(
             hideBlacklistedChapters = hideBlacklisted,
             bookmarkColorFilter = colorFilters.first,
             bookmarkColorFilterExclude = colorFilters.second,
+            // KNS <--
+            // KNS -->
+            trackerLinks = trackerUrlResolvers.linksFor(manga),
             // KNS <--
         )
     }
@@ -646,6 +655,9 @@ class MangaViewModel(
         State.Success(
             manga = mangaAndChapters.manga,
             source = mangaAndChapters.source,
+            // KNS -->
+            trackerLinks = mangaAndChapters.trackerLinks,
+            // KNS <--
             isFromSource = isFromSource,
             chapters = mangaAndChapters.chapters.map { item ->
                 val downloadState = downloads[item.id]
@@ -2172,6 +2184,7 @@ class MangaViewModel(
         data object FullCover : Dialog
 
         // KNS -->
+        data object AboutSheet : Dialog
         // KNS <--
     }
 
@@ -2207,6 +2220,10 @@ class MangaViewModel(
 
     fun showCoverDialog() {
         dialog.value = Dialog.FullCover
+    }
+
+    fun showAboutSheet() {
+        dialog.value = Dialog.AboutSheet
     }
 
     fun showMigrateDialog(duplicate: Manga) {
@@ -2280,6 +2297,9 @@ class MangaViewModel(
         val bookmarkColorFilter: Set<BookmarkColor>,
         val bookmarkColorFilterExclude: Set<BookmarkColor>,
         // KNS <--
+        // KNS -->
+        val trackerLinks: List<TrackerLink>,
+        // KNS <--
     )
 
     // KMK/SY -->
@@ -2308,6 +2328,9 @@ class MangaViewModel(
         data class Success(
             val manga: Manga,
             val source: Source,
+            // KNS -->
+            val trackerLinks: List<TrackerLink>,
+            // KNS <--
             val isFromSource: Boolean,
             val chapters: List<ChapterList.Item>,
             val availableScanlators: Set<String>,
@@ -2365,6 +2388,19 @@ class MangaViewModel(
                 ?.isLoading(isRelatedMangasFetched)
                 ?: if (isRelatedMangasFetched == true) emptyList() else null
             // KMK <--
+
+            val hasAboutDetails by lazy {
+                manga.altTitles.isNotEmpty() ||
+                    manga.extraInfo.isNotEmpty() ||
+                    manga.externalLinks.isNotEmpty() ||
+                    manga.trackers.isNotEmpty() ||
+                    manga.rating != null ||
+                    manga.contentRating != null ||
+                    manga.originalLanguage != null ||
+                    manga.stats.views != null ||
+                    manga.stats.likes != null ||
+                    manga.stats.followers != null
+            }
 
             val processedChapters by lazy {
                 chapters.applyFilters(manga).toList()
