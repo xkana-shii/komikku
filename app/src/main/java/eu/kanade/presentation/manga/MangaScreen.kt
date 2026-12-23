@@ -1508,6 +1508,7 @@ private fun LazyListScope.sharedChapterItems(
                     contentAccess = item.chapter.contentAccess,
                     now = now,
                     // KNS <--
+                    hasMusic = item.chapter.hasMusic,
                     stats = item.chapter.stats.takeIf { manga.showChapterStats },
                     thumbnail = if (manga.showChapterThumbnail) {
                         item.chapter.thumbnail

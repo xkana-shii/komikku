@@ -1138,6 +1138,15 @@ class ReaderViewModel(
 
     fun getSource() = state.value.source as? HttpSource
 
+    // KNS -->
+    /** The source [chapter] is read from, which for a merged entry is the source of the chapter's own entry. */
+    suspend fun getSource(chapter: ReaderChapter): HttpSource? {
+        if (manga?.source != MERGED_SOURCE_ID) return getSource()
+        val sourceId = state.value.mergedManga?.get(chapter.chapter.mangaId)?.source ?: return null
+        return sourceManager.get(sourceId) as? HttpSource
+    }
+    // KNS <--
+
     suspend fun getChapterUrl(): String? {
         val chapter = getCurrentChapter()?.chapter ?: return null
         val source = if (manga?.source == MERGED_SOURCE_ID) {

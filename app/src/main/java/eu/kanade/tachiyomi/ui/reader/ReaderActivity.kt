@@ -241,6 +241,8 @@ class ReaderActivity : BaseActivity() {
     private val displayRefreshHost by lazy { DisplayRefreshHost() }
     // KUN <--
 
+    private val musicPlayer by lazy { ReaderMusicPlayer(this, lifecycleScope, viewModel::getSource) }
+
     // KUN -->
     private val navigationOverlayState = ReaderNavigationOverlayState()
     // KUN <--
@@ -385,6 +387,10 @@ class ReaderActivity : BaseActivity() {
         }
             .launchIn(lifecycleScope)
         // SY <--
+
+        readerPreferences.playMusic.changes()
+            .onEach { musicPlayer.enabled = it }
+            .launchIn(lifecycleScope)
 
         // Finish when incognito mode is disabled
         preferences.incognitoMode.changes()
@@ -735,6 +741,7 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onDestroy() {
         super.onDestroy()
+        musicPlayer.release()
         viewer?.destroy()
         menuToggleToast?.cancel()
         readingModeToast?.cancel()
@@ -746,6 +753,7 @@ class ReaderActivity : BaseActivity() {
     override fun onPause() {
         viewModel.saveHistory()
         isAutoScrolling = false
+        musicPlayer.pause()
 
         // AM (DISCORD) -->
         updateDiscordRPC(exitingReader = true)
@@ -767,6 +775,7 @@ class ReaderActivity : BaseActivity() {
         eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeCoordinator.onHostResumed(this)
         // KNS <--
         viewModel.restartReadTimer()
+        musicPlayer.resume()
 
         // AM (DISCORD) -->
         updateDiscordRPC(exitingReader = false)
@@ -972,6 +981,7 @@ class ReaderActivity : BaseActivity() {
         // SY <--
 
         val autoScroll by readerPreferences.autoScroll.collectAsState()
+        val playMusic by readerPreferences.playMusic.collectAsState()
         val verticalNavigatorModes by readerPreferences.verticalNavigator.collectAsState()
         val verticalNavigator = verticalNavigatorModes.contains(
             ReadingMode.fromPreference(viewModel.getMangaReadingMode()),
@@ -994,6 +1004,8 @@ class ReaderActivity : BaseActivity() {
             bookmarkColor = state.bookmarkColor,
             onBookmarkColorSelected = viewModel::setChapterBookmarkColor,
             // KNS <--
+            playMusic = playMusic.takeIf { state.currentChapter?.chapter?.hasMusic == true },
+            onTogglePlayMusic = { readerPreferences.playMusic.set(!playMusic) },
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
             onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
             onShare = ::shareChapter.takeIf { isHttpSource },
@@ -1564,6 +1576,12 @@ class ReaderActivity : BaseActivity() {
         }
         // SY <--
         viewModel.onPageSelected(page, /* SY --> */ currentPageText, hasExtraPage /* SY <-- */)
+        musicPlayer.onPageSelected(page)
+    }
+
+    /** Called from the viewer when a chapter transition is selected instead of a page. */
+    fun onTransitionSelected() {
+        musicPlayer.onTransitionSelected()
     }
 
     /**

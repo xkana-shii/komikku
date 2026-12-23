@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import android.webkit.MimeTypeMap
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -14,6 +15,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.webhook.WebhookNotifier
 import eu.kanade.tachiyomi.network.HttpException
+import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -714,6 +716,8 @@ class Downloader(
                 return
             }
 
+            downloadMusic(pageList, download.source, tmpDir)
+
             createComicInfoFile(
                 tmpDir,
                 download.manga,
@@ -903,6 +907,7 @@ class Downloader(
             val fileName = it.name.orEmpty()
             when {
                 fileName in listOf(COMIC_INFO_FILE, NOMEDIA_FILE) -> false
+                DownloadedMusic.isMusicFile(fileName) -> false
                 fileName.endsWith(".tmp") -> false
                 // Only count the first split page and not the others
                 fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
@@ -923,6 +928,48 @@ class Downloader(
             fileName.startsWith("$pagePrefix.") ||
                 fileName.startsWith("${pagePrefix}__001.")
             )
+
+    private suspend fun downloadMusic(pages: List<Page>, source: HttpSource, tmpDir: UniFile) {
+        val ranges = DownloadedMusic.trackRanges(pages)
+        if (ranges.isEmpty() || tmpDir.findFile(DownloadedMusic.FILE) != null) return
+        val tracks = withContext(Dispatchers.IO) {
+            ranges.mapIndexedNotNull { i, (firstPage, range) ->
+                downloadTrack(source, firstPage, range, tmpDir, "music_%02d".format(i + 1))
+            }
+        }
+        if (tracks.isEmpty()) return
+        tmpDir.createFile(DownloadedMusic.FILE)!!.openOutputStream().use {
+            it.write(DownloadedMusic.encode(DownloadedMusic(tracks)).toByteArray())
+        }
+    }
+
+    /** Saves one track, or skips it when it fails so the chapter's pages still count as downloaded. */
+    private suspend fun downloadTrack(
+        source: HttpSource,
+        firstPage: Page,
+        range: IntRange,
+        tmpDir: UniFile,
+        name: String,
+    ): DownloadedMusic.Track? {
+        return try {
+            val request = source.getMusicRequest(firstPage)
+            val response = source.client.newCall(request).awaitSuccess()
+            val mimeType = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "audio"
+            val requestedName = "$name.$extension"
+            tmpDir.findFile(requestedName)?.delete()
+            val file = tmpDir.createFile(requestedName)!!
+            response.body.source().saveTo(file.openOutputStream())
+            // The storage provider may change the extension to match the file's type
+            DownloadedMusic.Track(file.name!!, range.first, range.last + 1)
+            // KNS --> rethrows only when this job itself was cancelled
+        } catch (e: Throwable) {
+            currentCoroutineContext().ensureActive()
+            // KNS <--
+            logcat(LogPriority.ERROR, e) { "Failed to download music for pages $range" }
+            null
+        }
+    }
 
     /**
      * Archive the chapter pages as a CBZ.

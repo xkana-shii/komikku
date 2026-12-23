@@ -119,6 +119,11 @@ internal fun GeneralPage(viewModel: ReaderSettingsViewModel) {
     )
 
     CheckboxItem(
+        label = stringResource(MR.strings.pref_play_music),
+        pref = viewModel.preferences.playMusic,
+    )
+
+    CheckboxItem(
         label = stringResource(MR.strings.pref_read_with_long_tap),
         pref = viewModel.preferences.readWithLongTap,
     )

@@ -60,6 +60,8 @@ fun ReaderAppBars(
     onClickTopAppBar: () -> Unit,
     bookmarked: Boolean,
     onToggleBookmarked: () -> Unit,
+    playMusic: Boolean?,
+    onTogglePlayMusic: () -> Unit,
     // KNS -->
     bookmarkColor: Int,
     onBookmarkColorSelected: (BookmarkColor) -> Unit,
@@ -130,6 +132,8 @@ fun ReaderAppBars(
                     mangaTitle = mangaTitle,
                     chapterTitle = chapterTitle,
                     navigateUp = navigateUp,
+                    playMusic = playMusic,
+                    onTogglePlayMusic = onTogglePlayMusic,
                     // SY -->
                     onOpenInWebView = null, // onOpenInWebView,
                     onOpenInBrowser = null, // onOpenInBrowser,

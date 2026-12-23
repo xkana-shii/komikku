@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.download.DownloadedMusic
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -16,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import mihon.core.archive.ArchiveReader
 import tachiyomi.core.common.util.system.ImageUtil
 import java.io.File
+import java.io.IOException
 
 /**
  * Loader used to load a chapter from an archive file.
@@ -62,7 +64,35 @@ internal class ArchivePageLoader(
 
     override var isLocal: Boolean = true
 
-    override suspend fun getPages(): List<ReaderPage> = reader.useEntries { entries ->
+    // KNS -->
+    override suspend fun getPages(): List<ReaderPage> {
+        val pages = loadPages()
+        // The track list belongs to the pages in reading order, however the archive reader mode opens them
+        val music = readEntry(DownloadedMusic.FILE)
+            ?.let { list -> DownloadedMusic.read { list.inputStream() } }
+            ?: return pages
+        pages.forEach { page ->
+            music.fileFor(page.index)?.let { track ->
+                page.musicKey = "archive:$track"
+                page.musicStream = {
+                    readEntry(track)?.inputStream() ?: throw IOException("Can't read $track, or the chapter was closed")
+                }
+            }
+        }
+        return pages
+    }
+
+    // The player reads on its own thread and may outlive the chapter by its fade out. The archive is memory
+    // mapped, so reading it after it's closed crashes the app: a track is read whole, never while closing.
+    private val readerLock = Any()
+
+    private fun readEntry(name: String): ByteArray? = synchronized(readerLock) {
+        if (isRecycled) return null
+        reader.getInputStream(name)?.use { it.readBytes() }
+    }
+    // KNS <--
+
+    private suspend fun loadPages(): List<ReaderPage> = reader.useEntries { entries ->
         // SY -->
         if (readerPreferences.archiveReaderMode.get() == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
             return DirectoryPageLoader(UniFile.fromFile(tmpDir)!!).getPages()
@@ -104,8 +134,12 @@ internal class ArchivePageLoader(
     }
 
     override fun recycle() {
-        super.recycle()
-        reader.close()
+        // KNS -->
+        synchronized(readerLock) {
+            // KNS <--
+            super.recycle()
+            reader.close()
+        }
         // SY -->
         tmpDir.deleteRecursively()
         // SY <--

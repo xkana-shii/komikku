@@ -26,6 +26,9 @@ open class ReaderPage(
 
     open lateinit var chapter: ReaderChapter
 
+    /** Opens the music of a page read from an archive, which the player can't reach by [musicKey]. */
+    var musicStream: (() -> InputStream)? = null
+
     /** Value to check if a page is too wide to be doubled up */
     var fullPage: Boolean = false
         set(value) {

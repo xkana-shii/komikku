@@ -129,6 +129,7 @@ fun ChapterListDialog(
                     contentAccess = chapterItem.chapter.contentAccess,
                     now = now,
                     readable = true,
+                    hasMusic = chapterItem.chapter.hasMusic,
                     // KNS <--
                     // KUN -->
                     stats = null,

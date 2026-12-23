@@ -71,6 +71,8 @@ class ReaderPreferences(
 
     val keepScreenOn = preferenceStore.getBoolean("pref_keep_screen_on_key", false)
 
+    val playMusic: Preference<Boolean> = preferenceStore.getBoolean("pref_play_music", true)
+
     val autoScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_auto_scroll", false)
 
     val autoScrollInterval: Preference<Int> = preferenceStore.getInt("pref_reader_auto_scroll_interval", 8)
