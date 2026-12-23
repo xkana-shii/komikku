@@ -9,6 +9,8 @@ import eu.kanade.tachiyomi.data.track.kitsu.dto.KitsuOAuth
 import eu.kanade.tachiyomi.data.track.kitsu.dto.KitsuUser
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf100
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
@@ -237,7 +239,13 @@ class KitsuApi(
                         |id
                         |titles {
                             |preferred
+                            |canonical
+                            |original
+                            |romanized
+                            |translated
+                            |alternatives
                         |}
+                        |averageRating
                         |posterImage {
                             |original {
                                 |url
@@ -288,6 +296,14 @@ class KitsuApi(
                                 .filter { "Art" in it.role }
                                 .joinToString(", ") { it.person.name }
                                 .ifEmpty { null },
+                            // KNS -->
+                            altTitles = manga.titles.run {
+                                autofillTags(
+                                    listOf(canonical, translated, romanized, original) + alternatives.orEmpty(),
+                                )
+                            },
+                            score = scoreOutOf100(manga.averageRating),
+                            // KNS <--
                         )
                     }
             }

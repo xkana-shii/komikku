@@ -14,6 +14,11 @@ data class MangaUserInfoUpdate(
     val description: String?,
     val genre: List<String>?,
     val status: Long?,
+    // KNS -->
+    val altTitles: List<String>?,
+    /** From 0 to 100. */
+    val score: Int?,
+    // KNS <--
 )
 
 // KUN -->
@@ -27,5 +32,9 @@ fun Manga.toMangaUserInfoUpdate(): MangaUserInfoUpdate = MangaUserInfoUpdate(
     description = userDescription,
     genre = userGenre,
     status = userStatus,
+    // KNS -->
+    altTitles = userAltTitles,
+    score = userScore,
+    // KNS <--
 )
 // KUN <--

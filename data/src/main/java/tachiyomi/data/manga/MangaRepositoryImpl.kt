@@ -322,12 +322,12 @@ class MangaRepositoryImpl(
     // KNS -->
     override suspend fun getDuplicateCandidateKeys(id: Long): List<DuplicateKey> {
         return database.mangaQueries
-            .getDuplicateCandidateKeys(id) { mangaId, remoteTitle, userTitle, remoteAuthor, userAuthor, altTitles ->
+            .getDuplicateCandidateKeys(id) { mangaId, remoteTitle, userTitle, remoteAuthor, userAuthor, altTitles, userAltTitles ->
                 DuplicateKey(
                     id = mangaId,
                     titles = listOfNotNull(userTitle, remoteTitle),
                     authors = listOfNotNull(userAuthor, remoteAuthor),
-                    altTitles = altTitles,
+                    altTitles = userAltTitles ?: altTitles,
                 )
             }
             .awaitAsList()
@@ -709,11 +709,11 @@ class MangaRepositoryImpl(
                     stateCoverLastModified = it.coverLastModified,
                     remoteUpdateStrategy = it.updateStrategy,
                     remoteMemo = it.memo,
-                    remoteAltTitles = it.altTitles,
+                    remoteAltTitles = it.ogAltTitles,
                     remoteBanner = it.banner,
                     remoteLanguage = it.language,
                     remoteContentRating = it.contentRating,
-                    remoteRating = it.rating,
+                    remoteRating = it.ogRating,
                     remoteReadingMode = it.preferredReadingMode?.code?.toLong(),
                     remoteOriginalLanguage = it.originalLanguage,
                     remoteExternalLinks = it.externalLinks,
@@ -835,10 +835,19 @@ class MangaRepositoryImpl(
         description: String?,
         genre: List<String>?,
         status: Long?,
+        // KNS -->
+        altTitles: List<String>?,
+        score: Int?,
+        // KNS <--
     ) {
         updateUserInfoAll(
             listOf(
-                MangaUserInfoUpdate(mangaId, title, author, artist, thumbnailUrl, description, genre, status),
+                MangaUserInfoUpdate(
+                    mangaId, title, author, artist, thumbnailUrl, description, genre, status,
+                    // KNS -->
+                    altTitles, score,
+                    // KNS <--
+                ),
             ),
         )
     }
@@ -854,6 +863,10 @@ class MangaRepositoryImpl(
                     userDescription = update.description,
                     userGenre = update.genre,
                     userStatus = update.status,
+                    // KNS -->
+                    userAltTitles = update.altTitles,
+                    userScore = update.score?.toLong(),
+                    // KNS <--
                     id = update.id,
                 )
             }

@@ -36,12 +36,16 @@ data class Manga(
     val ogGenre: List<String>?,
     val ogStatus: Long,
     // SY <--
-    val altTitles: List<String> = emptyList(),
+    // KNS --> the source's values; [altTitles] and [rating] apply the user's edits
+    val ogAltTitles: List<String> = emptyList(),
+    // KNS <--
     val banner: String? = null,
     val language: String? = null,
     val originalLanguage: String? = null,
     val contentRating: ContentRating? = null,
-    val rating: MangaRating? = null,
+    // KNS -->
+    val ogRating: MangaRating? = null,
+    // KNS <--
     val preferredReadingMode: PreferredReadingMode? = null,
     val externalLinks: List<ExternalLink> = emptyList(),
     val extraInfo: List<ExtraInfo> = emptyList(),
@@ -63,6 +67,11 @@ data class Manga(
     val userGenre: List<String>? = null,
     val userStatus: Long? = null,
     // SY <--
+    // KNS -->
+    val userAltTitles: List<String>? = null,
+    /** The user's score for the entry, from 0 to 100. */
+    val userScore: Int? = null,
+    // KNS <--
     // KNS -->
     /** Chapter blacklist keys (see `tachiyomi.domain.chapter.service.ChapterBlacklist`). */
     val blacklistedChapters: List<String> = emptyList(),
@@ -97,6 +106,14 @@ data class Manga(
     val status: MangaStatus
         get() = MangaStatus.fromCode((userStatus ?: ogStatus).toInt())
     // SY <--
+
+    // KNS -->
+    val altTitles: List<String>
+        get() = userAltTitles ?: ogAltTitles
+
+    val rating: MangaRating?
+        get() = userScore?.let { MangaRating(it) } ?: ogRating
+    // KNS <--
 
     val expectedNextUpdate: Instant?
         get() = nextUpdate
@@ -203,7 +220,7 @@ data class Manga(
             // Sy -->
             ogTitle = "",
             // SY <--
-            altTitles = emptyList(),
+            ogAltTitles = emptyList(),
             source = -1L,
             favorite = false,
             lastUpdate = null,
@@ -225,7 +242,7 @@ data class Manga(
             language = null,
             originalLanguage = null,
             contentRating = null,
-            rating = null,
+            ogRating = null,
             preferredReadingMode = null,
             externalLinks = emptyList(),
             extraInfo = emptyList(),

@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillTags
 import eu.kanade.tachiyomi.source.model.SManga
 import exh.md.network.MangaDexAuthInterceptor
 import exh.md.network.MangaDexSessionNotifier
@@ -208,6 +209,10 @@ class MdList(
                 description = manga.description,
                 authors = manga.author,
                 artists = manga.artist,
+                // KNS -->
+                altTitles = autofillTags(manga.altTitles),
+                score = manga.rating?.score?.takeIf { it > 0 },
+                // KNS <--
             )
         }
     }

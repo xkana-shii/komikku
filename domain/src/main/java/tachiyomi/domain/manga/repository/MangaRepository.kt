@@ -188,6 +188,10 @@ interface MangaRepository {
         description: String?,
         genre: List<String>?,
         status: Long?,
+        // KNS -->
+        altTitles: List<String>?,
+        score: Int?,
+        // KNS <--
     )
 
     suspend fun updateUserInfoAll(updates: List<MangaUserInfoUpdate>)

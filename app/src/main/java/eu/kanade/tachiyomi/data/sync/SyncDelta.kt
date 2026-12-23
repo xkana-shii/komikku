@@ -345,6 +345,10 @@ internal fun preserveForcePushSections(
             local.customDescription = remote.customDescription
             local.customGenre = remote.customGenre
             local.customStatus = remote.customStatus
+            // KNS -->
+            local.customAltTitles = remote.customAltTitles
+            local.customScore = remote.customScore
+            // KNS <--
             // KUN -->
             // The marker travels with the values: the restore half must see the same "included"
             // state the server holds, not this device's disabled-section default.
@@ -421,6 +425,10 @@ internal fun clearDisabledSectionsForRestore(backup: Backup, settings: SyncSetti
                 manga.customDescription = null
                 manga.customGenre = null
                 manga.customStatus = 0
+                // KNS -->
+                manga.customAltTitles = null
+                manga.customScore = null
+                // KNS <--
                 // KUN -->
                 // A cleared section must not look like an explicit "the user removed every
                 // override" either, or a future restore-flag regression would clear the local file

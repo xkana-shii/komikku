@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.track.bangumi.dto.BGMUser
 import eu.kanade.tachiyomi.data.track.bangumi.dto.Infobox
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.POST
@@ -175,6 +176,10 @@ class BangumiApi(
                                 .filter { "插图" in it.key }
                                 .filterIsInstance<Infobox.SingleValue>()
                                 .joinToString(", ") { it.value },
+                            // KNS -->
+                            altTitles = it.otherTitles(),
+                            score = scoreOutOf10(it.rating?.score),
+                            // KNS <--
                         )
                     }
             }

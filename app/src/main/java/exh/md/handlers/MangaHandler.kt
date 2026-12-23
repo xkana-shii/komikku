@@ -1,11 +1,13 @@
 package exh.md.handlers
 
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import exh.md.dto.ChapterDataDto
 import exh.md.service.MangaDexService
 import exh.md.utils.MdConstants
+import exh.md.utils.MdLang
 import exh.md.utils.MdPreferredTitle
 import exh.md.utils.MdUtil
 import exh.md.utils.mdListCall
@@ -175,6 +177,26 @@ class MangaHandler(
                 finalChapterInDesc,
                 preferredTitle,
             )
+                // KNS --> the details MangaDex keeps apart from the entry, for metadata autofill
+                .apply {
+                    val attributes = response.data.attributes
+                    altTitles = attributes.altTitles
+                        .flatMap { it.entries }
+                        .filter { (titleLang, _) ->
+                            lang == MdLang.ALL || titleLang == lang || titleLang == "en" ||
+                                titleLang.substringBefore("-ro") == attributes.originalLanguage
+                        }
+                        .map { it.value }
+                        .distinct()
+                    val statistics = try {
+                        service.mangasRating(mangaId).statistics[mangaId]
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        null
+                    }
+                    rating = scoreOutOf10(statistics?.rating?.bayesian)?.let { SManga.Rating(it) }
+                }
+            // KNS <--
         }
     }
 

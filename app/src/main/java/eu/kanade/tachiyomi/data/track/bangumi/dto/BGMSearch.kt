@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.track.bangumi.dto
 
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillTags
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -44,6 +45,18 @@ data class BGMSubject(
         total_chapters = eps
         start_date = date ?: ""
     }
+
+    // KNS -->
+    /** The original title and the infobox's aliases (别名). */
+    fun otherTitles(): List<String>? = autofillTags(
+        listOf(name) + infobox.filter { it.key == "别名" }.flatMap { alias ->
+            when (alias) {
+                is Infobox.SingleValue -> listOf(alias.value)
+                is Infobox.MultipleValues -> alias.value.map { it.value }
+            }
+        },
+    )
+    // KNS <--
 }
 
 @Serializable

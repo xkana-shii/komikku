@@ -275,7 +275,13 @@ class AnilistApi(
                     |id
                     |title {
                         |userPreferred
+                        |romaji
+                        |english
+                        |native
                     |}
+                    |synonyms
+                    |averageScore
+                    |meanScore
                     |coverImage {
                         |large
                     |}

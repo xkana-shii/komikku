@@ -83,7 +83,11 @@ class SyncStateBumper(
             normalized.thumbnailUrl != null ||
             normalized.description != null ||
             normalized.genre != null ||
-            normalized.status != null
+            normalized.status != null ||
+            // KNS -->
+            normalized.altTitles != null ||
+            normalized.score != null
+        // KNS <--
         return normalized.takeIf { hasOverride }
     }
 }

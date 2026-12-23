@@ -413,12 +413,12 @@ class RestoreRepositoryImpl(
             ogStatus = newer.ogStatus,
             // KUN <--
             // SY <--
-            altTitles = newer.altTitles,
+            ogAltTitles = newer.ogAltTitles,
             banner = newer.banner,
             language = newer.language,
             originalLanguage = newer.originalLanguage,
             contentRating = newer.contentRating,
-            rating = newer.rating,
+            ogRating = newer.ogRating,
             preferredReadingMode = newer.preferredReadingMode,
             externalLinks = newer.externalLinks,
             extraInfo = newer.extraInfo,
@@ -489,11 +489,11 @@ class RestoreRepositoryImpl(
             smartMergeOverrideSet = false,
             smartMergeOverride = null,
             // KNS <--
-            remoteAltTitles = manga.altTitles,
+            remoteAltTitles = manga.ogAltTitles,
             remoteBanner = manga.banner,
             remoteLanguage = manga.language,
             remoteContentRating = manga.contentRating,
-            remoteRating = manga.rating,
+            remoteRating = manga.ogRating,
             remoteReadingMode = manga.preferredReadingMode?.code?.toLong(),
             remoteOriginalLanguage = manga.originalLanguage,
             remoteExternalLinks = manga.externalLinks,
@@ -527,11 +527,11 @@ class RestoreRepositoryImpl(
             // SY <--
             remoteUpdateStrategy = manga.updateStrategy,
             remoteMemo = manga.memo,
-            remoteAltTitles = manga.altTitles,
+            remoteAltTitles = manga.ogAltTitles,
             remoteBanner = manga.banner,
             remoteLanguage = manga.language,
             remoteContentRating = manga.contentRating,
-            remoteRating = manga.rating,
+            remoteRating = manga.ogRating,
             remoteReadingMode = manga.preferredReadingMode?.code?.toLong(),
             remoteOriginalLanguage = manga.originalLanguage,
             remoteExternalLinks = manga.externalLinks,
@@ -1359,6 +1359,10 @@ class RestoreRepositoryImpl(
             description = incoming.description ?: stored?.description,
             genre = incoming.genre ?: stored?.genre,
             status = incoming.status ?: stored?.status,
+            // KNS -->
+            altTitles = incoming.altTitles ?: stored?.altTitles,
+            score = incoming.score ?: stored?.score,
+            // KNS <--
         )
         // Skip a merge that reproduces the stored value.
         if (merged.normalized() != stored.normalized()) {
@@ -1374,7 +1378,11 @@ class RestoreRepositoryImpl(
             thumbnailUrl != null ||
             description != null ||
             genre != null ||
-            status != null
+            status != null ||
+            // KNS -->
+            altTitles != null ||
+            score != null
+    // KNS <--
 
     /**
      * Value identity for an override write: a blank title and a zero status are not overrides, and a
@@ -1402,6 +1410,10 @@ class RestoreRepositoryImpl(
             description = null,
             genre = null,
             status = null,
+            // KNS -->
+            altTitles = null,
+            score = null,
+            // KNS <--
         )
     // KUN <--
     // SY <--

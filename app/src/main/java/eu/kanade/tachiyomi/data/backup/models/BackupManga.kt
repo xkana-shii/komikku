@@ -101,6 +101,9 @@ class BackupManga(
      * change; this fork writes its own.
      */
     @ProtoNumber(20000) var includedLanguages: List<String> = emptyList(),
+    /** The user's edited details, beside the custom fields 602, 603 and 800-805; null = not edited. */
+    @ProtoNumber(20001) var customAltTitles: List<String>? = null,
+    @ProtoNumber(20002) var customScore: Int? = null,
     // KNS <--
 
     // SY specific values
@@ -151,11 +154,11 @@ class BackupManga(
             ogGenre = this@BackupManga.genre,
             ogStatus = this@BackupManga.status.toLong(),
             // SY <--
-            altTitles = this@BackupManga.altTitles,
+            ogAltTitles = this@BackupManga.altTitles,
             banner = this@BackupManga.banner,
             language = this@BackupManga.language,
             contentRating = this@BackupManga.contentRating?.let(ContentRating::fromCode),
-            rating = this@BackupManga.score?.let {
+            ogRating = this@BackupManga.score?.let {
                 MangaRating(it.coerceIn(0, 100), this@BackupManga.votes?.takeIf { votes -> votes >= 0 })
             },
             preferredReadingMode = this@BackupManga.readingMode?.let(PreferredReadingMode::fromCode),
@@ -205,6 +208,10 @@ class BackupManga(
             userGenre = this@BackupManga.customGenre,
             userStatus = this@BackupManga.customStatus.takeUnless { it == 0 }?.toLong(),
             // SY <--
+            // KNS -->
+            userAltTitles = this@BackupManga.customAltTitles?.ifEmpty { null },
+            userScore = this@BackupManga.customScore?.coerceIn(0, 100),
+            // KNS <--
         )
     }
 

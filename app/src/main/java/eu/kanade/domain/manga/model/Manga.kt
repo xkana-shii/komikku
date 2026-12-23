@@ -61,11 +61,11 @@ fun Manga.toSManga(): SManga = SManga.create().also {
     it.thumbnail_url = ogThumbnailUrl
     // KMK <--
     // SY <--
-    it.altTitles = altTitles
+    it.altTitles = ogAltTitles
     it.banner = banner
     it.language = language
     it.contentRating = contentRating?.toSManga()
-    it.rating = rating?.toSManga()
+    it.rating = ogRating?.toSManga()
     it.originalLanguage = originalLanguage
     it.externalLinks = externalLinks.toSManga()
     it.extraInfo = extraInfo.toSManga()
@@ -99,12 +99,12 @@ fun Manga.copyFrom(other: SManga): Manga {
         // SY -->
         ogStatus = other.status.toLong(),
         // SY <--
-        altTitles = other.altTitles,
+        ogAltTitles = other.altTitles,
         banner = other.banner,
         language = other.language?.ifEmpty { null }?.lowercase(),
         originalLanguage = other.originalLanguage?.ifEmpty { null }?.lowercase(),
         contentRating = other.contentRating?.toDomain(),
-        rating = other.rating?.toDomain(),
+        ogRating = other.rating?.toDomain(),
         preferredReadingMode = other.readingMode?.toDomain(),
         externalLinks = other.externalLinks.toDomain(),
         extraInfo = other.extraInfo.toDomain(),

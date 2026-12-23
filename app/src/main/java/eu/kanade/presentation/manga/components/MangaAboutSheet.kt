@@ -328,7 +328,9 @@ private fun RatingScoreText(rating: MangaRating, style: TextStyle) {
     Text(
         text = buildAnnotatedString {
             append(formatRatingScore(rating))
-            withStyle(maxScoreStyle) { append("/5") }
+            // KNS --> out of 10, as trackers and sources show it
+            withStyle(maxScoreStyle) { append("/10") }
+            // KNS <--
         },
         style = style,
     )
@@ -497,7 +499,9 @@ internal fun ExtraInfoRow(label: String, value: String) {
 internal val MangaRating.fraction: Float
     get() = score / 100f
 
-internal fun formatRatingScore(rating: MangaRating): String = "%.1f".format(rating.score / 20.0)
+// KNS --> out of 10; the stars keep showing five steps
+internal fun formatRatingScore(rating: MangaRating): String = "%.1f".format(rating.score / 10.0)
+// KNS <--
 
 internal fun languageDisplayName(tag: String): String = languageDisplayNameOrNull(tag) ?: tag
 

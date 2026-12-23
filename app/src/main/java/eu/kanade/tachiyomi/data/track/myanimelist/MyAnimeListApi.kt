@@ -206,8 +206,8 @@ class MyAnimeListApi(
                 .appendPath(track.remoteId.toString())
                 .appendQueryParameter(
                     "fields",
-                    // KNS --> genres and the series' publication status for autofill
-                    "id,title,synopsis,main_picture,authors{first_name,last_name},genres,status",
+                    // KNS --> genres, the series' publication status, other titles and average score for autofill
+                    "id,title,synopsis,main_picture,authors{first_name,last_name},genres,status,alternative_titles,mean",
                     // KNS <--
                 )
                 .build()

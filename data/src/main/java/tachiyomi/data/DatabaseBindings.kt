@@ -44,6 +44,9 @@ object DatabaseBindings {
                 user_favorite_atAdapter = InstantColumnAdapter,
                 // SY -->
                 user_genreAdapter = StringListColumnAdapter,
+                // KNS -->
+                user_alt_titlesAdapter = StringListColumnAdapter,
+                // KNS <--
                 // SY <--
                 state_chapter_last_updateAdapter = InstantColumnAdapter,
                 state_chapter_next_updateAdapter = InstantColumnAdapter,

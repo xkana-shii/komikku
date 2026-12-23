@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.data.updates.UpdatesRepositoryImpl
+import tachiyomi.domain.manga.model.MangaRating
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.model.MangaStats
 import tachiyomi.domain.manga.model.MangaStatus
@@ -38,6 +39,10 @@ class MangaUserOverridesTest {
         description = "Edited description",
         genre = listOf("Action", "Drama"),
         status = 3L,
+        // KNS -->
+        altTitles = listOf("Edited, with a comma", "別名"),
+        score = 87,
+        // KNS <--
     )
 
     @Test
@@ -78,12 +83,17 @@ class MangaUserOverridesTest {
                 driver.insertManga()
                 repository.updateUserInfoAll(listOf(overrides))
 
-                repository.updateUserInfoAll(listOf(overrides.copy(title = null, genre = null, status = null)))
+                repository.updateUserInfoAll(listOf(overrides.copy(title = null, genre = null, status = null, altTitles = null, score = null)))
 
                 val manga = repository.getMangaById(1L)
                 manga.userTitle shouldBe null
                 manga.userGenre shouldBe null
                 manga.userStatus shouldBe null
+                // KNS -->
+                manga.userAltTitles shouldBe null
+                manga.altTitles shouldBe emptyList()
+                manga.rating shouldBe null
+                // KNS <--
                 // The accessors fall back to the source values.
                 manga.title shouldBe "Source title"
                 manga.genre shouldBe listOf("Source genre")
@@ -158,12 +168,12 @@ class MangaUserOverridesTest {
                         genre = listOf("New genre"),
                         status = MangaStatus.Ongoing,
                         thumbnailUrl = "https://source.example/new.jpg",
-                        altTitles = emptyList(),
+                        altTitles = listOf("New other title"),
                         banner = null,
                         language = null,
                         originalLanguage = null,
                         contentRating = null,
-                        rating = null,
+                        rating = MangaRating(score = 60, votes = 5),
                         preferredReadingMode = null,
                         externalLinks = emptyList(),
                         extraInfo = emptyList(),
@@ -181,6 +191,12 @@ class MangaUserOverridesTest {
                 manga.title shouldBe "Edited title"
                 manga.thumbnailUrl shouldBe "https://edited.example/cover.jpg"
                 manga.genre shouldBe listOf("Action", "Drama")
+                // KNS -->
+                manga.altTitles shouldBe listOf("Edited, with a comma", "別名")
+                manga.rating shouldBe MangaRating(score = 87)
+                manga.ogAltTitles shouldBe listOf("New other title")
+                manga.ogRating shouldBe MangaRating(score = 60, votes = 5)
+                // KNS <--
                 // ...while the source values behind it moved.
                 manga.ogTitle shouldBe "New source title"
                 manga.ogThumbnailUrl shouldBe "https://source.example/new.jpg"
@@ -199,6 +215,11 @@ class MangaUserOverridesTest {
         manga.userDescription shouldBe "Edited description"
         manga.userGenre shouldBe listOf("Action", "Drama")
         manga.userStatus shouldBe 3L
+        // KNS -->
+        manga.altTitles shouldBe listOf("Edited, with a comma", "別名")
+        manga.rating shouldBe MangaRating(score = 87)
+        manga.ogRating shouldBe null
+        // KNS <--
         // The edited values are what the UI shows; the source values are kept beside them.
         manga.title shouldBe "Edited title"
         manga.thumbnailUrl shouldBe "https://edited.example/cover.jpg"

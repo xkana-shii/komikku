@@ -24,11 +24,22 @@ data class KitsuMangaMetadataMedia(
     val posterImage: KitsuMangaCover,
     val description: KitsuMangaDescription,
     val staff: KitsuMangaMetadataStaff,
+    // KNS -->
+    /** Out of 100. */
+    val averageRating: Double? = null,
+    // KNS <--
 )
 
 @Serializable
 data class KitsuMangaTitle(
     val preferred: String,
+    // KNS -->
+    val canonical: String? = null,
+    val original: String? = null,
+    val romanized: String? = null,
+    val translated: String? = null,
+    val alternatives: List<String>? = null,
+    // KNS <--
 )
 
 @Serializable

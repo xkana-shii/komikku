@@ -20,6 +20,10 @@ private val CUSTOM_INFO_FIELDS = listOf(
     "customAuthor",
     "customDescription",
     "customGenre",
+    // KNS -->
+    "customAltTitles",
+    "customScore",
+    // KNS <--
 )
 
 /**

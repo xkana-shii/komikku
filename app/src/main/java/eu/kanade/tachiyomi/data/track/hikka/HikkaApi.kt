@@ -11,6 +11,8 @@ import eu.kanade.tachiyomi.data.track.hikka.dto.HKRead
 import eu.kanade.tachiyomi.data.track.hikka.dto.HKUser
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
@@ -145,6 +147,12 @@ class HikkaApi(
                             description = it.synopsisUa ?: it.synopsisEn,
                             authors = it.authors.getNamesByRole("story"),
                             artists = it.authors.getNamesByRole("art"),
+                            // KNS -->
+                            altTitles = autofillTags(
+                                listOf(it.titleEn, it.titleOriginal, it.titleUa) + it.synonyms.orEmpty(),
+                            ),
+                            score = scoreOutOf10(it.score),
+                            // KNS <--
                         )
                     }
             }

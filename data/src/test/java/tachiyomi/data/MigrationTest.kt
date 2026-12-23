@@ -105,6 +105,10 @@ class MigrationTest {
                 driver.columnCount("manga", "user_description") shouldBe 1
                 driver.columnCount("manga", "user_genre") shouldBe 1
                 driver.columnCount("manga", "user_status") shouldBe 1
+                // KNS -->
+                driver.columnCount("manga", "user_alt_titles") shouldBe 1
+                driver.columnCount("manga", "user_score") shouldBe 1
+                // KNS <--
 
                 // The explicitly-columned views were recreated with the new columns
                 driver.columnCount("updatesView", "userTitle") shouldBe 1
@@ -721,7 +725,7 @@ class MigrationTest {
                 ).await()
 
                 Database.Schema.migrate(driver, 78L, Database.Schema.version).await()
-                Database.Schema.version shouldBe 81L
+                Database.Schema.version shouldBe 82L
 
                 driver.viewExists("libraryView") shouldBe true
                 driver.viewExists("nonLibraryView") shouldBe true
@@ -729,6 +733,12 @@ class MigrationTest {
                 driver.viewExists("updatesView") shouldBe true
                 driver.columnCount("historyView", "maxReadAt") shouldBe 0
                 driver.columnCount("historyView", "maxReadAtChapterId") shouldBe 0
+
+                // KNS --> 81.sqm: the library view picks up the new columns, unset for existing entries
+                driver.scalarLong(
+                    "SELECT count(*) FROM libraryView WHERE user_alt_titles IS NULL AND user_score IS NULL",
+                ) shouldBe 1
+                // KNS <--
 
                 // Rows survive and the new views serve them (3001 is excluded from the counts and
                 // from the per-manga lastRead).
@@ -848,7 +858,9 @@ class MigrationTest {
                 // it a tolerated no-op (without it SQLite throws "index already exists" here).
                 Database.Schema.migrate(driver, 76L, Database.Schema.version).await()
                 // A retried/duplicate application of the same migration must stay a no-op too.
-                Database.Schema.migrate(driver, 76L, Database.Schema.version).await()
+                // KNS --> up to 80.sqm: 81.sqm adds columns, which cannot be applied twice
+                Database.Schema.migrate(driver, 76L, 81L).await()
+                // KNS <--
 
                 val indexes = driver.indexList("manga").map { it.first }
                 ("manga_hitomi_legacy_index" in indexes) shouldBe true

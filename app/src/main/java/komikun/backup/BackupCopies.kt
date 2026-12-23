@@ -71,6 +71,8 @@ internal fun BackupManga.copyForMutation(): BackupManga = BackupManga(
     scanlatorRangeRules = scanlatorRangeRules,
     smartScanlatorMergeOverride = smartScanlatorMergeOverride,
     scanlatorSettingsPresent = scanlatorSettingsPresent,
+    customAltTitles = customAltTitles,
+    customScore = customScore,
     // KNS <--
 )
 

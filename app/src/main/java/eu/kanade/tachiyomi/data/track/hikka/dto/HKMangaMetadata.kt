@@ -21,6 +21,10 @@ data class HKMangaMetadata(
     val synopsisEn: String? = null,
     val authors: List<HKAuthor>,
     val slug: String,
+    // KNS -->
+    val synonyms: List<String>? = null,
+    val score: Double? = null,
+    // KNS <--
 )
 
 @Serializable

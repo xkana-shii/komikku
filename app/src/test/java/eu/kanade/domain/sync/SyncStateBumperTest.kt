@@ -138,6 +138,19 @@ class SyncStateBumperTest {
         }
     }
 
+    // KNS -->
+    @Test
+    fun `editing only the score or the other titles bumps the version`() {
+        runBlocking {
+            val bumper = bumper(syncService = 1)
+            bumper.bumpForCustomInfoEdit(mangaId = 1L, before = null, after = userInfo().copy(score = 87))
+            bumper.bumpForCustomInfoEdit(mangaId = 1L, before = null, after = userInfo().copy(altTitles = listOf("Other")))
+
+            coVerify(exactly = 2) { mangaRepository.bumpSyncVersion(1L) }
+        }
+    }
+    // KNS <--
+
     private fun userInfo(title: String? = null, status: Long? = null) = MangaUserInfoUpdate(
         id = 1L,
         title = title,
@@ -147,6 +160,10 @@ class SyncStateBumperTest {
         description = null,
         genre = null,
         status = status,
+        // KNS -->
+        altTitles = null,
+        score = null,
+        // KNS <--
     )
 
     private fun bumper(

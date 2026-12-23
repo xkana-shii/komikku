@@ -8,6 +8,8 @@ import com.apollographql.apollo.network.okHttpClient
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillTags
+import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.data.track.shikimori.dto.SMLibraryIdResponse
 import eu.kanade.tachiyomi.data.track.shikimori.dto.SMMetadata
 import eu.kanade.tachiyomi.data.track.shikimori.dto.SMOAuth
@@ -200,6 +202,11 @@ class ShikimoriApi(
                     |mangas(ids: ${'$'}ids) {
                         |id
                         |name
+                        |russian
+                        |english
+                        |japanese
+                        |synonyms
+                        |score
                         |description
                         |poster {
                             |originalUrl
@@ -248,6 +255,12 @@ class ShikimoriApi(
                                 .filter { it.rolesEn.fastAny { "Art" in it } }
                                 .joinToString(", ") { it.person.name }
                                 .ifEmpty { null },
+                            // KNS -->
+                            altTitles = autofillTags(
+                                listOf(manga.english, manga.japanese, manga.russian) + manga.synonyms.orEmpty(),
+                            ),
+                            score = scoreOutOf10(manga.score),
+                            // KNS <--
                         )
                     }
             }

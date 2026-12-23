@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.track.comick.dto
 
 import eu.kanade.tachiyomi.data.track.comick.asHidToLong
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillTags
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -64,7 +65,35 @@ data class ComickSearchItem(
 data class ComickDetailResult(
     val artists: List<ComickPerson>?,
     val authors: List<ComickPerson>?,
+    // KNS -->
+    val comic: ComickDetailComic? = null,
+    // KNS <--
 )
+
+// KNS -->
+@Serializable
+data class ComickDetailComic(
+    @SerialName("md_titles")
+    val titles: List<ComickAltTitle>? = null,
+) {
+    /** English, original and romanized titles; Comick also lists every translation. */
+    fun otherTitles(): List<String>? = autofillTags(
+        titles.orEmpty()
+            .filter { it.lang == null || it.lang in ORIGINAL_LANGUAGES || it.lang.endsWith("-ro") }
+            .map { it.title },
+    )
+
+    private companion object {
+        val ORIGINAL_LANGUAGES = setOf("en", "ja", "ko", "zh", "zh-hk")
+    }
+}
+
+@Serializable
+data class ComickAltTitle(
+    val title: String? = null,
+    val lang: String? = null,
+)
+// KNS <--
 
 @Serializable
 data class ComickPerson(

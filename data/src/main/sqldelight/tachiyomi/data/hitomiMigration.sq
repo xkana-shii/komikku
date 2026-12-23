@@ -654,7 +654,21 @@ SET
     user_status = coalesce(
         user_status,
         (SELECT D.user_status FROM manga D WHERE D.id = :dropId)
+    ),
+    -- KNS -->
+    user_alt_titles = coalesce(
+        CASE WHEN user_alt_titles NOT IN ('', '[]', '{}') THEN user_alt_titles END,
+        (
+            SELECT CASE WHEN D.user_alt_titles NOT IN ('', '[]', '{}') THEN D.user_alt_titles END
+            FROM manga D WHERE D.id = :dropId
+        ),
+        user_alt_titles
+    ),
+    user_score = coalesce(
+        user_score,
+        (SELECT D.user_score FROM manga D WHERE D.id = :dropId)
     )
+    -- KNS <--
 WHERE id = :keepId;
 
 getPendingHistoryDeletionsBySources:

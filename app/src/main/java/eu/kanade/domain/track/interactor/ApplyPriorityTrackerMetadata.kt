@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.autofillTags
 import eu.kanade.tachiyomi.data.track.model.hasAutofillData
+import eu.kanade.tachiyomi.data.track.model.mergeAutofillAltTitles
 import eu.kanade.tachiyomi.data.track.model.mergeAutofillTags
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -143,6 +144,15 @@ class ApplyPriorityTrackerMetadata(
                 description = text(metadata.description, manga.ogDescription, current.description),
                 genre = tags,
                 status = status,
+                altTitles = metadata.altTitles?.ifEmpty { null }?.let { fetched ->
+                    mergeAutofillAltTitles(manga.altTitles, fetched, metadata.title ?: manga.title)
+                        .takeIf { it.isNotEmpty() && it != manga.ogAltTitles }
+                } ?: current.altTitles,
+                score = if (metadata.score != null) {
+                    metadata.score.takeIf { it != manga.ogRating?.score }
+                } else {
+                    current.score
+                },
             )
         }
     }

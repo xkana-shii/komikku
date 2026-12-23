@@ -61,6 +61,10 @@ class CustomInfoJsonToDbMigration(
                         description = mangaJson.description,
                         genre = mangaJson.genre,
                         status = mangaJson.status?.takeUnless { it == 0L },
+                        // KNS --> the file never held these
+                        altTitles = null,
+                        score = null,
+                        // KNS <--
                     )
                 }
             }
