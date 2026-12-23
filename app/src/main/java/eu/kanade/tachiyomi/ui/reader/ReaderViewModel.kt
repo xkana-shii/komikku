@@ -469,12 +469,19 @@ class ReaderViewModel(
                     this
                 }
             }
-            .toReaderChapters(manga)
+            .toReaderChapters(manga, mangaMap)
     }
 
-    private fun List<Chapter>.toReaderChapters(manga: Manga): List<ReaderChapter> {
+    private fun List<Chapter>.toReaderChapters(
+        manga: Manga,
+        // KNS -->
+        mangaMap: Map<Long, Manga>?,
+        // KNS <--
+    ): List<ReaderChapter> {
         val now = Clock.System.now()
-        val readable = map { downloadManager.isChapterReadable(it, manga, now) }
+        // KNS -->
+        val readable = map { downloadManager.isChapterReadable(it, mangaMap?.get(it.mangaId) ?: manga, now) }
+        // KNS <--
         return mapIndexed { index, chapter ->
             ReaderChapter(
                 loadedChapter = chapter,

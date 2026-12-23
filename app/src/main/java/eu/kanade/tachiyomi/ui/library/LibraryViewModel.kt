@@ -965,7 +965,12 @@ class LibraryViewModel(
                 }
             // KUN <--
             val downloadCounts = downloadManager.getDownloadCounts(libraryManga.map { it.manga })
-            val unreadCounts = getLibraryUnreadCounts.count(libraryManga, lockedUnreadChapters)
+            // KNS --> a locked chapter hidden by a blacklist or Smart Merge isn't counted, downloaded or not
+            val visibleLockedChapters = lockedUnreadChapters.filter { chapter ->
+                libraryVisibleCounts.visibleChapters(chapter.mangaId)?.any { it.id == chapter.id } ?: true
+            }
+            val unreadCounts = getLibraryUnreadCounts.count(libraryManga, visibleLockedChapters)
+            // KNS <--
             libraryManga.map { manga ->
                 // SY -->
                 val downloadCount = if (manga.manga.source == MERGED_SOURCE_ID) {

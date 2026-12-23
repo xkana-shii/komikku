@@ -7,12 +7,14 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.chapterUrlBlacklistKey
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import kotlin.time.Instant
 
 // KNS -->
 /** Acceptance scenarios 9 and 26: library counts follow the visible chapters, recomputed selectively. */
@@ -72,6 +74,26 @@ class LibraryVisibleCountsTest {
 
         counts.visibleChapters(1)?.map { it.id } shouldBe listOf(1L, 2L)
         counts.visibleChapters(2) shouldBe null
+    }
+
+    @Test
+    fun `only locked chapters that are shown are left out of the unread count`() = runBlocking<Unit> {
+        coEvery { chapterRepository.getChaptersByMangaIds(any()) } returns listOf(
+            chapter(1, mangaId = 1, number = 1.0),
+            chapter(2, mangaId = 1, number = 2.0).copy(contentAccess = ContentAccess.Locked),
+            chapter(4, mangaId = 1, number = 3.0).copy(contentAccess = ContentAccess.Locked),
+            chapter(5, mangaId = 1, number = 4.0)
+                .copy(contentAccess = ContentAccess.Scheduled(Instant.fromEpochMilliseconds(1))),
+        )
+        val entry = item(1, manga(1, blacklist = listOf(chapterUrlBlacklistKey("/4"))), total = 4)
+            .copy(readCount = 0, lockedUnreadCount = 2)
+
+        val result = counts.apply(listOf(entry), globalSmartMerge = false).single()
+
+        // 4 is hidden, 2 is locked, and 5 has been freed
+        result.totalChapters shouldBe 3
+        result.lockedUnreadCount shouldBe 1
+        result.unreadCount shouldBe 2
     }
 
     @Test

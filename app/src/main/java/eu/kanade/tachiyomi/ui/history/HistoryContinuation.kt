@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.history
 
 import dev.zacsweers.metro.Inject
+import eu.kanade.domain.chapter.interactor.GetFirstReadableChapter
 import kotlinx.coroutines.ensureActive
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.interactor.GetNextChapters
@@ -14,7 +15,8 @@ import kotlin.coroutines.coroutineContext
  *
  * A manga resumes its last chapter when that one is unfinished, otherwise its next unread chapter
  * under the manga's chapter rules (filters, blacklist, Smart Merge, merged sources, E-Hentai versions).
- * Read chapters are never reopened; a manga with nothing left is passed over, and only when every
+ * Read chapters are never reopened, nor are chapters opened that their source still locks and that aren't
+ * downloaded; a manga with nothing left is passed over, and only when every
  * manga is exhausted is there nothing to open. Nothing is written while searching.
  *
  * Manga whose (visibility-aware) counts say every chapter is read and whose last chapter is read are
@@ -24,6 +26,7 @@ import kotlin.coroutines.coroutineContext
 @Inject
 class HistoryContinuation(
     private val getNextChapters: GetNextChapters,
+    private val getFirstReadableChapter: GetFirstReadableChapter,
 ) {
     suspend fun find(history: List<HistoryWithRelations>): Chapter? {
         for (entry in history) {
@@ -32,7 +35,7 @@ class HistoryContinuation(
             val next = runCatching {
                 getNextChapters.await(entry.mangaId, entry.chapterId, onlyUnread = false)
             }.getOrNull() ?: continue
-            next.firstOrNull { !it.read }?.let { return it }
+            getFirstReadableChapter.await(next.filterNot { it.read })?.let { return it }
         }
         return null
     }

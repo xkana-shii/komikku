@@ -20,7 +20,9 @@ fun List<Chapter>.getNextUnread(
 ): Chapter? {
     // KNS -->
     val now = Clock.System.now()
-    val isNext = { chapter: Chapter -> !chapter.read && downloadManager.isChapterReadable(chapter, manga, now) }
+    val isNext = { chapter: Chapter ->
+        !chapter.read && downloadManager.isChapterReadable(chapter, mergedManga[chapter.mangaId] ?: manga, now)
+    }
     // KNS <--
     return applyFilters(manga, downloadManager/* SY --> */, mergedManga/* SY <-- */).let { chapters ->
         // SY -->

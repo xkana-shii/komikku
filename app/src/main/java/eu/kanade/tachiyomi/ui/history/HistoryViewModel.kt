@@ -11,13 +11,13 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.core.util.insertSeparators
+import eu.kanade.domain.chapter.interactor.GetFirstReadableChapter
 import eu.kanade.domain.manga.interactor.CheckDuplicateLibraryManga
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.sync.SyncStateBumper
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.presentation.history.HistoryUiModel
 import eu.kanade.tachiyomi.data.cache.CoverCache
-import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.removeCovers
@@ -69,7 +69,6 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.source.service.SourceManager
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -87,7 +86,7 @@ class HistoryViewModel(
     // KNS <--
     private val getManga: GetManga,
     private val getNextChapters: GetNextChapters,
-    private val downloadManager: DownloadManager,
+    private val getFirstReadableChapter: GetFirstReadableChapter,
     private val libraryPreferences: LibraryPreferences,
     private val removeHistory: RemoveHistory,
     private val setMangaCategories: SetMangaCategories,
@@ -253,7 +252,7 @@ class HistoryViewModel(
     fun getNextChapterForManga(mangaId: Long, chapterId: Long) {
         viewModelScope.launch {
             val nextChapters = getNextChapters.await(mangaId, chapterId, onlyUnread = false)
-            val readableChapter = nextChapters.firstReadable()
+            val readableChapter = getFirstReadableChapter.await(nextChapters)
             val blockingChapter = nextChapters.firstOrNull()
             if (readableChapter == null && blockingChapter != null) {
                 val manga = getManga.await(mangaId) ?: return@launch
@@ -262,12 +261,6 @@ class HistoryViewModel(
                 _events.send(Event.OpenChapter(readableChapter))
             }
         }
-    }
-
-    private suspend fun List<Chapter>.firstReadable(): Chapter? {
-        val manga = firstOrNull()?.let { getManga.await(it.mangaId) } ?: return null
-        val now = Clock.System.now()
-        return firstOrNull { downloadManager.isChapterReadable(it, manga, now) }
     }
 
     // KMK -->

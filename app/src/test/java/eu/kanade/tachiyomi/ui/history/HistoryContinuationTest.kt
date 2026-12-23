@@ -1,21 +1,38 @@
 package eu.kanade.tachiyomi.ui.history
 
+import eu.kanade.domain.chapter.interactor.GetFirstReadableChapter
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.model.HistoryWithRelations
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
 import kotlin.time.Instant
 
 // KNS -->
 class HistoryContinuationTest {
     private val getNextChapters = mockk<GetNextChapters>()
-    private val subject = HistoryContinuation(getNextChapters)
+    private val getManga = mockk<GetManga> {
+        coEvery { await(any<Long>()) } answers { Manga.create().copy(id = firstArg(), ogTitle = "Title") }
+    }
+    private val downloadedChapterIds = mutableSetOf<Long>()
+    private val downloadManager = mockk<DownloadManager> {
+        every { isChapterReadable(any(), any(), any()) } answers {
+            val chapter = firstArg<Chapter>()
+            // Downloads are looked up under the chapter's own entry
+            chapter.id in downloadedChapterIds && secondArg<Manga>().id == chapter.mangaId
+        }
+    }
+    private val subject = HistoryContinuation(getNextChapters, GetFirstReadableChapter(getManga, downloadManager))
 
     @Test
     fun `an unfinished latest chapter is resumed`() = runTest {
@@ -50,6 +67,20 @@ class HistoryContinuationTest {
 
         subject.find(history)?.id shouldBe 3001L
         coVerify(exactly = 0) { getNextChapters.await(301, any<Long>(), any()) }
+    }
+
+    @Test
+    fun `chapters that are still locked are passed over unless downloaded`() = runTest {
+        val locked = chapter(11, 1, read = false).copy(contentAccess = ContentAccess.Locked)
+        // From another member of a merged entry
+        val lockedToo = chapter(12, 3, read = false).copy(contentAccess = ContentAccess.Locked)
+        coEvery { getNextChapters.await(1, 10, false) } returns listOf(locked, lockedToo)
+        coEvery { getNextChapters.await(2, 20, false) } returns listOf(chapter(21, 2, read = false))
+        val history = listOf(entry(1, 10, read = true, unread = 2), entry(2, 20, read = true, unread = 1))
+
+        subject.find(history)?.id shouldBe 21L
+        downloadedChapterIds += 12
+        subject.find(history)?.id shouldBe 12L
     }
 
     @Test

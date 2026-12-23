@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import exh.source.MERGED_SOURCE_ID
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.model.VisibleChapterStats
 import tachiyomi.domain.chapter.model.filterChapterVisibility
 import tachiyomi.domain.chapter.model.matchesLanguageFilter
@@ -13,6 +14,7 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.repository.MangaRepository
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 // KNS -->
@@ -37,6 +39,7 @@ class LibraryVisibleCounts(
         val readCount: Long,
         val bookmarkCount: Long,
         val bookmarkReadCount: Long,
+        val lockedUnreadCount: Long,
         val latestUpload: Instant?,
         val chapterFetchedAt: Instant?,
         val blacklist: List<String>,
@@ -45,7 +48,13 @@ class LibraryVisibleCounts(
         val smartMerge: Boolean,
     )
 
-    private data class Cached(val key: Key, val stats: VisibleChapterStats, val visible: List<Chapter>)
+    private data class Cached(
+        val key: Key,
+        val stats: VisibleChapterStats,
+        val visible: List<Chapter>,
+        /** The access of the visible unread chapters that aren't plainly open, checked against the time later. */
+        val unreadAccess: List<ContentAccess>,
+    )
 
     private val cache = ConcurrentHashMap<Long, Cached>()
 
@@ -62,7 +71,7 @@ class LibraryVisibleCounts(
             if (manga.blacklistedChapters.isEmpty() && !smartMerge) return@mapNotNull null
             item.id to Key(
                 item.totalChapters, item.readCount, item.bookmarkCount, item.bookmarkReadCount,
-                item.latestUpload, item.chapterFetchedAt,
+                item.lockedUnreadCount, item.latestUpload, item.chapterFetchedAt,
                 manga.blacklistedChapters, manga.scanlatorPriority, manga.scanlatorRangeRules, smartMerge,
             )
         }.toMap()
@@ -97,17 +106,23 @@ class LibraryVisibleCounts(
                     key = key,
                     stats = visible.visibleChapterStats(),
                     visible = if (item.manga.source == MERGED_SOURCE_ID) emptyList() else visible,
+                    unreadAccess = visible.filterNot { it.read }
+                        .map { it.contentAccess }
+                        .filter { it is ContentAccess.Locked || it is ContentAccess.Scheduled },
                 )
             }
         }
 
+        val now = Clock.System.now()
         return library.map { item ->
-            val stats = cache[item.id]?.takeIf { keys[item.id] == it.key }?.stats ?: return@map item
+            val cached = cache[item.id]?.takeIf { keys[item.id] == it.key } ?: return@map item
+            val stats = cached.stats
             item.copy(
                 totalChapters = stats.total,
                 readCount = stats.read,
                 bookmarkCount = stats.bookmarked,
                 bookmarkReadCount = stats.bookmarkedRead,
+                lockedUnreadCount = cached.unreadAccess.count { it.isLockedAt(now) }.toLong(),
             )
         }
     }

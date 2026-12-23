@@ -242,7 +242,9 @@ class DownloadManager(
      */
     fun isChapterReadable(chapter: Chapter, manga: Manga, now: Instant): Boolean {
         if (!chapter.contentAccess.isLockedAt(now)) return true
-        return isChapterDownloaded(chapter.name, chapter.scanlator, chapter.url, manga.title, manga.source)
+        // KNS --> downloads are filed under the source's title, not a custom one
+        return isChapterDownloaded(chapter.name, chapter.scanlator, chapter.url, manga.ogTitle, manga.source)
+        // KNS <--
     }
 
     /**
