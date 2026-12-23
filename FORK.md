@@ -131,8 +131,8 @@ divergences:
 
 ## Inherited from Komi-kun: still divergent from Mihon (do not port blindly)
 
-- **Injekt is not fully removed.** Mihon keeps Injekt in ~32 files; this fork keeps it in ~51
-  Komikku/SY/KMK files (extension-facing sources, the SyncYomi/connections stacks, abstract
+- **Injekt is not fully removed.** Mihon #4179 (no Injekt outside the extension API) is ported,
+  trackers included, but this fork still uses it in ~30 Komikku/SY/KMK files (extension-facing sources, the SyncYomi/connections stacks, abstract
   services, static objects, and `open` ViewModels with fork subclasses) bridged from the Metro graph
   via `mihon/app/di/injekt/KMKMetroInteropModule.kt`. Converting those is a redesign, not a
   mechanical move. New code should prefer Metro constructor injection.

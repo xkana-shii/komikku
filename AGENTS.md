@@ -232,6 +232,11 @@ services); use `@Provides`/`@Binds`/`@ContributesBinding` for interface or third
 `@AssistedFactory`. Code that still uses Injekt resolves through the bridge in
 `mihon/app/di/injekt/KMKMetroInteropModule.kt`; new code should use constructor injection.
 
+**Trackers** – Each tracker is a Metro singleton that takes `TrackerDependencies` (Mihon #4179); don't look dependencies
+up through Injekt or `appGraph` in them. Trackers that a source can list ids for also implement `TrackerUrlResolver`
+and contribute it with `@ContributesIntoSet`; sites that aren't trackers here (Anime-Planet, Novel Updates) have a
+resolver class of their own.
+
 **UI & navigation** – Serializable `NavKey` routes are registered in `mihon/core/navigation/AppNavGraph.kt`;
 the tracking sheet has its own entry provider in `ui/manga/track/TrackInfoDialog.kt`. Destinations are
 Compose functions in `eu.kanade.tachiyomi.ui.*` and `eu.kanade.presentation.*`; `NavigatorDisplay`
