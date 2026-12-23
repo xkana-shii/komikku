@@ -275,6 +275,18 @@ deleteDropExcludedScanlators:
 DELETE FROM excluded_scanlator
 WHERE manga_id = :dropId;
 
+-- KNS -->
+mergeIncludedLanguages:
+INSERT OR IGNORE INTO included_language(manga_id, language)
+SELECT :keepId, language
+FROM included_language
+WHERE manga_id = :dropId;
+
+deleteDropIncludedLanguages:
+DELETE FROM included_language
+WHERE manga_id = :dropId;
+-- KNS <--
+
 mergeMangaCategories:
 INSERT OR IGNORE INTO manga_category(manga_id, category_id, last_modified_at)
 SELECT :keepId, category_id, last_modified_at

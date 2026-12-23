@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.history
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.ensureActive
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.matchesLanguageFilter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.chapter.service.ChapterVisibility
 import tachiyomi.domain.history.model.HistoryWithRelations
@@ -58,9 +59,13 @@ class HistoryVisibleCounts(
             // Excluded scanlators are left out first, as the chapter list and the History query do; otherwise
             // Smart Merge could pick an excluded release as the visible one and report it unread.
             val excluded = mangaRepository.getExcludedScanlatorsByMangaIds(ids)
+            val included = mangaRepository.getIncludedLanguagesByMangaIds(ids)
             chunk.forEach { manga ->
                 val excludedScanlators = excluded[manga.id].orEmpty().toSet()
-                val listed = chapters[manga.id].orEmpty().filterNot { it.scanlator in excludedScanlators }
+                val includedLanguages = included[manga.id].orEmpty().toSet()
+                val listed = chapters[manga.id].orEmpty()
+                    .filterNot { it.scanlator in excludedScanlators }
+                    .filter { it.matchesLanguageFilter(includedLanguages) }
                 val visible = chapterVisibility.visibleChapters(manga, listed)
                     .filter { it.matchesBookmarkFilter(manga) }
                 cache[manga.id] = keys.getValue(manga.id) to (visible.size.toLong() to visible.count { it.read }.toLong())

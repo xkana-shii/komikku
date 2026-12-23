@@ -12,6 +12,9 @@ SELECT
     -- Joining history to every chapter is the slowest part of the query, and only entries with excluded
     -- scanlators need the chapters to leave theirs out
     CASE WHEN EXISTS (SELECT 0 FROM excluded_scanlator WHERE excluded_scanlator.manga_id = M.id)
+        -- KNS -->
+        OR EXISTS (SELECT 0 FROM included_language WHERE included_language.manga_id = M.id)
+        -- KNS <--
     THEN (
         SELECT max(history.read_at)
         FROM history
@@ -34,6 +37,16 @@ SELECT
                 )
             ) END
         ) = 1
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = chapter.manga_id)
+            OR chapter.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id = chapter.manga_id AND IL.language = chapter.remote_language
+            )
+        )
+        -- KNS <--
         -- KUN <--
     )
     ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
@@ -94,6 +107,16 @@ LEFT JOIN (
             )
         ) END
     ) = 1
+    -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+    AND (
+        NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = chapter.manga_id)
+        OR chapter.remote_language IS NULL
+        OR EXISTS (
+            SELECT 1 FROM included_language IL
+            WHERE IL.manga_id = chapter.manga_id AND IL.language = chapter.remote_language
+        )
+    )
+    -- KNS <--
     -- KUN <--
     GROUP BY chapter.manga_id
 ) AS C
@@ -121,6 +144,13 @@ SELECT
         ON ES.manga_id = ME2.manga_id
         WHERE ME2.merge_id = M.id
     )
+    -- KNS -->
+    OR EXISTS (
+        SELECT 1 FROM included_language AS IL
+        WHERE IL.manga_id = M.id
+        OR IL.manga_id IN (SELECT manga_id FROM merged_entry WHERE merge_id = M.id)
+    )
+    -- KNS <--
     THEN (
         SELECT max(history.read_at)
         FROM history
@@ -142,6 +172,16 @@ SELECT
                 )
             ) END
         ) = 1
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id IN (M.id, chapter.manga_id))
+            OR chapter.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id IN (M.id, chapter.manga_id) AND IL.language = chapter.remote_language
+            )
+        )
+        -- KNS <--
     )
     ELSE (
         SELECT max(history.read_at)
@@ -233,6 +273,16 @@ LEFT JOIN(
                 )
             ) END
         ) = 1
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id IN (ME.merge_id, chapter.manga_id))
+            OR chapter.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id IN (ME.merge_id, chapter.manga_id) AND IL.language = chapter.remote_language
+            )
+        )
+        -- KNS <--
     )
     -- KUN <--
     SELECT
@@ -310,6 +360,9 @@ SELECT
     C.latestUpload AS latestUpload,
     C.fetchedAt AS chapterFetchedAt,
     CASE WHEN EXISTS (SELECT 0 FROM excluded_scanlator WHERE excluded_scanlator.manga_id = M.id)
+        -- KNS -->
+        OR EXISTS (SELECT 0 FROM included_language WHERE included_language.manga_id = M.id)
+        -- KNS <--
     THEN (
         SELECT max(history.read_at)
         FROM history
@@ -331,6 +384,16 @@ SELECT
                 )
             ) END
         ) = 1
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = chapter.manga_id)
+            OR chapter.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id = chapter.manga_id AND IL.language = chapter.remote_language
+            )
+        )
+        -- KNS <--
     )
     ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
     END AS lastRead,
@@ -382,6 +445,16 @@ LEFT JOIN (
             )
         ) END
     ) = 1
+    -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+    AND (
+        NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = chapter.manga_id)
+        OR chapter.remote_language IS NULL
+        OR EXISTS (
+            SELECT 1 FROM included_language IL
+            WHERE IL.manga_id = chapter.manga_id AND IL.language = chapter.remote_language
+        )
+    )
+    -- KNS <--
     GROUP BY chapter.manga_id
 ) AS C
 ON M.id = C.manga_id
@@ -404,6 +477,13 @@ SELECT
         ON ES.manga_id = ME2.manga_id
         WHERE ME2.merge_id = M.id
     )
+    -- KNS -->
+    OR EXISTS (
+        SELECT 1 FROM included_language AS IL
+        WHERE IL.manga_id = M.id
+        OR IL.manga_id IN (SELECT manga_id FROM merged_entry WHERE merge_id = M.id)
+    )
+    -- KNS <--
     THEN (
         SELECT max(history.read_at)
         FROM history
@@ -425,6 +505,16 @@ SELECT
                 )
             ) END
         ) = 1
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id IN (M.id, chapter.manga_id))
+            OR chapter.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id IN (M.id, chapter.manga_id) AND IL.language = chapter.remote_language
+            )
+        )
+        -- KNS <--
     )
     ELSE (
         SELECT max(history.read_at)
@@ -508,6 +598,16 @@ LEFT JOIN(
                 )
             ) END
         ) = 1
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id IN (ME.merge_id, chapter.manga_id))
+            OR chapter.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id IN (ME.merge_id, chapter.manga_id) AND IL.language = chapter.remote_language
+            )
+        )
+        -- KNS <--
     )
     SELECT
         base.merge_id,

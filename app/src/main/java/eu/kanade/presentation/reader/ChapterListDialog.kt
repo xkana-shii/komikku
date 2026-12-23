@@ -123,6 +123,7 @@ fun ChapterListDialog(
                         },
                     readProgress = null,
                     scanlator = chapterItem.chapter.scanlator,
+                    language = null,
                     sourceName = null,
                     // KNS -->
                     contentAccess = chapterItem.chapter.contentAccess,

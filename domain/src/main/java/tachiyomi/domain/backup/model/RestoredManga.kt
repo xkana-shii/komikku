@@ -15,6 +15,7 @@ data class RestoredManga(
     val history: List<RestoredHistory>,
     val tracks: List<Track>,
     val excludedScanlators: List<String>,
+    val includedLanguages: List<String> = emptyList(),
     // KMK/SY -->
     val mergedEntries: List<RestoredMergedEntry> = emptyList(),
     val mergeSettings: RestoredMergeSettings? = null,

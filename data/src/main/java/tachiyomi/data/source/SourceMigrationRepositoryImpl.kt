@@ -257,6 +257,10 @@ class SourceMigrationRepositoryImpl(
 
         queries.mergeExcludedScanlators(keepId = keepId, dropId = dropId)
         queries.deleteDropExcludedScanlators(dropId = dropId)
+        // KNS -->
+        queries.mergeIncludedLanguages(keepId = keepId, dropId = dropId)
+        queries.deleteDropIncludedLanguages(dropId = dropId)
+        // KNS <--
 
         queries.mergeMangaCategories(keepId = keepId, dropId = dropId)
         queries.deleteDropMangaCategories(dropId = dropId)

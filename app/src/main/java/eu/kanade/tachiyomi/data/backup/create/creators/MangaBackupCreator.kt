@@ -49,6 +49,7 @@ class MangaBackupCreator(
         val mangaIds = mangas.map { it.id }
 
         val excludedScanlatorsByMangaId = mangaRepository.getExcludedScanlatorsByMangaIds(mangaIds)
+        val includedLanguagesByMangaId = mangaRepository.getIncludedLanguagesByMangaIds(mangaIds)
         // History is backed up by chapter URL, so it needs the chapters too
         val chaptersByMangaId = if (options.chapters || options.history) {
             // KMK: the chapter batch query predates this port and returns a flat list, so it is grouped here
@@ -108,6 +109,7 @@ class MangaBackupCreator(
             // SY <--
 
             mangaObject.excludedScanlators = excludedScanlatorsByMangaId[manga.id].orEmpty()
+            mangaObject.includedLanguages = includedLanguagesByMangaId[manga.id].orEmpty()
 
             // KNS -->
             mangaObject.scanlatorPriority = manga.scanlatorPriority

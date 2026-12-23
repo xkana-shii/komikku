@@ -103,7 +103,10 @@ private fun RestoredManga.hasInternalDuplicates(): Boolean =
         tracks.hasDuplicateKeys { it.trackerId } ||
         mergedEntries.hasDuplicateKeys { HitomiIdentity.normalizeIdentity(it.mangaSourceId, it.mangaUrl) } ||
         categoryIds.orEmpty().hasDuplicateKeys { it } ||
-        excludedScanlators.hasDuplicateKeys { it }
+        excludedScanlators.hasDuplicateKeys { it } ||
+        // KNS -->
+        includedLanguages.hasDuplicateKeys { it }
+// KNS <--
 
 private fun mergeRestoredGroup(
     identity: Pair<Long, String>,
@@ -139,6 +142,9 @@ private fun mergeRestoredGroup(
         history = mergeHistory(entries, canonicalSource, canonicalUrl),
         tracks = mergeTracks(entries, winner, canonicalSource, canonicalUrl),
         excludedScanlators = entries.flatMap { it.excludedScanlators }.distinct(),
+        // KNS -->
+        includedLanguages = entries.flatMap { it.includedLanguages }.distinct(),
+        // KNS <--
         mergedEntries = mergeMergedEntries(entries, winner, canonicalSource, canonicalUrl),
         mergeSettings = settings,
     )

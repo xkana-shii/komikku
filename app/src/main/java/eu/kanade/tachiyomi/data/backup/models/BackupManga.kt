@@ -96,6 +96,11 @@ class BackupManga(
     // 619 hideBlacklistedChapters (a per-manga view toggle) is not restored.
     /** Repeated fields cannot tell "unset" from "empty": this states that 614–616 are authoritative. */
     @ProtoNumber(620) var scanlatorSettingsPresent: Boolean = false,
+    /**
+     * The chapter language filter of Mihon #4480. That PR uses 128 but is not merged, so the number could still
+     * change; this fork writes its own.
+     */
+    @ProtoNumber(20000) var includedLanguages: List<String> = emptyList(),
     // KNS <--
 
     // SY specific values

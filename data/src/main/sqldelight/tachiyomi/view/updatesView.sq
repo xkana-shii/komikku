@@ -55,6 +55,16 @@ WITH merged_base AS MATERIALIZED (
     ON MP.id = MG.manga_id
     WHERE MP.source_id = 6969
     AND MP.user_favorite_at IS NOT NULL
+    -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+    AND (
+        NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id IN (ME.merge_id, chapter.manga_id))
+        OR chapter.remote_language IS NULL
+        OR EXISTS (
+            SELECT 1 FROM included_language IL
+            WHERE IL.manga_id IN (ME.merge_id, chapter.manga_id) AND IL.language = chapter.remote_language
+        )
+    )
+    -- KNS <--
 )
 -- KUN <--
 SELECT
@@ -105,6 +115,16 @@ WHERE manga.id = chapter.manga_id
 AND manga.user_favorite_at IS NOT NULL
 AND manga.source_id <> 6969
 AND chapter.state_date_fetch > manga.user_favorite_at
+-- KNS --> no included languages means every language; the check that needs no chapter column comes first
+AND (
+    NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = chapter.manga_id)
+    OR chapter.remote_language IS NULL
+    OR EXISTS (
+        SELECT 1 FROM included_language IL
+        WHERE IL.manga_id = chapter.manga_id AND IL.language = chapter.remote_language
+    )
+)
+-- KNS <--
 -- KUN -->
 UNION ALL
 -- KUN <--

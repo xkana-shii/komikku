@@ -54,6 +54,7 @@ class SyncChaptersBookmarkColorTest {
             shouldUpdateDbChapter = ShouldUpdateDbChapter(),
             updateManga = mockk(relaxed = true),
             getExcludedScanlators = mockk { coEvery { await(any()) } returns emptySet() },
+            getIncludedLanguages = mockk { coEvery { await(any()) } returns emptySet() },
             libraryPreferences = LibraryPreferences(store),
             syncPreferences = SyncPreferences(store),
             downloadPreferences = DownloadPreferences(store),

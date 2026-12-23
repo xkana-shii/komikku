@@ -465,6 +465,16 @@ SELECT
             ) END
         ) = 1
         -- KUN <--
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = C.manga_id)
+            OR C.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id = C.manga_id AND IL.language = C.remote_language
+            )
+        )
+        -- KNS <--
     ) AS chapter_count
 -- KUN -->
 FROM manga M INDEXED BY manga_user_favorite_at_index

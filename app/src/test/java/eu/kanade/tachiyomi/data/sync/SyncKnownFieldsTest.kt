@@ -39,6 +39,7 @@ class SyncKnownFieldsTest {
                 "smartScanlatorMergeOverride" to 618, "scanlatorSettingsPresent" to 620, "customTitle" to 800, "customArtist" to 801, "customAuthor" to 802,
                 "customDescription" to 804, "customGenre" to 805, "customInfoIncluded" to 10000,
                 "mergedMangaReferencesIncluded" to 10001, "mergeSettings" to 10002,
+                "includedLanguages" to 20000,
             ),
             mangaFieldNumbers(),
         )
@@ -49,7 +50,7 @@ class SyncKnownFieldsTest {
         assertEquals(
             "manga=1,2,3,4,5,6,7,8,9,13,14,16,17,18,100,101,103,104,105,106,107,108,109,110,111,112,113," +
                 "114,115,116,117,118,119,120,121,122,123,124,125,126,127,600,602,603,614,615,616,618,620,800,801,802,804,805," +
-                "10000,10001,10002",
+                "10000,10001,10002,20000",
             knownFieldsHeader(SyncSettings(), manga),
         )
     }
@@ -77,7 +78,7 @@ class SyncKnownFieldsTest {
         assertEquals(
             "manga=1,2,3,4,5,6,7,8,9,13,14,16,18,100,101,103,104,105,106,107,108,109,110,111,112,113," +
                 "114,115,116,117,118,119,120,121,122,123,124,125,126,127,600,602,603,614,615,616,618,620,800,801,802,804,805," +
-                "10000,10001,10002",
+                "10000,10001,10002,20000",
             knownFieldsHeader(SyncSettings(categories = false), manga),
         )
     }
@@ -86,7 +87,7 @@ class SyncKnownFieldsTest {
     fun `tracking and custom info turned off leave their fields out`() {
         assertEquals(
             "manga=1,2,3,4,5,6,7,8,9,13,14,16,17,100,101,103,104,105,106,107,108,109,110,111,112,113," +
-                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,600,614,615,616,618,620,10000,10001,10002",
+                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,600,614,615,616,618,620,10000,10001,10002,20000",
             knownFieldsHeader(SyncSettings(tracking = false, customInfo = false), manga),
         )
     }

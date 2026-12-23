@@ -55,6 +55,8 @@ interface ChapterRepository {
 
     fun getScanlatorsByMangaIdAsFlow(mangaId: Long): Flow<List<String>>
 
+    fun getLanguagesByMangaIdAsFlow(mangaId: Long): Flow<List<String>>
+
     // KNS -->
     /** Bookmark color values of each manga's bookmarked chapters (merged entries include their members'). */
     fun getBookmarkColorsByMangaAsFlow(): Flow<Map<Long, Set<Int>>>
@@ -86,5 +88,9 @@ interface ChapterRepository {
     suspend fun getScanlatorsByMergeId(mangaId: Long): List<String>
 
     fun getScanlatorsByMergeIdAsFlow(mangaId: Long): Flow<List<String>>
+
+    // KNS -->
+    fun getLanguagesByMergeIdAsFlow(mergeId: Long): Flow<List<String>>
+    // KNS <--
     // SY <--
 }

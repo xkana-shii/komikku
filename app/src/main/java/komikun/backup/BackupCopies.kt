@@ -33,6 +33,7 @@ internal fun BackupManga.copyForMutation(): BackupManga = BackupManga(
     lastModifiedAt = lastModifiedAt,
     favoriteModifiedAt = favoriteModifiedAt,
     excludedScanlators = excludedScanlators,
+    includedLanguages = includedLanguages,
     version = version,
     notes = notes,
     initialized = initialized,

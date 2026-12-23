@@ -31,6 +31,7 @@ class LibraryVisibleCountsTest {
 
     init {
         coEvery { mangaRepository.getExcludedScanlatorsByMangaIds(any()) } returns emptyMap()
+        coEvery { mangaRepository.getIncludedLanguagesByMangaIds(any()) } returns emptyMap()
         coEvery { chapterRepository.getChaptersByMangaIds(any()) } answers {
             val ids = firstArg<List<Long>>()
             chaptersOf1.filter { it.mangaId in ids }

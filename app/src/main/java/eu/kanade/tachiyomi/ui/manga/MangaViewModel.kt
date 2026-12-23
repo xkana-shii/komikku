@@ -33,12 +33,15 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.addOrRemove
 import eu.kanade.core.util.insertSeparators
+import eu.kanade.domain.chapter.interactor.GetAvailableLanguages
 import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.manga.interactor.GetExcludedScanlators
+import eu.kanade.domain.manga.interactor.GetIncludedLanguages
 import eu.kanade.domain.manga.interactor.GetPagePreviews
 import eu.kanade.domain.manga.interactor.GetSequelPrequel
 import eu.kanade.domain.manga.interactor.SetExcludedScanlators
+import eu.kanade.domain.manga.interactor.SetIncludedLanguages
 import eu.kanade.domain.manga.interactor.SmartSearchMerge
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.PagePreview
@@ -239,6 +242,9 @@ class MangaViewModel(
     private val getAvailableScanlators: GetAvailableScanlators,
     private val getExcludedScanlators: GetExcludedScanlators,
     private val setExcludedScanlators: SetExcludedScanlators,
+    private val getAvailableLanguages: GetAvailableLanguages,
+    private val getIncludedLanguages: GetIncludedLanguages,
+    private val setIncludedLanguages: SetIncludedLanguages,
     private val setMangaChapterFlags: SetMangaChapterFlags,
     private val setMangaDefaultChapterFlags: SetMangaDefaultChapterFlags,
     private val setReadStatus: SetReadStatus,
@@ -520,22 +526,35 @@ class MangaViewModel(
         )
     }
 
-    private val scanlators = combine(
+    private val chapterFilterOptions = combine(
         getAvailableScanlators.subscribe(mangaId).distinctUntilChanged(),
         getExcludedScanlators.subscribe(mangaId).distinctUntilChanged(),
+        getAvailableLanguages.subscribe(mangaId).distinctUntilChanged(),
+        getIncludedLanguages.subscribe(mangaId).distinctUntilChanged(),
         // SY -->
         flow { emit(getMangaAndChapters.awaitManga(mangaId).source) }
             .distinctUntilChanged()
             .flatMapLatest { source ->
                 if (source == MERGED_SOURCE_ID) {
-                    getAvailableScanlators.subscribeMerge(mangaId)
+                    // KNS --> a merge owns no chapters, so its languages come from its entries too
+                    combine(
+                        getAvailableScanlators.subscribeMerge(mangaId),
+                        getAvailableLanguages.subscribeMerge(mangaId),
+                        ::Pair,
+                    ).distinctUntilChanged()
+                    // KNS <--
                 } else {
-                    flowOf(emptySet())
+                    flowOf(emptySet<String>() to emptySet())
                 }
             },
         // SY <--
-    ) { mangaScanlators, excludedScanlators, mergeScanlators ->
-        (mangaScanlators + mergeScanlators) to excludedScanlators
+    ) { mangaScanlators, excludedScanlators, languages, includedLanguages, (mergeScanlators, mergeLanguages) ->
+        ChapterFilterOptions(
+            availableScanlators = mangaScanlators + mergeScanlators,
+            excludedScanlators = excludedScanlators,
+            availableLanguages = languages + mergeLanguages,
+            includedLanguages = includedLanguages,
+        )
     }
 
     private val trackers = flow {
@@ -641,7 +660,7 @@ class MangaViewModel(
 
     val state: StateFlow<State> = combine(
         mangaAndChapters,
-        scanlators,
+        chapterFilterOptions,
         trackers,
         combine(selectedChapterIds, queuedDownloadStates.pausedWhileUnsubscribed(), ::Pair),
         combine(dialog, isRefreshingData, uiExtras) { dialog, isRefreshingData, extras ->
@@ -649,7 +668,7 @@ class MangaViewModel(
         },
     ) {
             mangaAndChapters,
-            (availableScanlators, excludedScanlators),
+            chapterFilterOptions,
             (trackingCount, hasLoggedInTrackers),
             (selectedIds, downloads),
             (dialog, isRefreshingData, extras),
@@ -670,8 +689,10 @@ class MangaViewModel(
                     selected = selected,
                 )
             },
-            availableScanlators = availableScanlators,
-            excludedScanlators = excludedScanlators,
+            availableScanlators = chapterFilterOptions.availableScanlators,
+            excludedScanlators = chapterFilterOptions.excludedScanlators,
+            availableLanguages = chapterFilterOptions.availableLanguages,
+            includedLanguages = chapterFilterOptions.includedLanguages,
             trackingCount = trackingCount,
             hasLoggedInTrackers = hasLoggedInTrackers,
             isRefreshingData = isRefreshingData,
@@ -2292,6 +2313,19 @@ class MangaViewModel(
         }
     }
 
+    fun setIncludedLanguages(includedLanguages: Set<String>) {
+        viewModelScope.launch {
+            setIncludedLanguages.await(mangaId, includedLanguages)
+        }
+    }
+
+    private data class ChapterFilterOptions(
+        val availableScanlators: Set<String>,
+        val excludedScanlators: Set<String>,
+        val availableLanguages: Set<String>,
+        val includedLanguages: Set<String>,
+    )
+
     // SY -->
     fun showEditMangaInfoDialog() {
         val manga = successState?.manga ?: return
@@ -2360,6 +2394,8 @@ class MangaViewModel(
             val chapters: List<ChapterList.Item>,
             val availableScanlators: Set<String>,
             val excludedScanlators: Set<String>,
+            val availableLanguages: Set<String>,
+            val includedLanguages: Set<String>,
             val trackingCount: Int = 0,
             val hasLoggedInTrackers: Boolean = false,
             val isRefreshingData: Boolean = false,
@@ -2435,6 +2471,14 @@ class MangaViewModel(
                 // KMK <--
             }
 
+            val showChapterLanguage by lazy {
+                chapters.asSequence()
+                    .mapNotNull { it.chapter.language }
+                    .distinct()
+                    .take(2)
+                    .count() > 1
+            }
+
             val chapterThumbnailRatio by lazy {
                 val ratios = chapters.mapNotNull { it.chapter.thumbnail?.aspectRatio }.sorted()
                 ratios.getOrNull(ratios.size / 2)?.coerceIn(0.5, 2.0)?.toFloat() ?: 1f
@@ -2495,12 +2539,18 @@ class MangaViewModel(
             val scanlatorFilterActive: Boolean
                 get() = excludedScanlators.intersect(availableScanlators).isNotEmpty()
 
+            val languageFilterActive: Boolean
+                get() = includedLanguages.isNotEmpty()
+
+            val canFilterLanguages: Boolean
+                get() = availableLanguages.size > 1 || languageFilterActive
+
             val canFilterLocked: Boolean
                 get() = manga.lockedFilter != TriState.DISABLED ||
                     chapters.any { it.chapter.contentAccess != ContentAccess.Open }
 
             val filterActive: Boolean
-                get() = scanlatorFilterActive || manga.chaptersFiltered() ||
+                get() = scanlatorFilterActive || languageFilterActive || manga.chaptersFiltered() ||
                     // KNS -->
                     bookmarkColorFilter.isNotEmpty() || bookmarkColorFilterExclude.isNotEmpty()
             // KNS <--

@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,7 @@ import mihon.icons.materialsymbols.rounded.Lock
 import mihon.icons.materialsymbols.rounded.LockOpenRight
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import mihon.icons.materialsymbols.rounded.Schedule
+import mihon.icons.materialsymbols.rounded.Translate
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.Circle
 import tachiyomi.domain.chapter.model.BookmarkColor
@@ -70,6 +72,7 @@ fun MangaChapterListItem(
     // SY -->
     sourceName: String?,
     // SY <--
+    language: String?,
     contentAccess: ContentAccess,
     now: Instant,
     thumbnail: Any?,
@@ -221,51 +224,51 @@ fun MangaChapterListItem(
                     )
                 }
 
-                Row {
-                    val subtitleStyle = MaterialTheme.typography.bodySmall
-                        .merge(
-                            color = LocalContentColor.current
-                                .copy(alpha = if (read) DISABLED_ALPHA else SECONDARY_ALPHA),
+                val subtitleStyle = MaterialTheme.typography.bodySmall
+                    .merge(
+                        color = LocalContentColor.current
+                            .copy(alpha = if (read) DISABLED_ALPHA else SECONDARY_ALPHA),
+                    )
+                ProvideTextStyle(value = subtitleStyle) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (language != null) {
+                            Pill(
+                                text = language,
+                                style = MaterialTheme.typography.labelSmall,
+                                icon = MaterialSymbols.Rounded.Translate,
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .alpha(emphasis),
+                            )
+                        }
+                        val subtitleParts = listOfNotNull(
+                            date?.let { SubtitlePart(it) },
+                            readProgress?.let { progress ->
+                                SubtitlePart(
+                                    text = progress,
+                                    color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
+                                )
+                            },
+                            // SY -->
+                            sourceName?.let { SubtitlePart(it) },
+                            // SY <--
+                            scanlator?.let { SubtitlePart(it) },
                         )
-                    ProvideTextStyle(value = subtitleStyle) {
-                        if (date != null) {
-                            Text(
-                                text = date,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (readProgress != null ||
-                                scanlator != null/* SY --> */ ||
-                                sourceName != null/* SY <-- */
-                            ) {
-                                DotSeparatorText()
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            subtitleParts.forEachIndexed { index, part ->
+                                if (index > 0) {
+                                    DotSeparatorText()
+                                }
+                                Text(
+                                    text = part.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = part.color,
+                                )
                             }
-                        }
-                        if (readProgress != null) {
-                            Text(
-                                text = readProgress,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
-                            )
-                            if (scanlator != null/* SY --> */ || sourceName != null/* SY <-- */) DotSeparatorText()
-                        }
-                        // SY -->
-                        if (sourceName != null) {
-                            Text(
-                                text = sourceName,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (scanlator != null) DotSeparatorText()
-                        }
-                        // SY <--
-                        if (scanlator != null) {
-                            Text(
-                                text = scanlator,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
@@ -289,6 +292,11 @@ fun MangaChapterListItem(
         }
     }
 }
+
+private data class SubtitlePart(
+    val text: String,
+    val color: Color = Color.Unspecified,
+)
 
 /** The lock, unlocked or wait mark before a chapter's title. Shows nothing once a scheduled chapter is free. */
 @Composable

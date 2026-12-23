@@ -279,6 +279,12 @@ class ChapterRepositoryImpl(
             .awaitAsOne()
     }
 
+    override fun getLanguagesByMangaIdAsFlow(mangaId: Long): Flow<List<String>> {
+        return database.chapterQueries
+            .getLanguagesByMangaId(mangaId)
+            .subscribeToList()
+    }
+
     override suspend fun getScanlatorsByMangaId(mangaId: Long): List<String> {
         return database.chapterQueries
             .getScanlatorsByMangaId(mangaId)
@@ -420,6 +426,14 @@ class ChapterRepositoryImpl(
             )
             .subscribeToList()
     }
+
+    // KNS -->
+    override fun getLanguagesByMergeIdAsFlow(mergeId: Long): Flow<List<String>> {
+        return database.chapterQueries
+            .getLanguagesByMergeId(mergeId)
+            .subscribeToList()
+    }
+    // KNS <--
 
     override suspend fun getScanlatorsByMergeId(mangaId: Long): List<String> {
         return database.chapterQueries

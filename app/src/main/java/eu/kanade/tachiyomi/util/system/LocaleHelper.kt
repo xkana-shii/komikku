@@ -59,7 +59,7 @@ object LocaleHelper {
         return Locale.forLanguageTag(normalizedLang).displayName
     }
 
-    fun getShortDisplayName(lang: String?): String {
+    fun getShortDisplayName(lang: String?, uppercase: Boolean = false): String {
         return when (lang) {
             null -> ""
             "es-419" -> "es-la"
@@ -67,6 +67,7 @@ object LocaleHelper {
             "zh-TW" -> "zh-hant"
             else -> lang
         }
+            .let { if (uppercase) it.uppercase(Locale.ENGLISH) else it }
     }
 
     /**

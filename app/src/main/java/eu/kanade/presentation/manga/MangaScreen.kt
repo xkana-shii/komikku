@@ -106,6 +106,7 @@ import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
 import eu.kanade.tachiyomi.ui.manga.PagePreviewState
+import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import exh.metadata.MetadataUtil
 import exh.source.MERGED_SOURCE_ID
@@ -881,6 +882,7 @@ private fun MangaScreenSmallImpl(
                         onChapterSelected = onChapterSelected,
                         onChapterSwipe = onChapterSwipe,
                         thumbnailRatio = state.chapterThumbnailRatio,
+                        showLanguage = state.showChapterLanguage,
                         onChapterInfoClicked = onChapterInfoClicked,
                     )
                 }
@@ -1345,6 +1347,7 @@ private fun MangaScreenLargeImpl(
                                 onChapterSelected = onChapterSelected,
                                 onChapterSwipe = onChapterSwipe,
                                 thumbnailRatio = state.chapterThumbnailRatio,
+                                showLanguage = state.showChapterLanguage,
                                 onChapterInfoClicked = onChapterInfoClicked,
                             )
                         }
@@ -1434,6 +1437,7 @@ private fun LazyListScope.sharedChapterItems(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
     thumbnailRatio: Float,
+    showLanguage: Boolean,
     onChapterInfoClicked: (Chapter) -> Unit,
 ) {
     items(
@@ -1497,6 +1501,9 @@ private fun LazyListScope.sharedChapterItems(
                     // SY -->
                     sourceName = item.sourceName,
                     // SY <--
+                    language = item.chapter.language
+                        ?.takeIf { showLanguage }
+                        ?.let { LocaleHelper.getShortDisplayName(it, uppercase = true) },
                     // KNS -->
                     contentAccess = item.chapter.contentAccess,
                     now = now,

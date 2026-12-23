@@ -292,6 +292,13 @@ class RestoreRepositoryImpl(
         )
         // KUN <--
         // KNS -->
+        restoreIncludedLanguages(
+            manga,
+            entry.includedLanguages,
+            isSync,
+            incomingIsNewerOrEqual,
+            incomingIsStrictlyNewer,
+        )
         entry.forkState?.let { restoreForkState(manga, it, isSync, incomingIsNewerOrEqual, incomingIsStrictlyNewer) }
         // KNS <--
         // SY -->
@@ -1284,6 +1291,34 @@ class RestoreRepositoryImpl(
             }
         }
     }
+
+    // KNS -->
+    /** The language filter, under the same rules as [restoreExcludedScanlators]. */
+    private suspend fun restoreIncludedLanguages(
+        manga: Manga,
+        includedLanguages: List<String>,
+        isSync: Boolean,
+        incomingIsNewerOrEqual: Boolean,
+        incomingIsStrictlyNewer: Boolean,
+    ) {
+        val incoming = includedLanguages.toSet()
+        val replaces = isSync && if (incoming.isEmpty()) incomingIsStrictlyNewer else incomingIsNewerOrEqual
+        if (incoming.isEmpty() && !replaces) return
+        val existing = database.included_languageQueries
+            .getIncludedLanguagesByMangaId(manga.id)
+            .awaitAsList()
+            .toSet()
+        val toAdd = incoming - existing
+        val toRemove = if (replaces) existing - incoming else emptySet()
+        if (toAdd.isEmpty() && toRemove.isEmpty()) return
+        database.transaction {
+            if (toRemove.isNotEmpty()) {
+                database.included_languageQueries.remove(manga.id, toRemove)
+            }
+            toAdd.forEach { database.included_languageQueries.insert(manga.id, it) }
+        }
+    }
+    // KNS <--
 
     // KUN -->
     private suspend fun replaceExcludedScanlators(

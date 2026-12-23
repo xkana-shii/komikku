@@ -24,6 +24,7 @@ class HistoryVisibleCountsTest {
     private val mangas = mutableMapOf<Long, Manga>()
     private val mangaRepository = mockk<MangaRepository> {
         coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap()
+        coEvery { getIncludedLanguagesByMangaIds(any()) } returns emptyMap()
         coEvery { getMangaByIds(any()) } coAnswers { firstArg<List<Long>>().mapNotNull { mangas[it] } }
     }
     private val chapterRepository = mockk<ChapterRepository>()

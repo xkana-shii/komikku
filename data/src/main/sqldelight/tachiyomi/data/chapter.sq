@@ -56,7 +56,12 @@ CREATE INDEX chapter_manga_id_last_modified_at_index ON chapter(manga_id, last_m
 -- stays on the covering index instead of the table. The state_date_fetch variant lets the updates
 -- feed and per-manga date range lookups seek by date.
 CREATE INDEX chapter_manga_id_stats_index
-    ON chapter(manga_id, user_read, user_bookmark, remote_date_upload, state_date_fetch);
+    ON chapter(
+        manga_id, user_read, user_bookmark, remote_date_upload, state_date_fetch,
+        -- KNS --> the library counts read these for locked and language-filtered chapters
+        remote_content_access, remote_unlock_at, remote_language
+        -- KNS <--
+    );
 CREATE INDEX chapter_manga_id_state_date_fetch_index
     ON chapter(manga_id, state_date_fetch);
 -- Tombstone sweep pages a manga's chapters by (remote_url) and needs last_modified_at.
@@ -148,6 +153,16 @@ AND (
             ) END
         ) = 1
         -- KUN <--
+        -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+        AND (
+            NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = C.manga_id)
+            OR C.remote_language IS NULL
+            OR EXISTS (
+                SELECT 1 FROM included_language IL
+                WHERE IL.manga_id = C.manga_id AND IL.language = C.remote_language
+            )
+        )
+        -- KNS <--
         AND ((M.user_chapter_flags & :bookmarkUnmask) = 0 OR C.user_bookmark = 0)
         AND ((M.user_chapter_flags & :bookmarkMask) = 0 OR C.user_bookmark = 1)
     )
@@ -172,6 +187,15 @@ AND EXISTS (
     JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
     WHERE EC.id = C.id
     AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+)
+-- No included languages means every language; the check that needs no chapter column comes first
+AND (
+    NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id = C.manga_id)
+    OR C.remote_language IS NULL
+    OR EXISTS (
+        SELECT 1 FROM included_language IL
+        WHERE IL.manga_id = C.manga_id AND IL.language = C.remote_language
+    )
 );
 -- KNS <--
 
@@ -239,6 +263,12 @@ SELECT
 FROM chapter
 WHERE manga_id = :mangaId;
 -- KUN <--
+
+getLanguagesByMangaId:
+SELECT DISTINCT remote_language
+FROM chapter
+WHERE manga_id = :mangaId
+AND remote_language IS NOT NULL;
 
 getScanlatorsByMangaId:
 SELECT DISTINCT remote_scanlators
@@ -381,6 +411,16 @@ base AS (
                 ) END
             ) = 1
             -- KUN <--
+            -- KNS --> no included languages means every language; the check that needs no chapter column comes first
+            AND (
+                NOT EXISTS (SELECT 1 FROM included_language IL WHERE IL.manga_id IN (:mangaId, C.manga_id))
+                OR C.remote_language IS NULL
+                OR EXISTS (
+                    SELECT 1 FROM included_language IL
+                    WHERE IL.manga_id IN (:mangaId, C.manga_id) AND IL.language = C.remote_language
+                )
+            )
+            -- KNS <--
             AND ((MA.user_chapter_flags & :bookmarkUnmask) = 0 OR C.user_bookmark = 0)
             AND ((MA.user_chapter_flags & :bookmarkMask) = 0 OR C.user_bookmark = 1)
         )
@@ -429,6 +469,16 @@ OR (sort_mode.value = 3 AND B.manga_id = (
 ))
 -- chapter_priority first so PRIORITY mode comes back interleaved by source priority
 ORDER BY B.chapter_priority, B.manga_id, B.remote_order;
+
+-- KNS -->
+getLanguagesByMergeId:
+SELECT DISTINCT chapter.remote_language
+FROM merged_entry
+JOIN chapter
+ON chapter.manga_id = merged_entry.manga_id
+WHERE merged_entry.merge_id = :mergeId
+AND chapter.remote_language IS NOT NULL;
+-- KNS <--
 
 getScanlatorsByMergeId:
 SELECT DISTINCT remote_scanlators

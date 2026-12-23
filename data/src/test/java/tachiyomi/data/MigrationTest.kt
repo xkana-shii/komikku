@@ -721,7 +721,7 @@ class MigrationTest {
                 ).await()
 
                 Database.Schema.migrate(driver, 78L, Database.Schema.version).await()
-                Database.Schema.version shouldBe 80L
+                Database.Schema.version shouldBe 81L
 
                 driver.viewExists("libraryView") shouldBe true
                 driver.viewExists("nonLibraryView") shouldBe true
@@ -745,7 +745,16 @@ class MigrationTest {
                 driver.scalarString("SELECT excludedScanlator FROM updatesView WHERE chapterId = 3002") shouldBe null
 
                 val expectedIndexColumns = mapOf(
-                    "chapter_manga_id_stats_index" to listOf("manga_id", "user_read", "user_bookmark", "remote_date_upload", "state_date_fetch"),
+                    "chapter_manga_id_stats_index" to listOf(
+                        "manga_id",
+                        "user_read",
+                        "user_bookmark",
+                        "remote_date_upload",
+                        "state_date_fetch",
+                        "remote_content_access",
+                        "remote_unlock_at",
+                        "remote_language",
+                    ),
                     "chapter_manga_id_state_date_fetch_index" to listOf("manga_id", "state_date_fetch"),
                     "chapter_manga_id_remote_url_last_modified_at_index" to listOf("manga_id", "remote_url", "last_modified_at"),
                     "history_manga_id_read_at_id_index" to listOf("manga_id", "read_at", "id"),

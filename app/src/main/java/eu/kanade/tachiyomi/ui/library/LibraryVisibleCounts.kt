@@ -6,6 +6,7 @@ import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.VisibleChapterStats
 import tachiyomi.domain.chapter.model.filterChapterVisibility
+import tachiyomi.domain.chapter.model.matchesLanguageFilter
 import tachiyomi.domain.chapter.model.smartScanlatorMergeEnabled
 import tachiyomi.domain.chapter.model.visibleChapterStats
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -75,10 +76,15 @@ class LibraryVisibleCounts(
                 val ids = regular.map { it.id }
                 if (ids.isNotEmpty()) {
                     val excluded = mangaRepository.getExcludedScanlatorsByMangaIds(ids)
+                    val included = mangaRepository.getIncludedLanguagesByMangaIds(ids)
                     val grouped = chapterRepository.getChaptersByMangaIds(ids).groupBy { it.mangaId }
                     ids.forEach { id ->
                         val excludedScanlators = excluded[id].orEmpty().toSet()
-                        put(id, grouped[id].orEmpty().filterNot { it.scanlator in excludedScanlators })
+                        val includedLanguages = included[id].orEmpty().toSet()
+                        val listed = grouped[id].orEmpty()
+                            .filterNot { it.scanlator in excludedScanlators }
+                            .filter { it.matchesLanguageFilter(includedLanguages) }
+                        put(id, listed)
                     }
                 }
                 merged.forEach { put(it.id, getMergedChaptersByMangaId.await(it.id, applyFilter = true)) }

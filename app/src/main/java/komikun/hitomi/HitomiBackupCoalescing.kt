@@ -111,7 +111,10 @@ private fun BackupManga.hasInternalDuplicates(): Boolean =
         categories.hasDuplicateKeys { it } ||
         mergedEntries.hasDuplicateKeys { HitomiIdentity.normalizeIdentity(it.mangaSourceId, it.mangaUrl) } ||
         tracking.hasDuplicateKeys { it.syncId } ||
-        excludedScanlators.hasDuplicateKeys { it }
+        excludedScanlators.hasDuplicateKeys { it } ||
+        // KNS -->
+        includedLanguages.hasDuplicateKeys { it }
+// KNS <--
 
 /**
  * A 128-bit fingerprint of a Hitomi entry's normalized identity, used by the restore metadata
@@ -190,6 +193,7 @@ private fun mergeHitomiGroup(
         categories = entries.flatMap { it.categories }.distinct(),
         tracking = mergeTracking(entries, winner, canonicalSource, canonicalUrl),
         excludedScanlators = entries.flatMap { it.excludedScanlators }.distinct(),
+        includedLanguages = entries.flatMap { it.includedLanguages }.distinct(),
         mergedEntries = mergeMergedEntries(entries, winner, canonicalSource, canonicalUrl),
         mergeSettings = settings,
         favorite = library.favorite,
@@ -416,6 +420,7 @@ private fun BackupManga.shallowNormalizedCopy(
     lastModifiedAt = lastModifiedAt,
     favoriteModifiedAt = favoriteModifiedAt,
     excludedScanlators = excludedScanlators,
+    includedLanguages = includedLanguages,
     version = version,
     notes = notes,
     initialized = initialized,
@@ -464,6 +469,7 @@ private fun BackupManga.mergedCopy(
     categories: List<Long>,
     tracking: List<BackupTracking>,
     excludedScanlators: List<String>,
+    includedLanguages: List<String>,
     mergedEntries: List<BackupMergedEntry>,
     mergeSettings: BackupMergeSettings?,
     favorite: Boolean,
@@ -492,6 +498,7 @@ private fun BackupManga.mergedCopy(
     lastModifiedAt = lastModifiedAt,
     favoriteModifiedAt = favoriteModifiedAt,
     excludedScanlators = excludedScanlators.toList(),
+    includedLanguages = includedLanguages.toList(),
     version = version,
     notes = notes,
     initialized = initialized,

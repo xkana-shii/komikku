@@ -58,6 +58,7 @@ import eu.kanade.presentation.manga.MangaScreen
 import eu.kanade.presentation.manga.components.ChapterInfoSheet
 import eu.kanade.presentation.manga.components.ClearMangaDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
+import eu.kanade.presentation.manga.components.LanguageFilterDialog
 import eu.kanade.presentation.manga.components.MangaAboutSheet
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.ScanlatorPreferencesDialog
@@ -584,6 +585,17 @@ fun MangaDetailContent(
         // KMK <--
     )
 
+    var showLanguagesDialog by remember { mutableStateOf(false) }
+
+    if (showLanguagesDialog) {
+        LanguageFilterDialog(
+            availableLanguages = successState.availableLanguages,
+            includedLanguages = successState.includedLanguages,
+            onDismissRequest = { showLanguagesDialog = false },
+            onConfirm = viewModel::setIncludedLanguages,
+        )
+    }
+
     // KNS -->
     relatedTitle?.let { entry ->
         AlertDialog(
@@ -711,6 +723,8 @@ fun MangaDetailContent(
                 scope.launch { scanlatorPreferences = viewModel.loadScanlatorPreferences() }
             },
             // KNS <--
+            languageFilterActive = successState.languageFilterActive,
+            onLanguageFilterClicked = { showLanguagesDialog = true }.takeIf { successState.canFilterLanguages },
         )
         MangaViewModel.Dialog.AboutSheet -> MangaAboutSheet(
             manga = successState.manga,
