@@ -17,6 +17,7 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.MangaChapterListItem
+import eu.kanade.presentation.util.rememberNow
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterItem
@@ -102,6 +103,9 @@ fun ChapterListDialog(
                     downloaded -> Download.State.DOWNLOADED
                     else -> Download.State.NOT_DOWNLOADED
                 }
+                // KNS -->
+                val now by rememberNow()
+                // KNS <--
                 MangaChapterListItem(
                     title = chapterItem.chapter.name,
                     date = chapterItem.chapter.dateUpload
@@ -120,6 +124,10 @@ fun ChapterListDialog(
                     readProgress = null,
                     scanlator = chapterItem.chapter.scanlator,
                     sourceName = null,
+                    // KNS -->
+                    contentAccess = chapterItem.chapter.contentAccess,
+                    now = now,
+                    // KNS <--
                     // KUN -->
                     thumbnail = null,
                     thumbnailRatio = 1f,

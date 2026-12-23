@@ -721,7 +721,7 @@ class MigrationTest {
                 ).await()
 
                 Database.Schema.migrate(driver, 78L, Database.Schema.version).await()
-                Database.Schema.version shouldBe 79L
+                Database.Schema.version shouldBe 80L
 
                 driver.viewExists("libraryView") shouldBe true
                 driver.viewExists("nonLibraryView") shouldBe true

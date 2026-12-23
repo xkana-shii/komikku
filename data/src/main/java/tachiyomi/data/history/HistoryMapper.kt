@@ -1,5 +1,6 @@
 package tachiyomi.data.history
 
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.model.toChapterNumber
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryWithRelations
@@ -29,6 +30,10 @@ object HistoryMapper {
         isFavorite: Boolean,
         coverLastModified: Instant?,
         chapterNumber: String?,
+        // KNS -->
+        contentAccess: Long,
+        unlockAt: Instant?,
+        // KNS <--
         // KMK -->
         read: Boolean,
         lastPageRead: Int,
@@ -50,6 +55,9 @@ object HistoryMapper {
         userTitle = userTitle,
         // SY <--
         chapterNumber = chapterNumber.toChapterNumber(),
+        // KNS -->
+        contentAccess = ContentAccess.of(contentAccess.toInt(), unlockAt),
+        // KNS <--
         // KMK -->
         read = read,
         lastPageRead = lastPageRead,

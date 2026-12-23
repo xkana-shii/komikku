@@ -699,6 +699,7 @@ fun MangaDetailContent(
             bookmarkColorFilterExclude = successState.bookmarkColorFilterExclude,
             onBookmarkColorFilterChanged = viewModel::setBookmarkColorFilter,
             // KNS <--
+            onLockedFilterChanged = viewModel::setLockedFilter.takeIf { successState.canFilterLocked },
             onSortModeChanged = viewModel::setSorting,
             onDisplayModeChanged = viewModel::setDisplayMode,
             onChapterThumbnailChanged = viewModel::setChapterThumbnail,

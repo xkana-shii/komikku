@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.manga.components.ChapterAccessMark
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadIndicator
 import eu.kanade.presentation.manga.components.DotSeparatorText
@@ -53,6 +54,7 @@ import eu.kanade.presentation.manga.components.getSwipeAction
 import eu.kanade.presentation.manga.components.swipeActionThreshold
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.presentation.util.relativeTimeSpanString
+import eu.kanade.presentation.util.rememberNow
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
@@ -71,6 +73,7 @@ import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
+import kotlin.time.Instant
 
 internal fun LazyListScope.updatesLastUpdatedItem(
     lastUpdated: Long,
@@ -150,6 +153,9 @@ internal fun LazyListScope.updatesUiItems(
             }
             is UpdatesUiModel.Item -> {
                 val updatesItem = item.item
+                // KNS -->
+                val now by rememberNow()
+                // KNS <--
                 // KMK -->
                 val isLeader = item is UpdatesUiModel.Leader
                 val isExpanded = expandedState.contains(updatesItem.update.groupByDateAndManga())
@@ -163,6 +169,9 @@ internal fun LazyListScope.updatesUiItems(
                     UpdatesUiItem(
                         modifier = Modifier.animateItemFastScroll(),
                         update = updatesItem.update,
+                        // KNS -->
+                        now = now,
+                        // KNS <--
                         selected = updatesItem.selected,
                         readProgress = updatesItem.update.lastPageRead
                             .takeIf {
@@ -235,6 +244,7 @@ internal fun LazyListScope.updatesUiItems(
 @Composable
 private fun UpdatesUiItem(
     update: UpdatesWithRelations,
+    now: Instant,
     selected: Boolean,
     readProgress: String?,
     onClick: () -> Unit,
@@ -412,6 +422,16 @@ private fun UpdatesUiItem(
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                     }
+                    // KNS -->
+                    ChapterAccessMark(
+                        contentAccess = update.contentAccess,
+                        now = now,
+                        modifier = Modifier
+                            .padding(end = 2.dp)
+                            .sizeIn(maxHeight = with(LocalDensity.current) { textHeight.toDp() - 2.dp }),
+                        tint = LocalContentColor.current.copy(alpha = textAlpha),
+                    )
+                    // KNS <--
                     Text(
                         text = update.chapterName,
                         maxLines = 1,

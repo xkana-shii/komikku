@@ -49,6 +49,9 @@ class SetMangaDefaultChapterFlags(
             unreadFilter = filterChapterByRead.get(),
             downloadedFilter = filterChapterByDownloaded.get(),
             bookmarkedFilter = filterChapterByBookmarked.get(),
+            // KNS -->
+            lockedFilter = filterChapterByLocked.get(),
+            // KNS <--
             sortingMode = sortChapterBySourceOrNumber.get(),
             sortingDirection = sortChapterByAscendingOrDescending.get(),
             displayMode = displayChapterByNameOrNumber.get(),

@@ -1,6 +1,7 @@
 package eu.kanade.presentation.history.components
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
 import kotlin.time.Instant
 
@@ -14,6 +15,9 @@ internal class HistoryWithRelationsProvider : PreviewParameterProvider<HistoryWi
         ogTitle = "Test Title",
         // SY <--
         chapterNumber = 10.2,
+        // KNS -->
+        contentAccess = ContentAccess.Open,
+        // KNS <--
         // KMK -->
         read = true,
         lastPageRead = 5,
@@ -39,6 +43,9 @@ internal class HistoryWithRelationsProvider : PreviewParameterProvider<HistoryWi
         ogTitle = "Test Title",
         // SY <--
         chapterNumber = 10.2,
+        // KNS -->
+        contentAccess = ContentAccess.Open,
+        // KNS <--
         // KMK -->
         read = false,
         lastPageRead = 5,
@@ -64,6 +71,9 @@ internal class HistoryWithRelationsProvider : PreviewParameterProvider<HistoryWi
         ogTitle = "Test Title",
         // SY <--
         chapterNumber = -2.0,
+        // KNS -->
+        contentAccess = ContentAccess.Open,
+        // KNS <--
         // KMK -->
         read = true,
         lastPageRead = 5,

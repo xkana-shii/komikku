@@ -9,6 +9,10 @@ SELECT
     manga.user_favorite_at IS NOT NULL AS favorite,
     manga.state_cover_last_modified AS coverLastModified,
     chapter.remote_number AS chapterNumber,
+    -- KNS -->
+    chapter.remote_content_access AS contentAccess,
+    chapter.remote_unlock_at AS unlockAt,
+    -- KNS <--
     -- KMK -->
     manga.user_chapter_flags AS chapterFlags,
     chapter.user_read AS read,
@@ -104,6 +108,10 @@ SELECT
     historyView.favorite AS favorite,
     historyView.coverLastModified AS coverLastModified,
     historyView.chapterNumber AS chapterNumber,
+    -- KNS -->
+    historyView.contentAccess AS contentAccess,
+    historyView.unlockAt AS unlockAt,
+    -- KNS <--
     -- KMK -->
     historyView.read AS read,
     historyView.lastPageRead AS lastPageRead,

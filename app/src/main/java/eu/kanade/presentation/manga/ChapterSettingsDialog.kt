@@ -53,6 +53,7 @@ fun ChapterSettingsDialog(
     onDownloadFilterChanged: (TriState) -> Unit,
     onUnreadFilterChanged: (TriState) -> Unit,
     onBookmarkedFilterChanged: (TriState) -> Unit,
+    onLockedFilterChanged: ((TriState) -> Unit)?,
     scanlatorFilterActive: Boolean,
     onScanlatorFilterClicked: () -> Unit,
     onSortModeChanged: (Long) -> Unit,
@@ -117,6 +118,8 @@ fun ChapterSettingsDialog(
                         onUnreadFilterChanged = onUnreadFilterChanged,
                         bookmarkedFilter = manga?.bookmarkedFilter ?: TriState.DISABLED,
                         onBookmarkedFilterChanged = onBookmarkedFilterChanged,
+                        lockedFilter = manga?.lockedFilter ?: TriState.DISABLED,
+                        onLockedFilterChanged = onLockedFilterChanged,
                         scanlatorFilterActive = scanlatorFilterActive,
                         onScanlatorFilterClicked = onScanlatorFilterClicked,
                         onBookmarkColorEdit = onBookmarkColorFilterChanged?.let { { showColorFilter = true } },
@@ -162,6 +165,8 @@ private fun ColumnScope.FilterPage(
     onUnreadFilterChanged: (TriState) -> Unit,
     bookmarkedFilter: TriState,
     onBookmarkedFilterChanged: (TriState) -> Unit,
+    lockedFilter: TriState,
+    onLockedFilterChanged: ((TriState) -> Unit)?,
     scanlatorFilterActive: Boolean,
     onScanlatorFilterClicked: () -> Unit,
     onBookmarkColorEdit: (() -> Unit)?,
@@ -187,6 +192,14 @@ private fun ColumnScope.FilterPage(
             state = bookmarkedFilter,
             onBookmarkedClick = onBookmarkedFilterChanged,
             onEditClick = onBookmarkColorEdit,
+        )
+    }
+    // KNS -->
+    if (onLockedFilterChanged != null) {
+        TriStateItem(
+            label = stringResource(MR.strings.chapter_locked),
+            state = lockedFilter,
+            onClick = onLockedFilterChanged,
         )
     }
     ScanlatorFilterItem(

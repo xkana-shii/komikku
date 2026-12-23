@@ -6,6 +6,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.MangaCover
 import kotlin.random.Random
@@ -112,6 +113,9 @@ class HistoryviewModelStateProvider : PreviewParameterProvider<HistoryViewModel.
                     ogTitle = "Test Title",
                     // SY <--
                     chapterNumber = Random.nextDouble(),
+                    // KNS -->
+                    contentAccess = ContentAccess.Open,
+                    // KNS <--
                     // KMK -->
                     read = Random.nextBoolean(),
                     lastPageRead = Random.nextInt(1, 10),

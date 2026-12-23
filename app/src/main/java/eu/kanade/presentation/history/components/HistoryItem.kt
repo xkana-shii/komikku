@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -14,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,12 +28,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.manga.components.ChapterAccessMark
 import eu.kanade.presentation.manga.components.DotSeparatorText
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.manga.components.MangaCoverHide
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.formatChapterNumber
+import eu.kanade.presentation.util.rememberNow
 import eu.kanade.tachiyomi.util.lang.toTimestampString
 import exh.debug.DebugToggles
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -170,6 +174,9 @@ fun HistoryItem(
             val readAt = remember(timeFormatter, history.readAt) {
                 history.readAt?.toTimestampString(timeFormatter) ?: ""
             }
+            // KNS -->
+            val now by rememberNow()
+            // KNS <--
             // KMK -->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -186,6 +193,16 @@ fun HistoryItem(
                     )
                 }
                 // KMK <--
+                // KNS -->
+                ChapterAccessMark(
+                    contentAccess = history.contentAccess,
+                    now = now,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .size(16.dp),
+                    tint = LocalContentColor.current,
+                )
+                // KNS <--
                 Text(
                     text = if (history.chapterNumber > -1) {
                         stringResource(

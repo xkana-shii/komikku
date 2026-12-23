@@ -1,5 +1,6 @@
 package tachiyomi.domain.history.model
 
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.manga.model.MangaCover
 import kotlin.time.Instant
 
@@ -12,6 +13,7 @@ data class HistoryWithRelations(
     val userTitle: String? = null,
     // SY <--
     val chapterNumber: Double,
+    val contentAccess: ContentAccess = ContentAccess.Open,
     // KMK -->
     val read: Boolean,
     val lastPageRead: Int,

@@ -158,6 +158,7 @@ import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.model.ScanlatorRangeRule
 import tachiyomi.domain.chapter.model.chapterListVisibility
@@ -213,6 +214,7 @@ import kotlin.math.floor
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import androidx.compose.runtime.State as RuntimeState
 
 @AssistedInject
@@ -1995,6 +1997,20 @@ class MangaViewModel(
         }
     }
 
+    fun setLockedFilter(state: TriState) {
+        val manga = successState?.manga ?: return
+
+        val flag = when (state) {
+            TriState.DISABLED -> Manga.SHOW_ALL
+            TriState.ENABLED_IS -> Manga.CHAPTER_SHOW_LOCKED
+            TriState.ENABLED_NOT -> Manga.CHAPTER_SHOW_NOT_LOCKED
+        }
+
+        appScope.launch {
+            setMangaChapterFlags.awaitSetLockedFilter(manga, flag)
+        }
+    }
+
     /**
      * Sets the active display mode.
      * @param mode the mode to set.
@@ -2475,6 +2491,10 @@ class MangaViewModel(
             val scanlatorFilterActive: Boolean
                 get() = excludedScanlators.intersect(availableScanlators).isNotEmpty()
 
+            val canFilterLocked: Boolean
+                get() = manga.lockedFilter != TriState.DISABLED ||
+                    chapters.any { it.chapter.contentAccess != ContentAccess.Open }
+
             val filterActive: Boolean
                 get() = scanlatorFilterActive || manga.chaptersFiltered() ||
                     // KNS -->
@@ -2490,6 +2510,8 @@ class MangaViewModel(
                 val unreadFilter = manga.unreadFilter
                 val downloadedFilter = manga.downloadedFilter
                 val bookmarkedFilter = manga.bookmarkedFilter
+                val lockedFilter = manga.lockedFilter
+                val now = Clock.System.now()
                 val chapterSort = getChapterSort(manga)
                 return asSequence()
                     .filter { (chapter) -> applyFilter(unreadFilter) { !chapter.read } }
@@ -2508,6 +2530,7 @@ class MangaViewModel(
                     }
                     // KNS <--
                     .filter { applyFilter(downloadedFilter) { it.isDownloaded || isLocalManga } }
+                    .filter { applyFilter(lockedFilter) { !it.isReadableAt(now) } }
                     .sortedWith { (chapter1), (chapter2) -> chapterSort(chapter1, chapter2) }
             }
         }
@@ -2546,6 +2569,8 @@ sealed class ChapterList {
     ) : ChapterList() {
         val id = chapter.id
         val isDownloaded = downloadState == Download.State.DOWNLOADED
+
+        fun isReadableAt(now: Instant) = isDownloaded || !chapter.contentAccess.isLockedAt(now)
     }
 }
 

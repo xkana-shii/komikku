@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.model.toScanlator
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.updates.model.UpdatesWithRelations
@@ -100,6 +101,8 @@ class UpdatesRepositoryImpl(
         coverLastModified: Instant?,
         dateUpload: Instant?,
         dateFetch: Instant,
+        contentAccess: Long,
+        unlockAt: Instant?,
         excludedScanlator: String?,
         // SY -->
         userTitle: String?,
@@ -121,6 +124,7 @@ class UpdatesRepositoryImpl(
         bookmarkColor = bookmarkColor.toInt(),
         // KNS <--
         lastPageRead = lastPageRead,
+        contentAccess = ContentAccess.of(contentAccess.toInt(), unlockAt),
         sourceId = sourceId,
         dateFetch = dateFetch,
         coverData = MangaCover(

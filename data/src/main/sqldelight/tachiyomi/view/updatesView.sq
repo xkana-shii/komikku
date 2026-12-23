@@ -74,6 +74,10 @@ SELECT
     manga.state_cover_last_modified AS coverLastModified,
     chapter.remote_date_upload AS dateUpload,
     chapter.state_date_fetch AS dateFetch,
+    -- KNS -->
+    chapter.remote_content_access AS contentAccess,
+    chapter.remote_unlock_at AS unlockAt,
+    -- KNS <--
     -- Set when every scanlator the chapter names is excluded
     -- KUN -->
     CAST(
@@ -121,6 +125,10 @@ SELECT
     manga.state_cover_last_modified AS coverLastModified,
     chapter.remote_date_upload AS dateUpload,
     chapter.state_date_fetch AS dateFetch,
+    -- KNS -->
+    chapter.remote_content_access AS contentAccess,
+    chapter.remote_unlock_at AS unlockAt,
+    -- KNS <--
     -- Set when every scanlator the chapter names is excluded
     -- KUN -->
     CAST(
@@ -240,6 +248,9 @@ SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlators, chapterUrl, read, bookmark, bookmarkColor,
     -- KNS <--
     lastPageRead, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch,
+    -- KNS -->
+    contentAccess, unlockAt,
+    -- KNS <--
     excludedScanlator,
     -- SY -->
     userTitle, userThumbnailUrl
@@ -256,6 +267,9 @@ SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlators, chapterUrl, read, bookmark, bookmarkColor,
     -- KNS <--
     lastPageRead, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch,
+    -- KNS -->
+    contentAccess, unlockAt,
+    -- KNS <--
     excludedScanlator,
     -- SY -->
     userTitle, userThumbnailUrl
