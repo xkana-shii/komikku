@@ -130,6 +130,7 @@ import exh.source.isEhBasedSource
 import exh.util.defaultReaderType
 import exh.util.mangaType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -237,7 +238,11 @@ class ReaderActivity : BaseActivity() {
     private var readingModeToast: Toast? = null
     private val displayRefreshHost by lazy { DisplayRefreshHost(readerPreferences) }
 
-    private val musicPlayer by lazy { ReaderMusicPlayer(this, lifecycleScope, viewModel::getSource) }
+    private val musicPlayer by lazy { ReaderMusicPlayer(this, lifecycleScope) }
+
+    // KNS -->
+    private var musicPageJob: Job? = null
+    // KNS <--
 
     // KUN -->
     private val navigationOverlayState = ReaderNavigationOverlayState()
@@ -1572,11 +1577,17 @@ class ReaderActivity : BaseActivity() {
         }
         // SY <--
         viewModel.onPageSelected(page, /* SY --> */ currentPageText, hasExtraPage /* SY <-- */)
-        musicPlayer.onPageSelected(page)
+        // KNS --> the chapters of a merged entry come from different sources
+        musicPageJob?.cancel()
+        musicPageJob = lifecycleScope.launch { musicPlayer.onPageSelected(viewModel.getSource(page.chapter), page) }
+        // KNS <--
     }
 
     /** Called from the viewer when a chapter transition is selected instead of a page. */
     fun onTransitionSelected() {
+        // KNS -->
+        musicPageJob?.cancel()
+        // KNS <--
         musicPlayer.onTransitionSelected()
     }
 

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.service.ChapterBookmarks.Target
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.updates.model.UpdatesWithRelations
@@ -63,6 +64,7 @@ class ChapterBookmarksTest {
     fun `the manga screen, Updates and the reader build identical updates for one chapter`() {
         val chapter = Chapter.create().copy(id = 7, bookmark = true, bookmarkColor = 2)
         val update = UpdatesWithRelations(
+            contentAccess = ContentAccess.Open,
             mangaId = 1,
             ogMangaTitle = "",
             chapterId = 7,

@@ -13,7 +13,7 @@ data class HistoryWithRelations(
     val userTitle: String? = null,
     // SY <--
     val chapterNumber: Double,
-    val contentAccess: ContentAccess = ContentAccess.Open,
+    val contentAccess: ContentAccess,
     // KMK -->
     val read: Boolean,
     val lastPageRead: Int,

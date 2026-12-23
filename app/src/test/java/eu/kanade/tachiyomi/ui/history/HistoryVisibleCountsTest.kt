@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.ChapterVisibility
@@ -128,6 +129,7 @@ class HistoryVisibleCountsTest {
         Chapter.create().copy(id = id, mangaId = 1, url = "/$id", number = ChapterRecognition.fromDouble(number), read = read, scanlators = listOfNotNull(scanlator))
 
     private fun entry(mangaId: Long, total: Long, read: Long) = HistoryWithRelations(
+        contentAccess = ContentAccess.Open,
         id = mangaId,
         chapterId = mangaId,
         mangaId = mangaId,

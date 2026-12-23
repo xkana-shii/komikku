@@ -816,10 +816,10 @@ class LibraryViewModel(
                 }
                 LibrarySort.Type.UnreadCount -> when {
                     // Ensure unread content comes first
-                    manga1.libraryManga.unreadCount == manga2.libraryManga.unreadCount -> 0
-                    manga1.libraryManga.unreadCount == 0L -> if (sort.isAscending) 1 else -1
-                    manga2.libraryManga.unreadCount == 0L -> if (sort.isAscending) -1 else 1
-                    else -> manga1.libraryManga.unreadCount.compareTo(manga2.libraryManga.unreadCount)
+                    manga1.unreadCount == manga2.unreadCount -> 0
+                    manga1.unreadCount == 0L -> if (sort.isAscending) 1 else -1
+                    manga2.unreadCount == 0L -> if (sort.isAscending) -1 else 1
+                    else -> manga1.unreadCount.compareTo(manga2.unreadCount)
                 }
                 LibrarySort.Type.TotalChapters -> {
                     manga1.libraryManga.totalChapters.compareTo(manga2.libraryManga.totalChapters)
@@ -1089,7 +1089,7 @@ class LibraryViewModel(
         // SY -->
         val mergedManga = getMergedMangaById.await(manga.id).associateBy { it.id }
         // KNS --> merged entries are identified by their source, not their id
-        return if (manga.source == MERGED_SOURCE_ID) {
+        val chapters = if (manga.source == MERGED_SOURCE_ID) {
             // KNS <--
             getMergedChaptersByMangaId.await(manga.id, applyFilter = true)
         } else {
@@ -1097,9 +1097,18 @@ class LibraryViewModel(
         }
             // KNS -->
             .let { visibleChapters(manga, it) }
-            // KNS <--
-            .getNextUnread(manga, preferences.downloadedOnly.get(), downloadManager, mergedManga)
+        // KNS <--
         // SY <--
+        return withContext(Dispatchers.Default) {
+            chapters.getNextUnread(
+                manga,
+                preferences.downloadedOnly.get(),
+                downloadManager,
+                // SY -->
+                mergedManga,
+                // SY <--
+            )
+        }
     }
 
     /**

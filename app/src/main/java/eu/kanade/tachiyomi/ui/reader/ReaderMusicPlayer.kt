@@ -14,7 +14,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
-import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -31,16 +30,11 @@ import tachiyomi.core.common.util.system.logcat
 
 /** Plays the music of the selected page, switching tracks as the reader moves through them. */
 @OptIn(UnstableApi::class)
-class ReaderMusicPlayer(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    // KNS --> the chapters of a merged entry come from different sources
-    private val sourceOf: suspend (ReaderChapter) -> HttpSource?,
-    // KNS <--
-) {
+class ReaderMusicPlayer(private val context: Context, private val scope: CoroutineScope) {
 
     private var player: ExoPlayer? = null
 
+    private var selectedSource: HttpSource? = null
     private var selectedPage: ReaderPage? = null
     private var currentTrack: String? = null
     private var loadJob: Job? = null
@@ -48,20 +42,21 @@ class ReaderMusicPlayer(
     private var fadeJob: Job? = null
 
     // Tracks resolved ahead of the page that starts them, so the switch doesn't wait on the source
-    private val resolved = mutableMapOf<String, Deferred<RemoteTrack?>>()
+    private val resolved = mutableMapOf<String, Deferred<Request>>()
 
     var enabled = true
         set(value) {
             field = value
             val page = selectedPage
-            if (value && page != null) onPageSelected(page) else stop()
+            if (value && page != null) onPageSelected(selectedSource, page) else stop()
         }
 
-    fun onPageSelected(page: ReaderPage) {
+    fun onPageSelected(source: HttpSource?, page: ReaderPage) {
         if (page is InsertPage) return
+        selectedSource = source
         selectedPage = page
         if (!enabled) return
-        prefetchNextTrack(page)
+        if (source != null) prefetchNextTrack(source, page)
         val track = page.musicKey
         // Downloaded archives name their tracks the same in every chapter
         val trackId = track?.let { if (page.musicStream != null) "${page.chapter.chapter.id}/$it" else it }
@@ -73,7 +68,7 @@ class ReaderMusicPlayer(
             return
         }
         loadJob = scope.launch {
-            val mediaSource = createMediaSource(page, track)
+            val mediaSource = createMediaSource(source, page, track)
             if (mediaSource == null) {
                 fadeOut()
                 return@launch
@@ -125,14 +120,14 @@ class ReaderMusicPlayer(
             .build()
     }
 
-    private suspend fun createMediaSource(page: ReaderPage, track: String): MediaSource? {
+    private suspend fun createMediaSource(source: HttpSource?, page: ReaderPage, track: String): MediaSource? {
         val musicStream = page.musicStream
         val (factory: DataSource.Factory, uri) = when {
             musicStream != null -> StreamDataSource.Factory(musicStream) to track
             track.isLocal() -> DefaultDataSource.Factory(context) to track
-            else -> {
-                val remote = try {
-                    resolve(page).await()
+            source != null -> {
+                val request = try {
+                    resolve(source, page).await()
                     // KNS --> an extension's own cancellation or Error fails this track, not the reader
                 } catch (e: Throwable) {
                     currentCoroutineContext().ensureActive()
@@ -142,26 +137,22 @@ class ReaderMusicPlayer(
                 } finally {
                     resolved.remove(track)
                 }
-                if (remote == null) return null
-                val okHttp = OkHttpDataSource.Factory(remote.source.client)
-                    .setDefaultRequestProperties(remote.request.headers.toMap())
-                okHttp to remote.request.url.toString()
+                val okHttp = OkHttpDataSource.Factory(source.client)
+                    .setDefaultRequestProperties(request.headers.toMap())
+                okHttp to request.url.toString()
             }
+            else -> return null
         }
         return DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(uri))
     }
 
-    private class RemoteTrack(val source: HttpSource, val request: Request)
-
-    private fun resolve(page: ReaderPage): Deferred<RemoteTrack?> {
+    private fun resolve(source: HttpSource, page: ReaderPage): Deferred<Request> {
         return resolved.getOrPut(page.musicKey!!) {
-            scope.async(Dispatchers.IO) {
-                sourceOf(page.chapter)?.let { RemoteTrack(it, it.getMusicRequest(page)) }
-            }
+            scope.async(Dispatchers.IO) { source.getMusicRequest(page) }
         }
     }
 
-    private fun prefetchNextTrack(page: ReaderPage) {
+    private fun prefetchNextTrack(source: HttpSource, page: ReaderPage) {
         if (page.musicStream != null) return
         val pages = page.chapter.pages ?: return
         val nextTrack = pages.drop(page.index + 1)
@@ -169,7 +160,7 @@ class ReaderMusicPlayer(
             .firstOrNull { it.musicKey != null && it.musicKey != page.musicKey }
             ?: return
         if (nextTrack.musicKey!!.isLocal()) return
-        resolve(nextTrack)
+        resolve(source, nextTrack)
     }
 
     private fun fadeOut(): Job {

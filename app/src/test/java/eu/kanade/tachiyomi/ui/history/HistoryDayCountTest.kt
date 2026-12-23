@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.history
 import eu.kanade.presentation.history.HistoryUiModel
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.MangaCover
 import kotlin.time.Duration.Companion.days
@@ -29,6 +30,7 @@ class HistoryDayCountTest {
     }
 
     private fun history(chapterId: Long, mangaId: Long, readAt: Instant) = HistoryWithRelations(
+        contentAccess = ContentAccess.Open,
         id = chapterId,
         chapterId = chapterId,
         mangaId = mangaId,

@@ -73,7 +73,6 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
-import eu.kanade.tachiyomi.data.track.TrackerUrlResolvers
 import eu.kanade.tachiyomi.data.track.mdlist.MdList
 import eu.kanade.tachiyomi.source.PagePreviewSource
 import eu.kanade.tachiyomi.source.Source
@@ -205,6 +204,7 @@ import tachiyomi.domain.manga.model.SequelPrequelEntry
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.manga.model.toMangaUserInfoUpdate
+import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
@@ -260,6 +260,7 @@ class MangaViewModel(
     private val filterChaptersForDownload: FilterChaptersForDownload,
     private val updateMangaFromRemote: UpdateMangaFromRemote,
     private val sourceManager: SourceManager,
+    trackerUrlResolvers: Set<TrackerUrlResolver>,
     private val refreshTracks: RefreshTracks,
     private val coverCache: CoverCache,
     private val uiPreferences: UiPreferences,
@@ -384,9 +385,7 @@ class MangaViewModel(
 
     private val hideMissingChapters = libraryPreferences.hideMissingChapters.get()
 
-    // KNS -->
-    private val trackerUrlResolvers = TrackerUrlResolvers(trackerManager)
-    // KNS <--
+    private val urlResolversByTracker = trackerUrlResolvers.associateBy { it.mangaTracker }
 
     private var hasPromptedToAddBefore = false
 
@@ -532,9 +531,16 @@ class MangaViewModel(
             bookmarkColorFilter = colorFilters.first,
             bookmarkColorFilterExclude = colorFilters.second,
             // KNS <--
-            // KNS -->
-            trackerLinks = trackerUrlResolvers.linksFor(manga),
-            // KNS <--
+            trackerLinks = manga.trackers.mapNotNull { (tracker, remoteId) ->
+                urlResolversByTracker[tracker]?.let { resolver ->
+                    TrackerLink(
+                        name = resolver.name,
+                        logo = resolver.getLogo(),
+                        remoteId = remoteId,
+                        url = resolver.url(remoteId),
+                    )
+                }
+            },
         )
     }
 
@@ -694,9 +700,7 @@ class MangaViewModel(
             manga = mangaAndChapters.manga,
             source = mangaAndChapters.source,
             sourceName = mangaAndChapters.sourceName,
-            // KNS -->
             trackerLinks = mangaAndChapters.trackerLinks,
-            // KNS <--
             isFromSource = isFromSource,
             chapters = mangaAndChapters.chapters.map { item ->
                 val downloadState = downloads[item.id]
@@ -2391,9 +2395,7 @@ class MangaViewModel(
         val bookmarkColorFilter: Set<BookmarkColor>,
         val bookmarkColorFilterExclude: Set<BookmarkColor>,
         // KNS <--
-        // KNS -->
         val trackerLinks: List<TrackerLink>,
-        // KNS <--
     )
 
     // KMK/SY -->
@@ -2424,9 +2426,7 @@ class MangaViewModel(
             val manga: Manga,
             val source: Source,
             val sourceName: String,
-            // KNS -->
             val trackerLinks: List<TrackerLink>,
-            // KNS <--
             val isFromSource: Boolean,
             val chapters: List<ChapterList.Item>,
             val availableScanlators: Set<String>,

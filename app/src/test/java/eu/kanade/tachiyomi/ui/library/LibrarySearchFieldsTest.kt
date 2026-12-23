@@ -61,6 +61,7 @@ class LibrarySearchFieldsTest {
 
     private fun item(categories: List<Long>, status: Long = 0) = LibraryItem(
         libraryManga = LibraryManga(
+            lockedUnreadCount = 0,
             manga = Manga.create().copy(id = 1, ogStatus = status),
             categories = categories,
             totalChapters = 0,

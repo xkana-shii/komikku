@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.ChapterVisibility
@@ -61,6 +62,7 @@ class UpdatesVisibilityFilterTest {
     )
 
     private fun update(mangaId: Long, chapterId: Long) = UpdatesWithRelations(
+        contentAccess = ContentAccess.Open,
         mangaId = mangaId,
         ogMangaTitle = "M",
         chapterId = chapterId,

@@ -107,6 +107,7 @@ class LibraryVisibleCountsTest {
         Manga.create().copy(id = id, source = 1, blacklistedChapters = blacklist, smartMergeOverride = smartMerge)
 
     private fun item(id: Long, manga: Manga, total: Long) = LibraryManga(
+        lockedUnreadCount = 0,
         manga = manga,
         categories = emptyList(),
         totalChapters = total,

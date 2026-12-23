@@ -8,7 +8,7 @@ data class LibraryManga(
     val categories: List<Long>,
     val totalChapters: Long,
     val readCount: Long,
-    val lockedUnreadCount: Long = 0L,
+    val lockedUnreadCount: Long,
     val bookmarkCount: Long,
     // KMK -->
     val bookmarkReadCount: Long,

@@ -102,6 +102,7 @@ class HistoryContinuationTest {
         Chapter.create().copy(id = id, mangaId = mangaId, read = read)
 
     private fun entry(mangaId: Long, chapterId: Long, read: Boolean, unread: Long) = HistoryWithRelations(
+        contentAccess = ContentAccess.Open,
         id = chapterId,
         chapterId = chapterId,
         mangaId = mangaId,

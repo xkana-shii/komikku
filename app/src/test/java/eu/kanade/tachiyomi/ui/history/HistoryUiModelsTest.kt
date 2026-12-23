@@ -7,6 +7,7 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.MangaCover
 import java.util.TimeZone
@@ -124,6 +125,7 @@ class HistoryUiModelsTest {
 
     private fun history(id: Long, mangaId: Long, chapterId: Long, readAt: Instant?): HistoryWithRelations =
         HistoryWithRelations(
+            contentAccess = ContentAccess.Open,
             id = id,
             chapterId = chapterId,
             mangaId = mangaId,

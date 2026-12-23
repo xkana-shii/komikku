@@ -162,6 +162,7 @@ class LibrarySubcategoryCountTest {
 
     private fun item(id: Long, categoryIds: List<Long>) = LibraryItem(
         libraryManga = LibraryManga(
+            lockedUnreadCount = 0,
             manga = Manga.create().copy(id = id, favorite = true),
             categories = categoryIds,
             totalChapters = 0,

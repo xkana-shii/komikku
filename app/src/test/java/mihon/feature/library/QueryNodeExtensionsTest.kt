@@ -19,6 +19,7 @@ class QueryNodeExtensionsTest {
         val manga = Manga.create().copy(id = id, source = sourceId, ogTitle = title)
         return LibraryItem(
             libraryManga = LibraryManga(
+                lockedUnreadCount = 0,
                 manga = manga,
                 categories = listOf(0L),
                 totalChapters = 0L,
