@@ -56,6 +56,7 @@ class SetMangaDefaultChapterFlags(
             sortingDirection = sortChapterByAscendingOrDescending.get(),
             displayMode = displayChapterByNameOrNumber.get(),
             showChapterThumbnail = displayChapterThumbnail.get(),
+            showChapterStats = displayChapterStats.get(),
         )
     }
     // KUN <--

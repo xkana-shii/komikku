@@ -131,6 +131,7 @@ fun ChapterListDialog(
                     readable = true,
                     // KNS <--
                     // KUN -->
+                    stats = null,
                     thumbnail = null,
                     thumbnailRatio = 1f,
                     // KUN <--

@@ -114,6 +114,9 @@ data class Manga(
     val showChapterThumbnail: Boolean
         get() = chapterFlags and CHAPTER_THUMBNAIL_MASK != 0L
 
+    val showChapterStats: Boolean
+        get() = chapterFlags and CHAPTER_STATS_MASK != 0L
+
     val unreadFilterRaw: Long
         get() = chapterFlags and CHAPTER_UNREAD_MASK
 
@@ -182,6 +185,8 @@ data class Manga(
         const val CHAPTER_DISPLAY_MASK = 0x00100000L
 
         const val CHAPTER_THUMBNAIL_MASK = 0x00200000L
+
+        const val CHAPTER_STATS_MASK = 0x00400000L
 
         const val CHAPTER_SHOW_LOCKED = 0x00800000L
         const val CHAPTER_SHOW_NOT_LOCKED = 0x01000000L
