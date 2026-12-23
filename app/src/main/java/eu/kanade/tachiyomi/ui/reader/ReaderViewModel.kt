@@ -1234,17 +1234,19 @@ class ReaderViewModel(
     fun getMangaReadingMode(resolveDefault: Boolean = true): Int {
         val default = readerPreferences.defaultReadingMode.get()
         val manga = manga ?: return default
-        val readingMode = ReadingMode.fromPreference(manga.readingMode.toInt())
-        // SY -->
-        return when {
-            resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon.get() -> {
+        if (!resolveDefault) return manga.readingMode.toInt()
+        return ReadingMode.resolve(
+            manga.readingMode.toInt(),
+            default,
+            manga.preferredReadingMode,
+            // SY -->
+            tagMode = if (readerPreferences.useAutoWebtoon.get()) {
                 manga.defaultReaderType(manga.mangaType(sourceName = source?.name))
-                    ?: default
-            }
-            resolveDefault && readingMode == ReadingMode.DEFAULT -> default
-            else -> manga.readingMode.toInt()
-        }
-        // SY <--
+            } else {
+                null
+            },
+            // SY <--
+        ).flagValue
     }
 
     private var readingModeJob: Job? = null

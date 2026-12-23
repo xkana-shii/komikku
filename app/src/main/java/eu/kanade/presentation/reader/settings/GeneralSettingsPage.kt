@@ -66,7 +66,7 @@ internal fun GeneralPage(viewModel: ReaderSettingsViewModel) {
     val verticalNavigatorModes by viewModel.preferences.verticalNavigator.collectAsState()
 
     SettingsChipRow(MR.strings.pref_vertical_navigator) {
-        ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.forEach { mode ->
+        ReadingMode.entries.filter { it.type != null }.forEach { mode ->
             FilterChip(
                 selected = verticalNavigatorModes.contains(mode),
                 onClick = {

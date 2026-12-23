@@ -1385,7 +1385,10 @@ class ReaderActivity : BaseActivity() {
             readerPreferences.useAutoWebtoon.get() &&
             (manga?.readingMode?.toInt() ?: ReadingMode.DEFAULT.flagValue) == ReadingMode.DEFAULT.flagValue &&
             defaultReaderType != null &&
-            defaultReaderType == ReadingMode.WEBTOON.flagValue
+            defaultReaderType == ReadingMode.WEBTOON.flagValue &&
+            // KNS --> an Auto default follows the source's own suggestion before the tags
+            readingMode == ReadingMode.WEBTOON.flagValue
+            // KNS <--
         ) {
             readingModeToast?.cancel()
             readingModeToast = toast(SYMR.strings.eh_auto_webtoon_snack)
