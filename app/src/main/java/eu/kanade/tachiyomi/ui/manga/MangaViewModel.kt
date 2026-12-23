@@ -2185,6 +2185,7 @@ class MangaViewModel(
 
         // KNS -->
         data object AboutSheet : Dialog
+        data class ChapterInfo(val chapter: Chapter) : Dialog
         // KNS <--
     }
 
@@ -2224,6 +2225,10 @@ class MangaViewModel(
 
     fun showAboutSheet() {
         dialog.value = Dialog.AboutSheet
+    }
+
+    fun showChapterInfo(chapter: Chapter) {
+        dialog.value = Dialog.ChapterInfo(chapter)
     }
 
     fun showMigrateDialog(duplicate: Manga) {

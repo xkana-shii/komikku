@@ -55,6 +55,7 @@ import eu.kanade.presentation.manga.ChapterVisibilityActions
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
+import eu.kanade.presentation.manga.components.ChapterInfoSheet
 import eu.kanade.presentation.manga.components.ClearMangaDialog
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaAboutSheet
@@ -501,6 +502,7 @@ fun MangaDetailContent(
         onMultiBookmarkClicked = viewModel::bookmarkChapters,
         onMultiMarkAsReadClicked = viewModel::markChaptersRead,
         onMarkPreviousAsReadClicked = viewModel::markPreviousChapterRead,
+        onChapterInfoClicked = viewModel::showChapterInfo,
         onMultiDeleteClicked = viewModel::showDeleteChapterDialog,
         // KNS --> Keep blacklist and colored-bookmark actions wired to the migrated screen.
         chapterVisibilityActions = ChapterVisibilityActions(
@@ -712,6 +714,11 @@ fun MangaDetailContent(
         MangaViewModel.Dialog.AboutSheet -> MangaAboutSheet(
             manga = successState.manga,
             trackerLinks = successState.trackerLinks,
+            onDismissRequest = onDismissRequest,
+        )
+        is MangaViewModel.Dialog.ChapterInfo -> ChapterInfoSheet(
+            chapter = dialog.chapter,
+            source = successState.manga.source,
             onDismissRequest = onDismissRequest,
         )
         MangaViewModel.Dialog.FullCover -> {

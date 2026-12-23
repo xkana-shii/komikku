@@ -53,6 +53,7 @@ import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
+import kotlin.time.Instant
 
 @Composable
 fun MangaChapterListItem(
@@ -259,6 +260,16 @@ fun MangaChapterListItem(
                 onClick = { onDownloadClick?.invoke(it) },
             )
         }
+    }
+}
+
+@Composable
+internal fun unlockWaitText(unlockAt: Instant, now: Instant): String {
+    val wait = unlockAt - now
+    return when {
+        wait.inWholeDays > 0 -> stringResource(MR.strings.chapter_unlock_wait_days, wait.inWholeDays)
+        wait.inWholeHours > 0 -> stringResource(MR.strings.chapter_unlock_wait_hours, wait.inWholeHours)
+        else -> stringResource(MR.strings.chapter_unlock_wait_minutes, wait.inWholeMinutes.coerceAtLeast(1))
     }
 }
 
