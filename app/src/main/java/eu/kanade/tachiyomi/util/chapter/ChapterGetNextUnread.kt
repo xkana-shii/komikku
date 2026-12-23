@@ -13,6 +13,7 @@ import kotlin.time.Clock
  */
 fun List<Chapter>.getNextUnread(
     manga: Manga,
+    downloadedOnly: Boolean,
     downloadManager: DownloadManager,
     // SY -->
     mergedManga: Map<Long, Manga>,
@@ -24,7 +25,7 @@ fun List<Chapter>.getNextUnread(
         !chapter.read && downloadManager.isChapterReadable(chapter, mergedManga[chapter.mangaId] ?: manga, now)
     }
     // KNS <--
-    return applyFilters(manga, downloadManager/* SY --> */, mergedManga/* SY <-- */).let { chapters ->
+    return applyFilters(manga, downloadedOnly, downloadManager/* SY --> */, mergedManga/* SY <-- */).let { chapters ->
         // SY -->
         if (manga.isEhBasedManga()) {
             return@let if (manga.sortDescending()) {
@@ -45,12 +46,12 @@ fun List<Chapter>.getNextUnread(
 /**
  * Gets the next unread chapter that can be read now, with filters and sorting applied
  */
-fun List<ChapterList.Item>.getNextUnread(manga: Manga): Chapter? {
+fun List<ChapterList.Item>.getNextUnread(manga: Manga, downloadedOnly: Boolean): Chapter? {
     // KNS -->
     val now = Clock.System.now()
     val isNext = { item: ChapterList.Item -> !item.chapter.read && item.isReadableAt(now) }
     // KNS <--
-    return applyFilters(manga).let { chapters ->
+    return applyFilters(manga, downloadedOnly).let { chapters ->
         // SY -->
         if (manga.isEhBasedManga()) {
             return@let if (manga.sortDescending()) {

@@ -10,9 +10,11 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Instant
 import tachiyomi.domain.manga.model.Manga as DomainManga
 
-class MangaKeyer : Keyer<DomainManga> {
+class MangaKeyer(
+    private val coverCache: CoverCache,
+) : Keyer<DomainManga> {
     override fun key(data: DomainManga, options: Options): String {
-        return if (data.favorite && data.hasCustomCover()) {
+        return if (data.favorite && data.hasCustomCover(coverCache)) {
             "${data.id};${data.coverLastModified}"
         } else {
             // KUN -->

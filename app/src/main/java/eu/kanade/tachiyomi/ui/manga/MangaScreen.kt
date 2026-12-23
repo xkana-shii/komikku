@@ -45,7 +45,6 @@ import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.domain.manga.model.PagePreview
-import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
 import eu.kanade.presentation.browse.components.RemoveMangaDialog
@@ -68,7 +67,6 @@ import eu.kanade.presentation.more.settings.screen.SettingsTrackingScreen
 import eu.kanade.presentation.more.settings.screen.openSettings
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.source.getOrStubOrNull
 import eu.kanade.tachiyomi.source.isLocalOrStub
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -703,6 +701,7 @@ fun MangaDetailContent(
         MangaViewModel.Dialog.SettingsSheet -> ChapterSettingsDialog(
             onDismissRequest = onDismissRequest,
             manga = successState.manga,
+            downloadedOnly = successState.downloadedOnly,
             onDownloadFilterChanged = viewModel::setDownloadedFilter,
             onUnreadFilterChanged = viewModel::setUnreadFilter,
             onBookmarkedFilterChanged = viewModel::setBookmarkedFilter,
@@ -762,7 +761,7 @@ fun MangaDetailContent(
                 MangaCoverDialog(
                     manga = manga!!,
                     snackbarHostState = vm.snackbarHostState,
-                    isCustomCover = remember(manga) { manga!!.hasCustomCover() },
+                    isCustomCover = remember(manga) { vm.hasCustomCover() },
                     onShareClick = { vm.shareCover(context) },
                     onSaveClick = {
                         // KMK -->
@@ -823,7 +822,7 @@ fun MangaDetailContent(
                 // KMK -->
                 coverRatio = coverRatio,
                 // KMK <--
-                sourceName = successState.source.getNameForMangaInfo(),
+                sourceName = successState.sourceName,
                 mergedManga = successState.mergedData?.manga?.values?.toList()?.ifEmpty { null },
                 onDismissRequest = viewModel::dismissDialog,
                 onPositiveClick = viewModel::updateMangaInfo,

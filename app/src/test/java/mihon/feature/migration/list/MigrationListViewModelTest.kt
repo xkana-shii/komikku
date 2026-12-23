@@ -47,10 +47,6 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.InjektScope
-import uy.kohesive.injekt.api.addSingleton
-import uy.kohesive.injekt.registry.default.DefaultRegistrar
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
@@ -96,20 +92,10 @@ class MigrationListViewModelTest {
         coEvery { this@mockk(any<Source>(), any(), any(), any(), any(), any(), any()) } returns Result.failure(error)
     }
 
-    private lateinit var previousInjekt: InjektScope
-
     @BeforeEach
     fun setUp() {
         // viewModelScope runs on the main dispatcher
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        // Naming a title's source reads the source preferences from Injekt
-        previousInjekt = Injekt
-        Injekt = InjektScope(DefaultRegistrar()).apply {
-            addSingleton(sourcePreferences)
-            // KNS --> the fork's source names read the flag setting
-            addSingleton(UiPreferences(InMemoryPreferenceStore()))
-            // KNS <--
-        }
         // XLog isn't set up in unit tests, so logging a source's Error falls back to android.util.Log
         mockkStatic(Log::class)
         every { Log.getStackTraceString(any()) } returns ""
@@ -119,7 +105,6 @@ class MigrationListViewModelTest {
     @AfterEach
     fun tearDown() {
         unmockkStatic(Log::class)
-        Injekt = previousInjekt
         Dispatchers.resetMain()
     }
 
@@ -448,6 +433,7 @@ class MigrationListViewModelTest {
         // KUN -->
         titleFilterPreferences = titleFilterPreferences,
         // KUN <--
+        uiPreferences = UiPreferences(InMemoryPreferenceStore()),
     )
 
     private suspend fun migratingManga(model: MigrationListViewModel): MigratingManga = withTimeout(10.seconds) {

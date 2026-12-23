@@ -17,12 +17,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.common.util.system.logcat
-import uy.kohesive.injekt.injectLazy
 
 private const val READLIST_API = "/api/v1/readlists"
 
 class KomgaApi(
     private val trackerId: Long,
+    private val json: Json,
 ) {
 
     // KUN -->
@@ -30,8 +30,6 @@ class KomgaApi(
         .set("User-Agent", "Komikku v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
         .build()
     // KUN <--
-
-    private val json: Json by injectLazy()
 
     suspend fun getTrackSearch(source: HttpSource, storedUrl: String): TrackSearch =
         withContext(Dispatchers.IO) {

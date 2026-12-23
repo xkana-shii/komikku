@@ -9,14 +9,15 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import mihon.app.di.appGraph
 import mihon.core.archive.archiveReader
 import tachiyomi.domain.manga.model.Manga
-import uy.kohesive.injekt.injectLazy
 
 /**
  * Loader used to load a chapter from the downloaded chapters.
  */
 internal class DownloadPageLoader(
+    private val context: Context,
     private val chapter: ReaderChapter,
     private val manga: Manga,
     private val source: Source,
@@ -24,8 +25,9 @@ internal class DownloadPageLoader(
     private val downloadProvider: DownloadProvider,
 ) : PageLoader() {
 
-    private val context: Context by injectLazy()
-    private val readerPreferences: ReaderPreferences by injectLazy()
+    // SY -->
+    private val readerPreferences: ReaderPreferences by lazy { context.appGraph.readerPreferences }
+    // SY <--
 
     private var archivePageLoader: ArchivePageLoader? = null
 

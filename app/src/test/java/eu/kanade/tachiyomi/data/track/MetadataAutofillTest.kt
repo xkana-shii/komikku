@@ -45,8 +45,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import tachiyomi.domain.track.model.Track
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.addSingletonFactory
 import kotlin.coroutines.Continuation
 
 // KNS -->
@@ -369,6 +367,7 @@ class MetadataAutofillTest {
         trackerId = 7,
         baseClient = OkHttpClient.Builder().addInterceptor(server::respond).build(),
         interceptor = mockk<MangaBakaInterceptor>(relaxed = true),
+        json = json,
     )
 
     /** Answers requests by path from canned JSON (404 otherwise) and records them. */
@@ -398,12 +397,6 @@ class MetadataAutofillTest {
         @JvmStatic
         @BeforeAll
         fun setUp() {
-            Injekt.addSingletonFactory {
-                Json {
-                    ignoreUnknownKeys = true
-                    explicitNulls = false
-                }
-            }
             // htmlDecode uses android.text.Html, which unit tests do not have; entities are what matter here.
             mockkStatic(STRING_EXTENSIONS)
             every { any<String>().htmlDecode() } answers { Parser.unescapeEntities(firstArg<String>(), false) }

@@ -127,6 +127,7 @@ class ChapterLoader(
                 )
                 when {
                     isMergedMangaDownloaded -> DownloadPageLoader(
+                        context,
                         chapter = chapter,
                         manga = manga,
                         source = source,
@@ -155,6 +156,7 @@ class ChapterLoader(
             }
             // SY <--
             isDownloaded -> DownloadPageLoader(
+                context,
                 chapter,
                 manga,
                 source,

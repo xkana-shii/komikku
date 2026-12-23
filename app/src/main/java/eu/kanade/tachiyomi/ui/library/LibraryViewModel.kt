@@ -1098,7 +1098,7 @@ class LibraryViewModel(
             // KNS -->
             .let { visibleChapters(manga, it) }
             // KNS <--
-            .getNextUnread(manga, downloadManager, mergedManga)
+            .getNextUnread(manga, preferences.downloadedOnly.get(), downloadManager, mergedManga)
         // SY <--
     }
 

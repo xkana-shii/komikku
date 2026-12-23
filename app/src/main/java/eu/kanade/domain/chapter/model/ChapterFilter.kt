@@ -16,6 +16,7 @@ import kotlin.time.Clock
  */
 fun List<Chapter>.applyFilters(
     manga: Manga,
+    downloadedOnly: Boolean,
     downloadManager: DownloadManager,
     // SY -->
     mergedManga: Map<Long, Manga>,
@@ -23,7 +24,7 @@ fun List<Chapter>.applyFilters(
 ): List<Chapter> {
     val isLocalManga = manga.isLocal()
     val unreadFilter = manga.unreadFilter
-    val downloadedFilter = manga.downloadedFilter
+    val downloadedFilter = manga.downloadedFilter(downloadedOnly)
     val bookmarkedFilter = manga.bookmarkedFilter
     val lockedFilter = manga.lockedFilter
     val now = Clock.System.now()
@@ -66,10 +67,10 @@ fun List<Chapter>.applyFilters(
  * Applies the view filters to the list of chapters obtained from the database.
  * @return an observable of the list of chapters filtered and sorted.
  */
-fun List<ChapterList.Item>.applyFilters(manga: Manga): Sequence<ChapterList.Item> {
+fun List<ChapterList.Item>.applyFilters(manga: Manga, downloadedOnly: Boolean): Sequence<ChapterList.Item> {
     val isLocalManga = manga.isLocal()
     val unreadFilter = manga.unreadFilter
-    val downloadedFilter = manga.downloadedFilter
+    val downloadedFilter = manga.downloadedFilter(downloadedOnly)
     val bookmarkedFilter = manga.bookmarkedFilter
     val lockedFilter = manga.lockedFilter
     val now = Clock.System.now()

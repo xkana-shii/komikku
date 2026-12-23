@@ -235,11 +235,7 @@ class ReaderActivity : BaseActivity() {
     private var autoScrollToast: Toast? = null
     // SY <--
     private var readingModeToast: Toast? = null
-    // KUN -->
-    // Constructed lazily (TachiyomiSY 68fd60274e): the field's dependencies are not ready at
-    // property-initialisation time, which crashed the reader on open.
-    private val displayRefreshHost by lazy { DisplayRefreshHost() }
-    // KUN <--
+    private val displayRefreshHost by lazy { DisplayRefreshHost(readerPreferences) }
 
     private val musicPlayer by lazy { ReaderMusicPlayer(this, lifecycleScope, viewModel::getSource) }
 

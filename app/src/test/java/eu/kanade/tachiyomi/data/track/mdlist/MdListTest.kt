@@ -1,8 +1,7 @@
 package eu.kanade.tachiyomi.data.track.mdlist
 
-import android.content.Context
 import eu.kanade.domain.track.service.TrackPreferences
-import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALOAuth
 import exh.md.network.MangaDexSessionNotifier
 import exh.md.utils.MdUtil
@@ -16,8 +15,6 @@ import io.mockk.runs
 import io.mockk.spyk
 import io.mockk.unmockkConstructor
 import io.mockk.verify
-import mihon.app.di.AppGraph
-import mihon.core.metro.GraphProvider
 import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -31,18 +28,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.InjektScope
-import uy.kohesive.injekt.api.addSingleton
-import uy.kohesive.injekt.registry.default.DefaultRegistrar
 import java.io.IOException
 
 /**
  * Runs the real [MdList.logout], which [exh.md.network.MangaDexLoginHelperTest] stubs.
  *
- * Constructing [MdList] only resolves [TrackPreferences] from Injekt (its interceptor reads the stored token); the
- * other [eu.kanade.tachiyomi.data.track.BaseTracker] dependencies and the notifier's Application are resolved on
- * first use, which logout never reaches. So a fresh Injekt scope holding [TrackPreferences] is enough.
+ * Constructing [MdList] only uses [TrackPreferences] (its interceptor reads the stored token); its other
+ * dependencies and the notifier's Application are resolved on first use, which logout never reaches.
  */
 class MdListTest {
 
@@ -60,39 +52,31 @@ class MdListTest {
         every { trackAuthExpired(any()) } returns authExpiredPreference
     }
 
-    private lateinit var previousInjekt: InjektScope
     private lateinit var mdList: MdList
 
     @BeforeEach
     fun setUp() {
-        previousInjekt = Injekt
-        // KUN -->
-        // The fork's BaseTracker resolves its preferences from the Metro graph
-        // (`Injekt.get<Context>().appGraph.trackPreferences`), so the scope has to provide an app graph.
-        val appGraph = mockk<AppGraph>(relaxed = true)
-        every { appGraph.trackPreferences } returns trackPreferences
-        val context = mockk<Context>(moreInterfaces = arrayOf(GraphProvider::class))
-        every { context.applicationContext } returns context
-        every { (context as GraphProvider<AppGraph>).graph } returns appGraph
-        // KUN <--
-        Injekt = InjektScope(DefaultRegistrar()).apply {
-            addSingleton(trackPreferences)
-            // KUN -->
-            addSingleton(context)
-            // KUN <--
-        }
         // The real notifier needs an Application and the Android notification APIs; only its use is checked here.
         mockkConstructor(MangaDexSessionNotifier::class)
         every { anyConstructed<MangaDexSessionNotifier>().dismiss() } just runs
         every { anyConstructed<MangaDexSessionNotifier>().notifySessionExpired() } just runs
 
-        mdList = MdList(TrackerManager.MDLIST)
+        mdList = MdList(
+            dependencies = TrackerDependencies(
+                context = mockk(),
+                trackPreferences = trackPreferences,
+                networkHelper = lazy { mockk() },
+                addTracks = lazy { mockk() },
+                upsertTrack = lazy { mockk() },
+            ),
+            sourcePreferences = mockk(),
+            sourceManager = lazy { mockk() },
+        )
     }
 
     @AfterEach
     fun tearDown() {
         unmockkConstructor(MangaDexSessionNotifier::class)
-        Injekt = previousInjekt
     }
 
     @Test

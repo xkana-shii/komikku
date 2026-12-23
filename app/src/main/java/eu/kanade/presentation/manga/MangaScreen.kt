@@ -672,9 +672,7 @@ private fun MangaScreenSmallImpl(
                             appBarPadding = topPadding,
                             manga = state.manga,
                             source = remember { state.source },
-                            // SY -->
-                            sourceName = remember { state.source.getNameForMangaInfo(state.mergedData?.sources) },
-                            // SY <--
+                            sourceName = state.sourceName,
                             isStubSource = remember { state.source is StubSource },
                             // KMK -->
                             isSourceIncognito = produceState(initialValue = false, state.source) { value = state.source.isIncognitoModeEnabled() }.value,
@@ -1162,9 +1160,7 @@ private fun MangaScreenLargeImpl(
                             appBarPadding = contentPadding.calculateTopPadding(),
                             manga = state.manga,
                             source = remember { state.source },
-                            // SY -->
-                            sourceName = remember { state.source.getNameForMangaInfo(state.mergedData?.sources) },
-                            // SY <--
+                            sourceName = state.sourceName,
                             isStubSource = remember { state.source is StubSource },
                             // KMK -->
                             isSourceIncognito = produceState(initialValue = false, state.source) { value = state.source.isIncognitoModeEnabled() }.value,

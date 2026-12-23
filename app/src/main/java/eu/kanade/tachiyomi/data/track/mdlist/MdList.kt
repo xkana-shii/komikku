@@ -1,10 +1,16 @@
 package eu.kanade.tachiyomi.data.track.mdlist
 
 import dev.icerock.moko.resources.StringResource
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
+import eu.kanade.tachiyomi.data.track.TrackerDependencies
+import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.source.model.SManga
@@ -16,11 +22,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
-class MdList(id: Long) : BaseTracker(id, "MDList") {
+// KNS --> built by Metro like Mihon's trackers
+@Inject
+@SingleIn(AppScope::class)
+class MdList(
+    dependencies: TrackerDependencies,
+    private val sourcePreferences: SourcePreferences,
+    private val sourceManager: Lazy<SourceManager>,
+) : BaseTracker(TrackerManager.MDLIST, "MDList", dependencies) {
+    // KNS <--
 
     companion object {
         private val SCORE_LIST = IntRange(0, 10)
@@ -28,7 +43,7 @@ class MdList(id: Long) : BaseTracker(id, "MDList") {
             .toList()
     }
 
-    private suspend fun mdex() = MdUtil.getEnabledMangaDex(appGraph.sourcePreferences, appGraph.sourceManager)
+    private suspend fun mdex() = MdUtil.getEnabledMangaDex(sourcePreferences, sourceManager.value)
 
     // KMK -->
     val sessionNotifier = MangaDexSessionNotifier()

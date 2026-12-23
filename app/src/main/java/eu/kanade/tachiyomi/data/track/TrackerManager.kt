@@ -20,28 +20,29 @@ import kotlinx.coroutines.flow.combine
 
 @Inject
 @SingleIn(AppScope::class)
-class TrackerManager {
+class TrackerManager(
+    val myAnimeList: MyAnimeList,
+    val aniList: Anilist,
+    val kitsu: Kitsu,
+    val shikimori: Shikimori,
+    val bangumi: Bangumi,
+    val komga: Komga,
+    val mangaUpdates: MangaUpdates,
+    val kavita: Kavita,
+    val suwayomi: Suwayomi,
+    val hikka: Hikka,
+    val mangaBaka: MangaBaka,
+    val comick: Comick,
+    // SY -->
+    val mdList: MdList,
+    // SY <--
+) {
 
     companion object {
         // SY --> Mangadex from Neko
         const val MDLIST = 60L
         // SY <--
     }
-
-    val mdList = MdList(MDLIST)
-
-    val myAnimeList = MyAnimeList(1L)
-    val aniList = Anilist(2L)
-    val kitsu = Kitsu(3L)
-    val shikimori = Shikimori(4L)
-    val bangumi = Bangumi(5L)
-    val komga = Komga(6L)
-    val mangaUpdates = MangaUpdates(7L)
-    val kavita = Kavita(8L)
-    val suwayomi = Suwayomi(9L)
-    val hikka = Hikka(10L)
-    val mangaBaka = MangaBaka(11L)
-    val comick = Comick(12L)
 
     val trackers = listOf(
         mangaBaka,

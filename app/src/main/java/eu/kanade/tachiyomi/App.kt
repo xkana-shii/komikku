@@ -185,8 +185,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // The first use of Dispatchers.Main finds its factory with a ServiceLoader, which reads the APK
         thread(name = "MainDispatcherPreload") { Dispatchers.Main }
 
-        // Must be installed before member injection: injecting this constructs TrackerManager, whose
-        // BaseTracker resolves Context through Injekt during construction.
+        // Must be installed before member injection: classes it constructs may still resolve through Injekt.
         Injekt = InjektScope(MetroInjektRegistrar(application = this, graphProvider = this))
 
         graph.inject(this)
@@ -412,7 +411,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 add(ExtensionIconFetcher.SourceFactory(context, extensionManager))
                 // Keyer
                 add(MangaCoverKeyer(coverCache))
-                add(MangaKeyer())
+                add(MangaKeyer(coverCache))
                 add(Keyer<SourceImage> { data, _ -> data.url })
                 add(InstalledExtensionIconKeyer())
                 add(InstalledSourceIconKeyer())

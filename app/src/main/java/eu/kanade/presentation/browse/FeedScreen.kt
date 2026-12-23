@@ -41,6 +41,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.ui.browse.feed.FeedScreenState
 import kotlinx.coroutines.delay
+import mihon.app.di.appGraph
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.FeedSavedSearch
@@ -204,6 +205,11 @@ fun FeedAddDialog(
                     source.id == input.toLongOrNull()
             }
         }
+    // KNS -->
+    val context = LocalContext.current
+    val sourcePreferences = remember { context.appGraph.sourcePreferences }
+    val showFlags = remember { context.appGraph.uiPreferences.showFlags.get() }
+    // KNS <--
     val composeOptions: List<@Composable () -> Unit> = sourceList
         .map {
             {
@@ -216,7 +222,7 @@ fun FeedAddDialog(
                 )
                 SourceIcon(source = source)
                 Spacer(modifier = Modifier.width(MaterialTheme.padding.extraSmall))
-                Text(text = it.getNameForMangaInfo())
+                Text(text = it.getNameForMangaInfo(sourcePreferences, showFlags))
             }
         }
     // KMK <--

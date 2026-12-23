@@ -11,6 +11,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import exh.log.xLogE
@@ -65,6 +66,9 @@ class MigrationListViewModel(
     private val updateMangaFromRemote: UpdateMangaFromRemote,
     // KUN -->
     private val titleFilterPreferences: TitleFilterPreferences,
+    // KNS -->
+    private val uiPreferences: UiPreferences,
+    // KNS <--
     // KUN <--
 ) : ViewModel() {
 
@@ -123,6 +127,10 @@ class MigrationListViewModel(
                             chapterCount = chapterInfo.chapterCount,
                             latestChapter = chapterInfo.latestChapter,
                             source = sourceManager.getOrStub(manga.source).getNameForMangaInfo(
+                                preferences,
+                                // KNS -->
+                                uiPreferences.showFlags.get(),
+                                // KNS <--
                                 // KMK -->
                                 if (manga.source == MERGED_SOURCE_ID) {
                                     sourceManager.getMergedSources(manga.id)
@@ -158,7 +166,12 @@ class MigrationListViewModel(
 
     private suspend fun Manga.toSuccessSearchResult(): SearchResult.Success {
         val chapterInfo = getChapterInfo(id)
-        val source = sourceManager.getOrStub(source).getNameForMangaInfo()
+        val source = sourceManager.getOrStub(source).getNameForMangaInfo(
+            preferences,
+            // KNS -->
+            uiPreferences.showFlags.get(),
+            // KNS <--
+        )
         return SearchResult.Success(
             manga = this,
             chapterCount = chapterInfo.chapterCount,

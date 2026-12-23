@@ -1,10 +1,14 @@
 package eu.kanade.tachiyomi.data.track.kavita
 
 import dev.icerock.moko.resources.StringResource
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
+import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
@@ -13,6 +17,7 @@ import exh.source.KAVITA_IDS
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -20,7 +25,14 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicIntegerArray
 import tachiyomi.domain.track.model.Track as DomainTrack
 
-class Kavita(id: Long) : BaseTracker(id, "Kavita"), EnhancedTracker {
+@Inject
+@SingleIn(AppScope::class)
+class Kavita(
+    dependencies: TrackerDependencies,
+    private val json: Json,
+    private val sourceManager: Lazy<SourceManager>,
+) : BaseTracker(8L, "Kavita", dependencies),
+    EnhancedTracker {
 
     companion object {
         const val UNREAD = 1L
@@ -31,9 +43,7 @@ class Kavita(id: Long) : BaseTracker(id, "Kavita"), EnhancedTracker {
     var authentications: OAuth? = null
 
     private val interceptor by lazy { KavitaInterceptor(this) }
-    val api by lazy { KavitaApi(id, client, interceptor) }
-
-    private val sourceManager: SourceManager by lazy { appGraph.sourceManager }
+    val api by lazy { KavitaApi(id, client, interceptor, json) }
 
     // KMK -->
     /** One lock per Kavita source, so parallel requests to a server without a token fetch it only once. */
@@ -142,7 +152,7 @@ class Kavita(id: Long) : BaseTracker(id, "Kavita"), EnhancedTracker {
             }
             // The source is missing when the extension isn't installed or sources haven't loaded yet.
             // Kavita is read from an OkHttp interceptor thread, which can't suspend.
-            val source = runBlocking { sourceManager.get(sourceId) as? ConfigurableSource }
+            val source = runBlocking { sourceManager.value.get(sourceId) as? ConfigurableSource }
                 ?: continue
             val preferences = source.sourcePreferences()
 

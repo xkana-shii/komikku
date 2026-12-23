@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.source
 
 import android.content.Context
 import eu.kanade.domain.source.service.SourcePreferences
-import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.browse.components.languageMark
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -20,18 +19,18 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 fun Source.getNameForMangaInfo(
+    preferences: SourcePreferences,
+    // KNS -->
+    showFlags: Boolean,
+    // KNS <--
     // SY -->
     mergeSources: List<Source>? = null,
     // SY <--
 ): String {
-    val preferences = Injekt.get<SourcePreferences>()
     val enabledLanguages = preferences.enabledLanguages.get()
         .filterNot { it in listOf("all", "other") }
     val hasOneActiveLanguages = enabledLanguages.size == 1
     val isInEnabledLanguages = lang in enabledLanguages
-    // KNS -->
-    val showFlags = Injekt.get<UiPreferences>().showFlags.get()
-    // KNS <--
     return when {
         // SY -->
         !mergeSources.isNullOrEmpty() -> getMergedSourcesString(

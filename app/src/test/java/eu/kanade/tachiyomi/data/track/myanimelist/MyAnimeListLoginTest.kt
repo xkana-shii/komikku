@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.data.track.myanimelist
 
-import android.content.Context
 import android.net.Uri
 import eu.kanade.domain.track.service.TrackPreferences
+import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALOAuth
 import eu.kanade.tachiyomi.network.NetworkHelper
 import io.kotest.matchers.shouldBe
@@ -16,8 +16,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import mihon.app.di.AppGraph
-import mihon.core.metro.GraphProvider
 import okhttp3.FormBody
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -28,8 +26,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.addFactory
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -85,33 +81,22 @@ class MyAnimeListLoginTest {
         }
         .build()
 
-    init {
-        // MyAnimeList and its API and interceptor resolve these through Injekt. Factories, not singletons: Injekt
-        // keeps a singleton's first instance for the whole JVM, whichever test registered it.
-        // KUN --> the fork's tracker builds its client from NetworkHelper, so the other members are relaxed
-        val networkHelper = mockk<NetworkHelper>(relaxed = true) {
-            every { client } returns this@MyAnimeListLoginTest.client
-            every { defaultUserAgentProvider() } returns "test-agent"
-        }
-        // KUN <--
-        Injekt.addFactory { trackPreferences }
-        Injekt.addFactory { networkHelper }
-        Injekt.addFactory { json }
-        // KUN -->
-        // The fork's BaseTracker resolves its preferences from the Metro graph
-        // (`Injekt.get<Context>().appGraph.trackPreferences`), so one is provided too.
-        val appGraph = mockk<AppGraph>(relaxed = true)
-        every { appGraph.trackPreferences } returns trackPreferences
-        every { appGraph.networkHelper } returns networkHelper
-        val context = mockk<Context>(moreInterfaces = arrayOf(GraphProvider::class))
-        every { context.applicationContext } returns context
-        every { (context as GraphProvider<AppGraph>).graph } returns appGraph
-        Injekt.addFactory { context }
-        // KUN <--
+    private val networkHelper = mockk<NetworkHelper>(relaxed = true) {
+        every { client } returns this@MyAnimeListLoginTest.client
+        every { defaultUserAgentProvider() } returns "test-agent"
     }
 
     /** A new tracker, as in a new app process: nothing is kept in memory. */
-    private fun tracker() = MyAnimeList(1L)
+    private fun tracker() = MyAnimeList(
+        dependencies = TrackerDependencies(
+            context = mockk(),
+            trackPreferences = trackPreferences,
+            networkHelper = lazyOf(networkHelper),
+            addTracks = lazy { mockk() },
+            upsertTrack = lazy { mockk() },
+        ),
+        json = json,
+    )
 
     @Test
     fun `login sends the code verifier stored before the process was killed and clears it`() {
