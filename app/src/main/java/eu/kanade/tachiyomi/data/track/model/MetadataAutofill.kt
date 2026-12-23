@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.track.model
 
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.source.model.SManga
+import org.jsoup.parser.Parser
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -73,4 +74,30 @@ fun TrackMangaMetadata.hasAutofillData(): Boolean =
  */
 fun <T> List<Pair<T, Tracker>>.autofillEligible(): List<Pair<T, Tracker>> =
     filter { (_, tracker) -> tracker.supportsMangaMetadata && tracker.isLoggedIn }
+// KNS <--
+
+// KNS -->
+private val HTML_LINE_BREAK = Regex("""[ \t]*\n?[ \t]*<br\s*/?>[ \t]*\n?""", RegexOption.IGNORE_CASE)
+private val HTML_PARAGRAPH = Regex("""\s*</?(?:p|div|ul|ol)(?:\s[^>]*)?>\s*""", RegexOption.IGNORE_CASE)
+private val HTML_LIST_ITEM = Regex("""\s*<li(?:\s[^>]*)?>\s*""", RegexOption.IGNORE_CASE)
+
+/** Only a tag name and its attributes, so markdown's `<https://…>` links and "<3" stay. */
+private val HTML_TAG = Regex("""</?[a-z][a-z0-9]*(?:\s[^<>]*)?/?>""", RegexOption.IGNORE_CASE)
+private val EXTRA_BLANK_LINES = Regex("""\n[ \t]*\n(?:[ \t]*\n)+""")
+
+/**
+ * A tracker's description as the entry screen renders it. Trackers send markdown (MangaBaka,
+ * MangaUpdates) or HTML (AniList); parsing either as HTML turns every line break into a space, which
+ * leaves headings, lists and paragraphs in one block of text.
+ */
+fun autofillDescription(text: String?): String? = text
+    ?.replace("\r\n", "\n")
+    ?.replace(HTML_LINE_BREAK, "\n")
+    ?.replace(HTML_LIST_ITEM, "\n- ")
+    ?.replace(HTML_PARAGRAPH, "\n\n")
+    ?.replace(HTML_TAG, "")
+    ?.let { Parser.unescapeEntities(it, false) }
+    ?.replace(EXTRA_BLANK_LINES, "\n\n")
+    ?.trim()
+    ?.ifEmpty { null }
 // KNS <--

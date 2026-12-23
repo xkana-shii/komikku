@@ -88,6 +88,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- Markdown in an entry's description is spaced out: a gap between paragraphs and list items, more room above headings, and bold headings close to the text size instead of very large ones. Release notes look as before.
 - The score on the entry screen and in the About sheet is shown out of 10 instead of 5, so 86% reads 8.6 rather than 4.3. The stars still show five steps.
 - History (ported from Komi-kun #98, #99 and #100): every read chapter is listed under day headers that stick while scrolling, with a fast scroller that names the day, an entry per manga again, and reselecting the History tab resumes the first visible entry. The "Reset all chapters of this manga" string moved to `i18n-kmk`. The fork's per-day count of different manga is kept and shows as the same count badge in the day header as on the Updates screen.
 - Backup creation and library updates never run at the same time any more: whichever starts second (scheduled or manual) waits for the first to finish, then starts.
@@ -138,6 +139,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Descriptions fetched from MangaBaka, MangaUpdates, AniList and Kitsu ("Fill from tracker" and the automatic priority tracker metadata) keep their paragraphs, headings and lists. Every line break used to become a space, so markdown such as "## Notes" and its bullets ran together in one paragraph. Descriptions already saved that way need to be filled again.
 - "Fill from tracker" now also fetches alternative titles and the average score, from every tracker it supports; before, they were never requested.
 - The library's unread sort uses the same count as the unread badge and filter, so an entry with downloaded locked chapters is no longer sorted as if they were read.
 - Locked chapters: downloads of an entry with a custom title were not recognised, so its downloaded locked chapters counted as unreadable; chapters of merged entries were looked up under the merged entry instead of their own; continuing from the History tab could open a locked chapter; and library unread counts also subtracted locked chapters that a blacklist or Smart Scanlator Merge hides, or added downloaded ones while counting by bookmark.

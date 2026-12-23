@@ -19,18 +19,22 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 import com.mikepenz.markdown.compose.LocalBulletListHandler
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.MarkdownElement
+import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownBulletList
 import com.mikepenz.markdown.compose.elements.MarkdownDivider
+import com.mikepenz.markdown.compose.elements.MarkdownHeader
 import com.mikepenz.markdown.compose.elements.MarkdownOrderedList
 import com.mikepenz.markdown.compose.elements.MarkdownTable
 import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
@@ -52,6 +56,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Image
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.MarkdownTokenTypes.Companion.HTML_TAG
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
@@ -97,9 +102,11 @@ fun MarkdownRender(
         // SY <--
         annotator = annotator,
         colors = getMarkdownColors(),
-        typography = getMarkdownTypography(),
-        padding = markdownPadding,
-        components = markdownComponents,
+        // KNS --> spacing and heading sizes for a description rather than a full document
+        typography = getDescriptionTypography(),
+        padding = descriptionPadding,
+        components = descriptionComponents,
+        // KNS <--
         imageTransformer = remember(loadImages) {
             if (loadImages) Coil3ImageTransformerImpl else NoOpImageTransformerImpl()
         },
@@ -320,6 +327,73 @@ private val markdownComponents = markdownComponents(
         }
     },
 )
+
+// KNS -->
+/** Bold headings close to the text size: a description's "Notes" is a label, not a page title. */
+@Composable
+@ReadOnlyComposable
+private fun getDescriptionTypography(): MarkdownTypography {
+    val base = getMarkdownTypography()
+    val body = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+    return DefaultMarkdownTypography(
+        h1 = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+        h2 = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp),
+        h3 = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        h4 = body,
+        h5 = body,
+        h6 = body,
+        text = base.text,
+        code = base.code,
+        inlineCode = base.inlineCode,
+        quote = base.quote,
+        paragraph = base.paragraph,
+        ordered = base.ordered,
+        bullet = base.bullet,
+        list = base.list,
+        textLink = base.textLink,
+        table = base.table,
+    )
+}
+
+/** The blank line between two blocks is spaced as well, so paragraphs end up three [block]s apart. */
+private val descriptionPadding = object : MarkdownPadding by markdownPadding {
+    override val block: Dp = 4.dp
+    override val listItemTop: Dp = 4.dp
+}
+
+private val descriptionComponents = markdownComponents(
+    heading1 = { DescriptionHeading(it, it.typography.h1) },
+    heading2 = { DescriptionHeading(it, it.typography.h2) },
+    heading3 = { DescriptionHeading(it, it.typography.h3) },
+    heading4 = { DescriptionHeading(it, it.typography.h4) },
+    heading5 = { DescriptionHeading(it, it.typography.h5) },
+    heading6 = { DescriptionHeading(it, it.typography.h6) },
+    setextHeading1 = { DescriptionHeading(it, it.typography.h1, MarkdownTokenTypes.SETEXT_CONTENT) },
+    setextHeading2 = { DescriptionHeading(it, it.typography.h2, MarkdownTokenTypes.SETEXT_CONTENT) },
+    horizontalRule = markdownComponents.horizontalRule,
+    orderedList = markdownComponents.orderedList,
+    unorderedList = markdownComponents.unorderedList,
+    table = markdownComponents.table,
+    custom = markdownComponents.custom,
+)
+
+@Composable
+private fun DescriptionHeading(
+    model: MarkdownComponentModel,
+    style: TextStyle,
+    contentChildType: IElementType = MarkdownTokenTypes.ATX_CONTENT,
+) {
+    // Sets a section apart from the one before it
+    Column(modifier = Modifier.padding(top = if (model.node.startOffset > 0) 8.dp else 0.dp)) {
+        MarkdownHeader(
+            content = model.content,
+            node = model.node,
+            style = style,
+            contentChildType = contentChildType,
+        )
+    }
+}
+// KNS <--
 
 @Composable
 @ReadOnlyComposable

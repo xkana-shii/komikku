@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.track.kitsu.dto.KitsuOAuth
 import eu.kanade.tachiyomi.data.track.kitsu.dto.KitsuUser
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillDescription
 import eu.kanade.tachiyomi.data.track.model.autofillTags
 import eu.kanade.tachiyomi.data.track.model.scoreOutOf100
 import eu.kanade.tachiyomi.network.HttpException
@@ -18,7 +19,6 @@ import eu.kanade.tachiyomi.network.dataOrElse
 import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
-import eu.kanade.tachiyomi.util.lang.htmlDecode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -287,7 +287,7 @@ class KitsuApi(
                             remoteId = manga.id.toLong(),
                             title = manga.titles.preferred,
                             thumbnailUrl = manga.posterImage.original.url,
-                            description = manga.description.en?.htmlDecode()?.ifEmpty { null },
+                            description = autofillDescription(manga.description.en),
                             authors = manga.staff.nodes
                                 .filter { "Story" in it.role }
                                 .joinToString(", ") { it.person.name }

@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.data.track.mangaupdates.dto.muPublicationStatus
 import eu.kanade.tachiyomi.data.track.mangaupdates.dto.toAutofillMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.altTitlesFromText
+import eu.kanade.tachiyomi.data.track.model.autofillDescription
 import eu.kanade.tachiyomi.data.track.model.autofillEligible
 import eu.kanade.tachiyomi.data.track.model.autofillStatusSelection
 import eu.kanade.tachiyomi.data.track.model.autofillTags
@@ -365,6 +366,26 @@ class MetadataAutofillTest {
         mergeAutofillAltTitles(listOf("Mine"), null, "Title") shouldBe listOf("Mine")
         altTitlesFromText(" One, with a comma \n\none, with a comma\nTwo") shouldBe listOf("One, with a comma", "Two")
         altTitlesFromText(" \n") shouldBe emptyList()
+    }
+
+    @Test
+    fun `markdown descriptions keep their paragraphs, headings and lists`() {
+        val markdown = "He finds a place…\n\n_Source: Lezhin US_\n\n## Notes\n- A global release.\n- Uncensored."
+        autofillDescription(markdown) shouldBe markdown
+        autofillDescription(markdown.replace("\n", "\r\n") + "\r\n") shouldBe markdown
+
+        // A hard line break, links and characters that only look like HTML
+        val links = "**Original Webtoon:**  \n[Daum](https://a.b/6), <https://c.d/e>\nI <3 this, 1 < 2 > 0"
+        autofillDescription(links) shouldBe links
+    }
+
+    @Test
+    fun `HTML descriptions become the same paragraphs and lists`() {
+        autofillDescription("A &amp; B.\n<br><br>\n(Source: X)<br />\n<BR>\n<i>Note: 22 <b>extra</b></i>") shouldBe
+            "A & B.\n\n(Source: X)\n\nNote: 22 extra"
+        autofillDescription("<p>One</p>\n<p class=\"x\">Two</p><ul>\n<li>a</li>\n<li>b</li></ul>") shouldBe
+            "One\n\nTwo\n\n- a\n- b"
+        listOf(null, "", " \n", "<br>").forEach { autofillDescription(it) shouldBe null }
     }
 
     @Test

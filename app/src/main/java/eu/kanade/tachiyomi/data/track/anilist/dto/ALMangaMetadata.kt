@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.data.track.anilist.dto
 
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
+import eu.kanade.tachiyomi.data.track.model.autofillDescription
 import eu.kanade.tachiyomi.data.track.model.autofillTags
 import eu.kanade.tachiyomi.data.track.model.scoreOutOf100
 import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.util.lang.htmlDecode
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -52,7 +52,7 @@ internal fun ALMangaMetadataMedia.toAutofillMetadata() = TrackMangaMetadata(
     remoteId = id,
     title = title.userPreferred,
     thumbnailUrl = coverImage.large,
-    description = description?.htmlDecode()?.ifEmpty { null },
+    description = autofillDescription(description),
     authors = staff.edges
         .filter { "Story" in it.role }
         .mapNotNull { it.node.name() }

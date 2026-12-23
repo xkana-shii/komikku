@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.track.mangaupdates.dto
 
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillDescription
 import eu.kanade.tachiyomi.data.track.model.autofillTags
 import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
 import eu.kanade.tachiyomi.source.model.SManga
@@ -82,7 +83,7 @@ internal fun MURecord.toAutofillMetadata() = TrackMangaMetadata(
     remoteId = seriesId,
     title = title?.htmlDecode(),
     thumbnailUrl = image?.url?.original,
-    description = description?.htmlDecode(),
+    description = autofillDescription(description),
     // KUN --> (moved from MangaUpdates.getMangaMetadata)
     // MUAuthor.type/name are non-null in this fork, so the safe calls/Elvis checks were dead.
     authors = authors.filter { "Author" in it.type }.joinToString(separator = ", ") { it.name }.ifEmpty { null },

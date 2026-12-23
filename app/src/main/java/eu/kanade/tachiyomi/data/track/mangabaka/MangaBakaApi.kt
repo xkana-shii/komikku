@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.data.track.mangabaka.dto.MangaBakaUserProfile
 import eu.kanade.tachiyomi.data.track.mangabaka.dto.MangaBakaUserProfileResponse
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
+import eu.kanade.tachiyomi.data.track.model.autofillDescription
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
@@ -21,7 +22,6 @@ import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.PkceUtil
-import eu.kanade.tachiyomi.util.lang.htmlDecode
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -252,7 +252,7 @@ class MangaBakaApi(
      */
     suspend fun getMangaMetadata(track: DomainTrack): TrackMangaMetadata {
         val series = resolveMergedSeries(track.remoteId)
-        return series.toAutofillMetadata(series.description?.htmlDecode()?.trim())
+        return series.toAutofillMetadata(autofillDescription(series.description))
     }
 
     private suspend fun resolveMergedSeries(id: Long): MangaBakaItem {
