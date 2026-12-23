@@ -52,7 +52,14 @@ class RefreshTracks(
                     async(Dispatchers.IO) {
                         return@async try {
                             val updatedTrack = service!!.refresh(track.toDbTrack()).toDomainTrack()!!
-                            upsertTrack.await(updatedTrack)
+                            // KUN -->
+                            // A refresh that changed nothing needs no write: the manga_track
+                            // update trigger would bump the manga version and invalidate the
+                            // library views for the same row.
+                            if (updatedTrack != track) {
+                                upsertTrack.await(updatedTrack)
+                            }
+                            // KUN <--
                             // KMK -->
                             if (!enhancedTrackersOnly) {
                                 syncChapterProgressWithTrack.sync(mangaId, updatedTrack, service)

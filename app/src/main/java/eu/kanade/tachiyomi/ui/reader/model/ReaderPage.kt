@@ -18,8 +18,11 @@ open class ReaderPage(
     var stream: (() -> InputStream)? = null,
 ) : Page(index, url, imageUrl, musicKey), ReaderItem {
 
-    val number: Int
+    // KUN -->
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val number: Int
         get() = index + 1
+    // KUN <--
 
     open lateinit var chapter: ReaderChapter
 

@@ -13,9 +13,12 @@ interface Migration {
     /**
      * Whether this migration still runs when an earlier migration in the same run failed.
      *
-     * Normal migrations never opt in: a failure stops the chain so later dependencies do not run
-     * against a half-migrated state. Repair migrations are independent, idempotent cleanups and
-     * must still run after a failure, while the failed migration stays pending for the next launch.
+     * Normal migrations never opt in: a normal or repair failure stops downstream normal migrations
+     * so they never run against a half-migrated state. Repair migrations are independent, idempotent
+     * cleanups and still run after such a failure, while the failed version stays pending for the
+     * next launch. An `isAlways` migration exception is different: it does not stop independent
+     * normal migrations, but it fails the run, blocks completion, and prevents advancing the stored
+     * version to the target so the setup task retries on the next launch.
      */
     val runsAfterFailure: Boolean
         get() = false

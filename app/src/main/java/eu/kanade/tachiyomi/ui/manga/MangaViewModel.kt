@@ -103,6 +103,7 @@ import komikun.entryfixes.DuplicateRemovalContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -419,57 +420,42 @@ class MangaViewModel(
         }
     }
 
-    private val baseMangaAndChapters: Flow<Pair<Manga, List<Chapter>>> = combine(
-        flow<Pair<Manga, List<Chapter>>> {
-            // So an entry outside the library isn't shown with its old chapter settings first
-            defaultChapterFlagsJob.join()
-            emitAll(getMangaAndChapters.subscribe(mangaId, applyFilter = true))
-        }
-            .distinctUntilChanged(),
-        // SY -->
-        flow<List<Chapter>> {
-            emitAll(getMergedChaptersByMangaId.subscribe(mangaId, true, applyFilter = true))
-        }
-            .distinctUntilChanged(),
-        // SY <--
-    ) { (manga, chapters), mergedChapters ->
-        // SY -->
-        if (manga.source == MERGED_SOURCE_ID) {
-            manga to mergedChapters
-        } else {
-            // SY <--
-            manga to chapters
-            // SY -->
-        }
-        // SY <--
-    }
-        // EXH -->
-        .onEach { (manga, chapters) ->
-            if (chapters.isNotEmpty() &&
-                manga.isEhBasedManga() &&
-                DebugToggles.ENABLE_EXH_ROOT_REDIRECT.enabled
-            ) {
-                // Check for gallery in library and accept manga with lowest id
-                // Find chapters sharing same root
-                // KUN -->
-                viewModelScope.launchIO {
-                    // KUN <--
-                    try {
-                        val (acceptedChain) = updateHelper.findAcceptedRootAndDiscardOthers(manga.source, chapters)
-                        // Redirect if we are not the accepted root
-                        if (manga.id != acceptedChain.manga.id && acceptedChain.manga.favorite) {
-                            // Update if any of our chapters are not in accepted manga's chapters
-                            xLogD("Found accepted manga %s", manga.url)
-                            redirectFlow.emit(
-                                EXHRedirect(acceptedChain.manga.id),
-                            )
+    private val baseMangaAndChapters: Flow<Pair<Manga, List<Chapter>>> =
+        // KUN -->
+        baseMangaAndChaptersFlow(
+            defaultChapterFlagsJob = defaultChapterFlagsJob,
+            mergedSourceId = MERGED_SOURCE_ID,
+            subscribeMangaAndChapters = { getMangaAndChapters.subscribe(mangaId, applyFilter = true) },
+            subscribeMergedChapters = { getMergedChaptersByMangaId.subscribe(mangaId, true, applyFilter = true) },
+        )
+            // KUN <--
+            // EXH -->
+            .onEach { (manga, chapters) ->
+                if (chapters.isNotEmpty() &&
+                    manga.isEhBasedManga() &&
+                    DebugToggles.ENABLE_EXH_ROOT_REDIRECT.enabled
+                ) {
+                    // Check for gallery in library and accept manga with lowest id
+                    // Find chapters sharing same root
+                    // KUN -->
+                    viewModelScope.launchIO {
+                        // KUN <--
+                        try {
+                            val (acceptedChain) = updateHelper.findAcceptedRootAndDiscardOthers(manga.source, chapters)
+                            // Redirect if we are not the accepted root
+                            if (manga.id != acceptedChain.manga.id && acceptedChain.manga.favorite) {
+                                // Update if any of our chapters are not in accepted manga's chapters
+                                xLogD("Found accepted manga %s", manga.url)
+                                redirectFlow.emit(
+                                    EXHRedirect(acceptedChain.manga.id),
+                                )
+                            }
+                        } catch (e: Exception) {
+                            logcat(LogPriority.ERROR, e) { "Error loading accepted chapter chain" }
                         }
-                    } catch (e: Exception) {
-                        logcat(LogPriority.ERROR, e) { "Error loading accepted chapter chain" }
                     }
                 }
             }
-        }
     // EXH <--
 
     // KNS -->
@@ -2616,3 +2602,33 @@ internal data class OpenRefresh(
     }
 }
 // KNS <--
+// KUN -->
+/**
+ * The entry's own manga/chapter stream, switching to the merged chapter stream only for entries
+ * whose source is [mergedSourceId]. The own stream waits for [defaultChapterFlagsJob] before it is
+ * subscribed so an entry outside the library is not shown with its old chapter settings first.
+ */
+internal fun baseMangaAndChaptersFlow(
+    defaultChapterFlagsJob: Job,
+    mergedSourceId: Long,
+    subscribeMangaAndChapters: suspend () -> Flow<Pair<Manga, List<Chapter>>>,
+    subscribeMergedChapters: suspend () -> Flow<List<Chapter>>,
+): Flow<Pair<Manga, List<Chapter>>> = flow<Pair<Manga, List<Chapter>>> {
+    defaultChapterFlagsJob.join()
+    emitAll(subscribeMangaAndChapters())
+}
+    .distinctUntilChanged()
+    .flatMapLatest { (manga, chapters) ->
+        // SY -->
+        if (manga.source == mergedSourceId) {
+            subscribeMergedChapters()
+                .distinctUntilChanged()
+                .map { mergedChapters -> manga to mergedChapters }
+        } else {
+            // SY <--
+            flowOf(manga to chapters)
+            // SY -->
+        }
+        // SY <--
+    }
+// KUN <--

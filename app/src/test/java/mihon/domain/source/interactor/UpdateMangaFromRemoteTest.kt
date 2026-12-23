@@ -1,5 +1,6 @@
 package mihon.domain.source.interactor
 
+import android.util.Log
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
@@ -12,9 +13,16 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.spyk
+import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -112,6 +120,68 @@ class UpdateMangaFromRemoteTest {
 
         updateMangaFromRemote(source, manga, updateDetails = true, updateChapters = true).exceptionOrNull() shouldBe error
     }
+
+    // KUN -->
+    @Test
+    fun `a CancellationException from the extension while active is returned as the failure`() = runBlocking<Unit> {
+        // Like an extension's own withTimeout firing while the app's coroutine is still active
+        val cancellation = CancellationException("extension timeout")
+        val source = mockk<Source> {
+            coEvery { getMangaUpdate(any(), any(), any(), any()) } throws cancellation
+        }
+
+        updateMangaFromRemote(source, manga, updateDetails = true, updateChapters = true)
+            .exceptionOrNull() shouldBe cancellation
+    }
+
+    @Test
+    fun `a CancellationException from the extension's chapter fetch while active is returned as the failure`() =
+        runBlocking<Unit> {
+            val cancellation = CancellationException("extension timeout")
+            val source = mockk<Source> {
+                every { language } returns "en"
+                coEvery { getMangaUpdate(any(), any(), any(), any()) } answers {
+                    SMangaUpdate(
+                        manga = manga.toSManga(),
+                        chapters = { throw cancellation },
+                    )
+                }
+            }
+
+            updateMangaFromRemote(source, manga, updateDetails = true, updateChapters = true)
+                .exceptionOrNull() shouldBe cancellation
+        }
+
+    @Test
+    fun `cancelling the call propagates CancellationException instead of returning a failure`() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val source = mockk<Source> {
+            coEvery { getMangaUpdate(any(), any(), any(), any()) } coAnswers {
+                started.complete(Unit)
+                delay(Long.MAX_VALUE)
+                error("unreachable")
+            }
+        }
+        mockkStatic(Log::class)
+        every { Log.getStackTraceString(any()) } returns ""
+        every { Log.println(any(), any(), any()) } returns 0
+        try {
+            var result: Result<*>? = null
+
+            val job = launch {
+                result = updateMangaFromRemote(source, manga, updateDetails = true, updateChapters = true)
+            }
+            started.await()
+            job.cancelAndJoin()
+
+            result shouldBe null
+            // The cancellation is rethrown before the catch logs it as a failed update
+            verify(exactly = 0) { Log.println(Log.ERROR, any(), any()) }
+        } finally {
+            unmockkStatic(Log::class)
+        }
+    }
+    // KUN <--
 
     private companion object {
         const val SOURCE_URL = "https://source.example/cover.jpg"

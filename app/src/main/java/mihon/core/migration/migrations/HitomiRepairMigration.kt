@@ -10,9 +10,13 @@ import eu.kanade.tachiyomi.data.sync.mangaKeyOf
 import eu.kanade.tachiyomi.data.sync.parsePendingChapterDeletion
 import eu.kanade.tachiyomi.data.sync.parsePendingMangaDeletion
 import komikun.hitomi.HitomiIdentity
+import logcat.LogPriority
 import mihon.core.migration.Migration
 import mihon.core.migration.MigrationContext
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.source.repository.SourceMigrationRepository
 
@@ -43,6 +47,7 @@ class HitomiRepairMigration(
     private val sourceMigrationRepository: SourceMigrationRepository,
     private val syncPreferences: SyncPreferences,
     private val historyRepository: HistoryRepository,
+    private val preferenceStore: PreferenceStore,
 ) : Migration {
     override val version: Float = 93f
 
@@ -50,17 +55,39 @@ class HitomiRepairMigration(
     // the user's rows and tombstones repaired, while the failed version stays pending for retry.
     override val runsAfterFailure: Boolean = true
 
+    // The heavy data repair and the history-tombstone scan are recorded per launch's
+    // `migrationContext.previousVersion` (the stored migration version captured when the launch
+    // started; app-state only). While an earlier migration keeps failing, the stored version
+    // repeats, so reruns with the same previous version skip the expensive work. A later launch
+    // whose stored version has advanced (for example because a repair failure kept the target from
+    // completing) reruns once against the new state. A normal migration succeeding later in the
+    // same launch does not change this context: 90f/91f already canonicalise/fold/clean, so the
+    // repair's extra pass is redundant for that transition and intentionally not repeated
+    // in-process.
+    private val dataRepairVersion = preferenceStore.getInt(
+        Preference.appStateKey("migration_hitomi_repair_data_version"),
+        -1,
+    )
+    private val historyRepairVersion = preferenceStore.getInt(
+        Preference.appStateKey("migration_hitomi_repair_history_version"),
+        -1,
+    )
+
     override suspend fun invoke(migrationContext: MigrationContext): Boolean = withIOContext {
-        // Canonicalises every Hitomi source id (including a residual old-in-app id under itself),
-        // then folds residual old in-app rows into the first delegated source. Pending tombstones
-        // are deliberately not rewritten by either step.
-        sourceMigrationRepository.canonicalizeHitomiUrls()
-        val delegatedId = HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID)
-        sourceMigrationRepository.migrateHitomiSource(
-            newId = delegatedId,
-            oldId = HitomiIdentity.OLD_SOURCE_ID,
-            rewritePendingHistory = false,
-        )
+        val repairVersion = migrationContext.previousVersion
+        if (dataRepairVersion.get() < repairVersion) {
+            // Canonicalises every Hitomi source id (including a residual old-in-app id under itself),
+            // then folds residual old in-app rows into the first delegated source. Pending tombstones
+            // are deliberately not rewritten by either step.
+            sourceMigrationRepository.canonicalizeHitomiUrls()
+            val delegatedId = HitomiIdentity.delegatedSourceId(HitomiIdentity.OLD_SOURCE_ID)
+            sourceMigrationRepository.migrateHitomiSource(
+                newId = delegatedId,
+                oldId = HitomiIdentity.OLD_SOURCE_ID,
+                rewritePendingHistory = false,
+            )
+            dataRepairVersion.set(repairVersion)
+        }
 
         // One-time quarantine under the tombstone lock: the marker makes later reruns leave queues
         // written by the fixed build alone.
@@ -68,7 +95,11 @@ class HitomiRepairMigration(
             manga = ::clearHitomiPendingMangaKeys,
             chapters = ::clearHitomiPendingChapterKeys,
         )
-        clearUnsafePendingHistoryDeletions()
+        if (historyRepairVersion.get() < repairVersion) {
+            clearUnsafePendingHistoryDeletions(repairVersion)
+        } else {
+            true
+        }
     }
 
     private fun clearHitomiPendingMangaKeys(entries: Set<String>): Set<String> =
@@ -85,13 +116,23 @@ class HitomiRepairMigration(
             HitomiIdentity.isHitomiSourceId(tombstone.sourceId)
         }
 
-    private suspend fun clearUnsafePendingHistoryDeletions(): Boolean {
+    private suspend fun clearUnsafePendingHistoryDeletions(repairVersion: Int): Boolean {
         val dropIds = unsafePendingHistoryDeletionIds()
-        if (dropIds.isEmpty()) return true
-        historyRepository.clearPendingHistoryDeletion(dropIds)
-        // The repository swallows storage failures, so verify the rows are actually gone: a repair
-        // that could not clear them must fail and be retried instead of reporting success.
-        return unsafePendingHistoryDeletionIds().isEmpty()
+        if (dropIds.isNotEmpty()) {
+            historyRepository.clearPendingHistoryDeletion(dropIds)
+            // The repository swallows storage failures, so verify the rows are actually gone: a
+            // repair that could not clear them must fail and be retried instead of reporting
+            // success. The marker stays unset so the next launch retries only this scan.
+            val remaining = unsafePendingHistoryDeletionIds()
+            if (remaining.isNotEmpty()) {
+                logcat(LogPriority.ERROR) {
+                    "Hitomi repair could not clear ${remaining.size} unsafe pending history deletion row(s)"
+                }
+                return false
+            }
+        }
+        historyRepairVersion.set(repairVersion)
+        return true
     }
 
     private suspend fun unsafePendingHistoryDeletionIds(): List<Long> {

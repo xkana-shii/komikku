@@ -194,22 +194,25 @@ class SyncTombstoneCandidatesQueryTest {
                 assertEquals(1_001L, paginated.single { it.id == 1L }.lastModifiedAt)
                 assertEquals(1_405L, paginated.single { it.id == 405L }.lastModifiedAt)
 
-                // One keyset page under the candidate sources, then one keyset continuation; no
-                // per-gallery LIKE query is issued.
-                assertEquals(2, driver.queries.size)
-                val firstPage = driver.queries[0]
-                val secondPage = driver.queries[1]
-                assertTrue(firstPage.sql.contains("WHERE source_id IN"))
-                assertTrue(firstPage.sql.contains("AND id > ?"))
-                assertTrue(firstPage.sql.contains("ORDER BY id"))
-                assertTrue(firstPage.sql.contains("LIMIT ?"))
+                // One keyset page per candidate source, then one keyset continuation per source;
+                // no IN list and no per-gallery LIKE query is issued.
+                assertEquals(4, driver.queries.size)
+                driver.queries.forEach { query ->
+                    assertTrue(query.sql.contains("WHERE source_id = ?"))
+                    assertTrue(query.sql.contains("AND id > ?"))
+                    assertTrue(query.sql.contains("ORDER BY id"))
+                    assertTrue(query.sql.contains("LIMIT ?"))
+                    assertTrue(!query.sql.contains("source_id IN"))
+                    assertEquals(3, query.parameterCount)
+                }
                 assertEquals(
-                    listOf(delegated, HitomiIdentity.OLD_SOURCE_ID, 0L, bound.toLong()),
-                    firstPage.bound,
-                )
-                assertEquals(
-                    listOf(delegated, HitomiIdentity.OLD_SOURCE_ID, bound.toLong(), bound.toLong()),
-                    secondPage.bound,
+                    listOf(
+                        listOf(HitomiIdentity.OLD_SOURCE_ID, 0L, bound.toLong()),
+                        listOf(delegated, 0L, bound.toLong()),
+                        listOf(HitomiIdentity.OLD_SOURCE_ID, bound.toLong(), bound.toLong()),
+                        listOf(delegated, bound.toLong(), bound.toLong()),
+                    ),
+                    driver.queries.map { it.bound },
                 )
                 assertTrue(
                     driver.queries.none { it.sql.contains("LIKE", ignoreCase = true) },
@@ -338,14 +341,20 @@ class SyncTombstoneCandidatesQueryTest {
                 )
 
                 assertEquals(listOf(bound.toLong()), candidates.map { it.id })
-                assertEquals(2, driver.queries.size)
+                // The empty old-source query is dropped after the first page; the delegated source
+                // is queried again to prove the boundary page is exhausted.
+                assertEquals(3, driver.queries.size)
                 assertEquals(
-                    listOf(delegated, HitomiIdentity.OLD_SOURCE_ID, 0L, bound.toLong()),
+                    listOf(HitomiIdentity.OLD_SOURCE_ID, 0L, bound.toLong()),
                     driver.queries[0].bound,
                 )
                 assertEquals(
-                    listOf(delegated, HitomiIdentity.OLD_SOURCE_ID, bound.toLong(), bound.toLong()),
+                    listOf(delegated, 0L, bound.toLong()),
                     driver.queries[1].bound,
+                )
+                assertEquals(
+                    listOf(delegated, bound.toLong(), bound.toLong()),
+                    driver.queries[2].bound,
                 )
 
                 val chapterRepository = ChapterRepositoryImpl(database)
@@ -368,6 +377,68 @@ class SyncTombstoneCandidatesQueryTest {
                     listOf(1L, 1L, 1L, sortedChapterUrls.last(), bound.toLong()),
                     driver.queries[1].bound,
                 )
+            } finally {
+                driver.close()
+            }
+        }
+
+    @Test
+    fun `multi-source manga candidate paging returns every row once in order with bounded per-source pages`() =
+        runBlocking {
+            val driver = RecordingSqlDriver(newDriver())
+            try {
+                val database = DatabaseBindings.providesDatabase(driver)
+                val delegated = HitomiIdentity.SOURCE_IDS.first()
+                val en = HitomiIdentity.SOURCE_IDS[1]
+                val old = HitomiIdentity.OLD_SOURCE_ID
+                driver.execute(null, "BEGIN", 0, null).await()
+                for (index in 1..900) {
+                    val source = when (index % 3) {
+                        0 -> old
+                        1 -> delegated
+                        else -> en
+                    }
+                    driver.insertManga(
+                        index.toLong(),
+                        source,
+                        "https://hitomi.la/galleries/$index.html",
+                        lastModifiedAt = 1_000L + index,
+                    )
+                }
+                driver.execute(null, "COMMIT", 0, null).await()
+                val repository = SyncRepositoryImpl(database)
+                val bound = SyncRepositoryImpl.MAX_TOMBSTONE_BOUND_IDS
+                val pending = (1..900).map { index ->
+                    val source = if (index % 3 == 2) en else delegated
+                    TombstoneIdentity(source, "https://hitomi.la/galleries/$index.html")
+                }
+
+                driver.queries.clear()
+                val candidates = repository.getMangaTombstoneCandidates(pending)
+
+                // Every matching live row is returned exactly once, in global keyset order.
+                assertEquals((1L..900L).toList(), candidates.map { it.id })
+                assertEquals(900, candidates.map { it.id }.toSet().size)
+
+                // Three sources x three keyset pages (400, 400, 100), each query bounded by LIMIT
+                // and the next page's cursor; no IN list or temp-sortable global ordering.
+                assertEquals(9, driver.queries.size)
+                val expectedSourcesPerPage = listOf(old, delegated, en)
+                driver.queries.forEachIndexed { index, query ->
+                    assertTrue(query.sql.contains("WHERE source_id = ?"), query.sql)
+                    assertTrue(query.sql.contains("AND id > ?"), query.sql)
+                    assertTrue(query.sql.contains("ORDER BY id"), query.sql)
+                    assertTrue(query.sql.contains("LIMIT ?"), query.sql)
+                    assertTrue(!query.sql.contains("source_id IN"), query.sql)
+                    assertTrue(!query.sql.contains("LIKE", ignoreCase = true), query.sql)
+                    assertEquals(3, query.parameterCount)
+                    val page = index / expectedSourcesPerPage.size
+                    val source = expectedSourcesPerPage[index % expectedSourcesPerPage.size]
+                    assertEquals(
+                        listOf(source, page * bound.toLong(), bound.toLong()),
+                        query.bound,
+                    )
+                }
             } finally {
                 driver.close()
             }

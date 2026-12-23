@@ -10,8 +10,12 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mihon.core.migration.Migration
 import mihon.core.migration.MigrationContext
+import mihon.core.migration.Migrator
 import mihon.core.migration.migrations.HitomiRepairMigration
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -56,7 +60,12 @@ class HitomiRepairMigrationTest {
                 val repository = SourceMigrationRepositoryImpl(database, lazyOf(driver))
                 val historyRepository = HistoryRepositoryImpl(database)
                 val syncPreferences = SyncPreferences(InMemoryPreferenceStore())
-                val migration = HitomiRepairMigration(repository, syncPreferences, historyRepository)
+                val migration = HitomiRepairMigration(
+                    repository,
+                    syncPreferences,
+                    historyRepository,
+                    InMemoryPreferenceStore(),
+                )
 
                 migration.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe true
 
@@ -132,7 +141,10 @@ class HitomiRepairMigrationTest {
                 // Trigger count is restored and version/timestamp state was preserved by the merge.
                 driver.triggerCount() shouldBe 12L
                 val snapshotAfterFirst = driver.repairSnapshot()
-                migration.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe true
+                // Advance the previous version as after a normal migration succeeds: the marker must
+                // not turn this into a no-op, so the heavy canonicalise/fold path really re-executes
+                // against the real database and leaves it idempotent (data and triggers unchanged).
+                migration.invoke(MigrationContext(dryrun = false, previousVersion = 93)) shouldBe true
                 driver.repairSnapshot() shouldBe snapshotAfterFirst
                 driver.triggerCount() shouldBe 12L
 
@@ -156,6 +168,7 @@ class HitomiRepairMigrationTest {
                 val repository = SourceMigrationRepositoryImpl(database, lazyOf(driver))
                 val syncPreferences = SyncPreferences(InMemoryPreferenceStore())
                 val historyRepository = HistoryRepositoryImpl(database)
+                val preferenceStore = InMemoryPreferenceStore()
 
                 val mangaKeys = setOf(
                     "$hitomiA|${canonical(111)}",
@@ -191,7 +204,7 @@ class HitomiRepairMigrationTest {
                 syncPreferences.pendingDeletedMangaKeys.set(mangaKeys)
                 syncPreferences.pendingDeletedChapterKeys.set(chapterKeys)
 
-                val migration = HitomiRepairMigration(repository, syncPreferences, historyRepository)
+                val migration = HitomiRepairMigration(repository, syncPreferences, historyRepository, preferenceStore)
                 migration.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe true
 
                 syncPreferences.pendingDeletedMangaKeys.get() shouldBe keptMangaKeys
@@ -217,7 +230,12 @@ class HitomiRepairMigrationTest {
                 val store = InMemoryPreferenceStore()
                 val syncPreferences = SyncPreferences(store)
                 val historyRepository = HistoryRepositoryImpl(database)
-                val migration = HitomiRepairMigration(repository, syncPreferences, historyRepository)
+                val migration = HitomiRepairMigration(
+                    repository,
+                    syncPreferences,
+                    historyRepository,
+                    InMemoryPreferenceStore(),
+                )
 
                 // Ambiguous queues a pre-fix build left behind.
                 syncPreferences.pendingDeletedMangaKeys.set(
@@ -279,6 +297,7 @@ class HitomiRepairMigrationTest {
                 sourceMigrationRepository = mockk<SourceMigrationRepository>(relaxed = true),
                 syncPreferences = SyncPreferences(InMemoryPreferenceStore()),
                 historyRepository = historyRepository,
+                preferenceStore = InMemoryPreferenceStore(),
             )
 
             migration.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe false
@@ -311,6 +330,7 @@ class HitomiRepairMigrationTest {
                     repository,
                     SyncPreferences(InMemoryPreferenceStore()),
                     historyRepository,
+                    InMemoryPreferenceStore(),
                 )
 
                 migration.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe true
@@ -326,13 +346,210 @@ class HitomiRepairMigrationTest {
                 )
                 val snapshotAfterFirst = driver.pendingHistoryRows()
 
+                // A new unsafe row appearing while the previous version is unchanged must be left
+                // alone by the marker, and cleared once a normal migration advances the version and
+                // the history cleanup really re-runs against the database.
+                driver.execute(
+                    null,
+                    "INSERT INTO pending_history_deletion(id, source_id, manga_url, chapter_url, removed_at_ms) " +
+                        "VALUES (8, $hitomiA, '${canonical(888)}', '/c/8', 0)",
+                    0,
+                ).await()
+                val rowsWithNewUnsafe = driver.pendingHistoryRows()
                 migration.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe true
+                driver.pendingHistoryRows() shouldBe rowsWithNewUnsafe
+                migration.invoke(MigrationContext(dryrun = false, previousVersion = 93)) shouldBe true
                 driver.pendingHistoryRows() shouldBe snapshotAfterFirst
             } finally {
                 driver.close()
             }
         }
     }
+
+    @Test
+    fun `repair skips heavy data work while the previous version repeats and reruns after it advances`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                val database = DatabaseBindings.providesDatabase(driver)
+                val repository = SourceMigrationRepositoryImpl(database, lazyOf(driver))
+                val historyRepository = HistoryRepositoryImpl(database)
+                val migration = HitomiRepairMigration(
+                    repository,
+                    SyncPreferences(InMemoryPreferenceStore()),
+                    historyRepository,
+                    InMemoryPreferenceStore(),
+                )
+
+                driver.insertManga(
+                    id = 10, sourceId = hitomiA, url = "/doujinshi/some-slug-111.html",
+                    favoriteAt = null, favoriteModifiedAt = null, notes = "",
+                    readerFlags = 0, chapterFlags = 0, coverLastModified = 0,
+                    lastModifiedAt = 100, version = 3, remoteCover = null,
+                )
+                migration.invoke(MigrationContext(dryrun = false, previousVersion = 91)) shouldBe true
+                driver.scalarString("SELECT remote_url FROM manga WHERE id = 10") shouldBe canonical(111)
+                driver.scalarLong("SELECT version FROM manga WHERE id = 10") shouldBe 3L
+
+                // Residual rows that appear while the same previous version keeps failing (a retry
+                // against an earlier failing migration) must not trigger the heavy scans again.
+                driver.insertManga(
+                    id = 20, sourceId = hitomiA, url = "/imageset/slug-222.html",
+                    favoriteAt = null, favoriteModifiedAt = null, notes = "",
+                    readerFlags = 0, chapterFlags = 0, coverLastModified = 0,
+                    lastModifiedAt = 200, version = 4, remoteCover = null,
+                )
+                driver.insertManga(
+                    id = 21, sourceId = oldHitomi, url = "/doujinshi/old-slug-333.html",
+                    favoriteAt = null, favoriteModifiedAt = null, notes = "",
+                    readerFlags = 0, chapterFlags = 0, coverLastModified = 0,
+                    lastModifiedAt = 300, version = 5, remoteCover = null,
+                )
+                migration.invoke(MigrationContext(dryrun = false, previousVersion = 91)) shouldBe true
+                driver.scalarString("SELECT remote_url FROM manga WHERE id = 20") shouldBe "/imageset/slug-222.html"
+                driver.scalarLong("SELECT source_id FROM manga WHERE id = 21") shouldBe oldHitomi
+                driver.scalarString("SELECT remote_url FROM manga WHERE id = 21") shouldBe "/doujinshi/old-slug-333.html"
+
+                // A normal migration succeeded and advanced the stored version: the next repair run
+                // redoes both the canonicalisation and the old-source fold against the real DB.
+                migration.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe true
+                driver.scalarString("SELECT remote_url FROM manga WHERE id = 20") shouldBe canonical(222)
+                driver.scalarLong("SELECT source_id FROM manga WHERE id = 21") shouldBe hitomiA
+                driver.scalarString("SELECT remote_url FROM manga WHERE id = 21") shouldBe canonical(333)
+                driver.scalarLong("SELECT count(*) FROM manga WHERE source_id = $oldHitomi") shouldBe 0L
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    @Test
+    fun `repair retries unsafe history cleanup after a swallowed failure without redoing heavy work`() {
+        runBlocking {
+            val untimed = PendingHistoryDeletion(
+                id = 1L,
+                sourceId = hitomiA,
+                mangaUrl = canonical(111),
+                chapterUrl = "/c/1",
+                removedAtMs = 0L,
+            )
+            val sourceMigrationRepository = mockk<SourceMigrationRepository>(relaxed = true)
+            val historyRepository = mockk<HistoryRepository>()
+            var rowsPresent = true
+            var clearSucceeds = false
+            var clearCalls = 0
+            coEvery {
+                historyRepository.getPendingHistoryDeletions(limit = any(), afterId = any())
+            } answers { if (rowsPresent) listOf(untimed) else emptyList() }
+            coEvery { historyRepository.clearPendingHistoryDeletion(any()) } answers {
+                clearCalls++
+                if (clearSucceeds) rowsPresent = false
+            }
+            val store = InMemoryPreferenceStore()
+            val syncPreferences = SyncPreferences(InMemoryPreferenceStore())
+
+            val first = HitomiRepairMigration(sourceMigrationRepository, syncPreferences, historyRepository, store)
+            first.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe false
+            clearCalls shouldBe 1
+            store.getInt(
+                Preference.appStateKey("migration_hitomi_repair_history_version"),
+                -1,
+            ).get() shouldBe -1
+
+            // Retry on the next launch: the heavy data repair is already recorded for version 92,
+            // only the failed history cleanup is attempted again and then its marker advances.
+            clearSucceeds = true
+            val retry = HitomiRepairMigration(sourceMigrationRepository, syncPreferences, historyRepository, store)
+            retry.invoke(MigrationContext(dryrun = false, previousVersion = 92)) shouldBe true
+            clearCalls shouldBe 2
+            store.getInt(
+                Preference.appStateKey("migration_hitomi_repair_history_version"),
+                -1,
+            ).get() shouldBe 92
+            coVerify(exactly = 1) { sourceMigrationRepository.canonicalizeHitomiUrls() }
+            coVerify(exactly = 1) {
+                sourceMigrationRepository.migrateHitomiSource(
+                    newId = any(),
+                    oldId = any(),
+                    rewritePendingHistory = any(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `repair marker follows real migrator launch previousVersion and reruns after progress on the next launch`() =
+        runBlocking<Unit> {
+            val sourceMigrationRepository = mockk<SourceMigrationRepository>(relaxed = true)
+            val historyRepository = mockk<HistoryRepository>()
+            coEvery {
+                historyRepository.getPendingHistoryDeletions(limit = any(), afterId = any())
+            } returns emptyList()
+            val store = InMemoryPreferenceStore()
+            val migration = HitomiRepairMigration(
+                sourceMigrationRepository,
+                SyncPreferences(InMemoryPreferenceStore()),
+                historyRepository,
+                store,
+            )
+            var stored = 90
+            var fail92 = true
+            val migrations = listOf(
+                object : Migration {
+                    override val version: Float = 91f
+                    override suspend fun invoke(migrationContext: MigrationContext): Boolean = true
+                },
+                object : Migration {
+                    override val version: Float = 92f
+                    override suspend fun invoke(migrationContext: MigrationContext): Boolean = !fail92
+                },
+                migration,
+            )
+            suspend fun launch(newValue: Int = 93): Boolean {
+                Migrator.initialize(
+                    old = stored,
+                    new = newValue,
+                    migrations = migrations,
+                    onMigrationComplete = { stored = newValue },
+                    onMigrationApplied = { version -> stored = version },
+                )
+                return Migrator.await()
+            }
+            try {
+                // Launch 1: 91 succeeds, 92 fails; repair runs with the launch-start previousVersion
+                // 90 (Migrator captures it once, not the persisted 91).
+                launch() shouldBe false
+                stored shouldBe 91
+                coVerify(exactly = 1) { sourceMigrationRepository.canonicalizeHitomiUrls() }
+                store.getInt(
+                    Preference.appStateKey("migration_hitomi_repair_data_version"),
+                    -1,
+                ).get() shouldBe 90
+                store.getInt(
+                    Preference.appStateKey("migration_hitomi_repair_history_version"),
+                    -1,
+                ).get() shouldBe 90
+
+                // Launch 2 starts from the stored 91: 92 succeeds and repair sees previousVersion
+                // 91, so it reruns the heavy work once against the new state and advances markers.
+                fail92 = false
+                launch() shouldBe true
+                withTimeout(2_000) { while (stored != 93) delay(5) }
+                stored shouldBe 93
+                coVerify(exactly = 2) { sourceMigrationRepository.canonicalizeHitomiUrls() }
+                store.getInt(
+                    Preference.appStateKey("migration_hitomi_repair_data_version"),
+                    -1,
+                ).get() shouldBe 91
+                store.getInt(
+                    Preference.appStateKey("migration_hitomi_repair_history_version"),
+                    -1,
+                ).get() shouldBe 91
+            } finally {
+                Migrator.release()
+            }
+        }
 
     private suspend fun seedResidualRows(driver: SqlDriver) {
         // Gallery 111 under source A: canonical favourite + legacy duplicate with children/history.

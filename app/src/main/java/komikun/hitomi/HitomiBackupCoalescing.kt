@@ -384,6 +384,10 @@ private fun BackupChapter.copyForMerge(
     views = views,
     likes = likes,
     hasMusic = hasMusic,
+    // KNS -->
+    bookmarkColor = bookmarkColor,
+    fillermark = fillermark,
+    // KNS <--
 )
 
 private fun BackupManga.shallowNormalizedCopy(
@@ -443,6 +447,13 @@ private fun BackupManga.shallowNormalizedCopy(
     customGenre = customGenre,
     customInfoIncluded = customInfoIncluded,
     mergedMangaReferencesIncluded = mergedMangaReferencesIncluded,
+    // KNS -->
+    scanlatorPriority = scanlatorPriority,
+    blacklistedChapters = blacklistedChapters,
+    scanlatorRangeRules = scanlatorRangeRules,
+    smartScanlatorMergeOverride = smartScanlatorMergeOverride,
+    scanlatorSettingsPresent = scanlatorSettingsPresent,
+    // KNS <--
 )
 
 private fun BackupManga.mergedCopy(
@@ -512,4 +523,11 @@ private fun BackupManga.mergedCopy(
     customGenre = customGenre?.toList(),
     customInfoIncluded = customInfoIncluded,
     mergedMangaReferencesIncluded = mergedMangaReferencesIncluded,
+    // KNS -->
+    scanlatorPriority = scanlatorPriority,
+    blacklistedChapters = blacklistedChapters,
+    scanlatorRangeRules = scanlatorRangeRules,
+    smartScanlatorMergeOverride = smartScanlatorMergeOverride,
+    scanlatorSettingsPresent = scanlatorSettingsPresent,
+    // KNS <--
 )

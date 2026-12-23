@@ -21,6 +21,11 @@ CREATE TABLE history(
 
 CREATE INDEX history_manga_id_index ON history(manga_id);
 CREATE INDEX history_read_at_index ON history(read_at);
+-- KUN -->
+-- Latest-row lookup per manga seeks by (manga_id, read_at, id); the read_at ordering index is for
+-- history listings/paging.
+CREATE INDEX history_manga_id_read_at_id_index ON history(manga_id, read_at, id);
+-- KUN <--
 
 -- KUN -->
 -- The SyncYomi `history` tombstones this device still owes the server. The queue is its own table,
@@ -38,6 +43,9 @@ CREATE TABLE pending_history_deletion(
     removed_at_ms INTEGER NOT NULL,
     UNIQUE(source_id, manga_url, chapter_url)
 );
+-- The lookup by chapter URL (single and batched) is covering for its selected identity columns.
+CREATE INDEX pending_history_deletion_chapter_url_index
+    ON pending_history_deletion(chapter_url, source_id, manga_url);
 -- KUN <--
 
 getHistoryByMangaId:
@@ -155,6 +163,31 @@ countPendingHistoryDeletionsByKey:
 SELECT count(*)
 FROM pending_history_deletion
 WHERE source_id = :sourceId AND manga_url = :mangaUrl AND chapter_url = :chapterUrl;
+
+-- The identities of a batch of chapters for a batched upsert's tombstone cancellation: one query
+-- per bind chunk instead of one per chapter.
+getChapterHistoryIdentitiesByChapterIds:
+SELECT chapter.id, manga.source_id, manga.remote_url, chapter.remote_url
+FROM chapter
+JOIN manga ON manga.id = chapter.manga_id
+WHERE chapter.id IN :chapterIds;
+
+-- One page of live Hitomi deletion targets after a history id, so "clear all history" can queue
+-- the canonical aliases without materialising every row in memory. The CROSS JOIN fixes the outer
+-- history primary-key keyset scan and avoids a temp sort.
+getHistoryDeletionTargetsPageAfterId:
+SELECT history.id, manga.source_id, manga.remote_url, chapter.remote_url
+FROM history
+CROSS JOIN chapter
+CROSS JOIN manga
+WHERE chapter.id = history.chapter_id
+AND manga.id = history.manga_id
+AND history.read_at IS NOT NULL
+AND history.id > :afterId
+AND manga.source_id IN :sourceIds
+ORDER BY history.id
+LIMIT :limit;
+
 -- KUN <--
 
 -- Paged by the queue row id: a page is a range scan from the cursor instead of a scan of the whole

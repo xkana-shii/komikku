@@ -551,6 +551,11 @@ class MangaRepositoryImpl(
             // same row. Other Hitomi languages only resolve their own id.
             val existingExact = mutableSetOf<Pair<Long, String>>()
             val exactRowsBySource = mutableMapOf<Long, MutableList<Manga>>()
+            // KUN -->
+            // Existing exact rows by normalized identity, so an updateInfo=false insert can
+            // return the stored row without running an upsert that would write nothing.
+            val exactExistingByKey = mutableMapOf<Pair<Long, String>, Manga>()
+            // KUN <--
             hitomiEntries
                 .groupBy({ it.second.first }, { it.second.second })
                 .forEach { (sourceId, urls) ->
@@ -560,6 +565,9 @@ class MangaRepositoryImpl(
                             .getMangaBySourceIdsAndUrls(aliasSourceIds, chunk, MangaMapper::mapManga)
                             .awaitAsList()
                         rows.groupByTo(exactRowsBySource) { it.source }
+                        // KUN -->
+                        rows.forEach { row -> exactExistingByKey[row.source to row.url] = row }
+                        // KUN <--
                         val exactUrls = rows
                             .filter { it.source == sourceId }
                             .mapTo(mutableSetOf()) { it.url }
@@ -589,12 +597,37 @@ class MangaRepositoryImpl(
                         ?.let { legacy -> key to legacy }
                 }.toMap()
             }
+            // KUN -->
+            // Non-Hitomi rows have no legacy promotion, so an updateInfo=false insert only needs
+            // their exact existing rows: batch them by source the same way and skip the upsert.
+            if (!updateInfo) {
+                normalized
+                    .map { (_, key) -> key }
+                    .filterNot { key -> HitomiIdentity.isHitomiSourceId(key.first) }
+                    .groupBy({ it.first }, { it.second })
+                    .forEach { (sourceId, urls) ->
+                        urls.distinct().chunked(MAX_BOUND_IDS).forEach { chunk ->
+                            database.mangaQueries
+                                .getMangaBySourceIdsAndUrls(listOf(sourceId), chunk, MangaMapper::mapManga)
+                                .awaitAsList()
+                                .forEach { row ->
+                                    exactExistingByKey[row.source to row.url] = row
+                                }
+                        }
+                    }
+            }
+            // KUN <--
             val promoted = mutableSetOf<Triple<Long, Long, String>>()
             // KUN <--
 
             manga.map {
                 // KUN -->
                 val (sourceId, remoteUrl) = HitomiIdentity.normalizeIdentity(it.source, it.url)
+                // The conflict path for updateInfo=false returns the existing row untouched, so
+                // returning it here avoids even attempting the upsert (and its notifications).
+                if (!updateInfo) {
+                    exactExistingByKey[sourceId to remoteUrl]?.let { existing -> return@map existing }
+                }
                 if (HitomiIdentity.isHitomiSourceId(it.source)) {
                     legacyByKey[sourceId to remoteUrl]?.let { legacy ->
                         if (promoted.add(Triple(legacy.id, sourceId, remoteUrl))) {
@@ -651,6 +684,14 @@ class MangaRepositoryImpl(
                     mapper = MangaMapper::mapManga,
                 )
                     .awaitAsOne()
+                    // KUN -->
+                    .also { row ->
+                        // A duplicate key later in this batch now has an exact row to return.
+                        if (!updateInfo) {
+                            exactExistingByKey[sourceId to remoteUrl] = row
+                        }
+                    }
+                // KUN <--
             }
         }
     }

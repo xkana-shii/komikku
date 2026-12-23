@@ -2,7 +2,7 @@
 -- Partial index for legacy Hitomi aliases (see manga.sq). Only the exact canonical
 -- `https://hitomi.la/galleries/<digits>.html` form is excluded so the family/legacy lookups read
 -- old or uncanonicalised rows (slug/type paths, missing `.html`, malformed ids, query/fragment).
-CREATE INDEX manga_hitomi_legacy_index ON manga(source_id, remote_url)
+CREATE INDEX IF NOT EXISTS manga_hitomi_legacy_index ON manga(source_id, remote_url)
 WHERE source_id IN (
     690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
     6511868096744396893, 4174246577531268343, 6252839110189358321, 846229581721942637,

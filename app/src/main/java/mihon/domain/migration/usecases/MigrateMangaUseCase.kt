@@ -8,8 +8,9 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.migration.models.MigrationFlag
@@ -207,9 +208,11 @@ class MigrateMangaUseCase(
 
             updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
         } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
-            }
+            // KUN -->
+            // Only the caller's own cancellation propagates; a CancellationException an extension throws
+            // while this coroutine is still active is swallowed like any other failure here.
+            currentCoroutineContext().ensureActive()
+            // KUN <--
         }
     }
 }

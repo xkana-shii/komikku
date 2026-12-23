@@ -77,7 +77,24 @@ class SetMangaChapterFlags(
     // KUN -->
     // Ported from Mihon 2d1d2e4cab ("Rework database queries for the new schema"):
     // one transaction through updateAll instead of one update per manga.
-    // KUN <--
+    suspend fun chapterFlags(
+        unreadFilter: Long,
+        downloadedFilter: Long,
+        bookmarkedFilter: Long,
+        sortingMode: Long,
+        sortingDirection: Long,
+        displayMode: Long,
+        showChapterThumbnail: Long,
+    ): Long {
+        return 0L.setFlag(unreadFilter, Manga.CHAPTER_UNREAD_MASK)
+            .setFlag(downloadedFilter, Manga.CHAPTER_DOWNLOADED_MASK)
+            .setFlag(bookmarkedFilter, Manga.CHAPTER_BOOKMARKED_MASK)
+            .setFlag(sortingMode, Manga.CHAPTER_SORTING_MASK)
+            .setFlag(sortingDirection, Manga.CHAPTER_SORT_DIR_MASK)
+            .setFlag(displayMode, Manga.CHAPTER_DISPLAY_MASK)
+            .setFlag(showChapterThumbnail, Manga.CHAPTER_THUMBNAIL_MASK)
+    }
+
     suspend fun awaitSetAllFlags(
         mangaIds: List<Long>,
         unreadFilter: Long,
@@ -88,15 +105,22 @@ class SetMangaChapterFlags(
         displayMode: Long,
         showChapterThumbnail: Long,
     ): Boolean {
-        val flags = 0L.setFlag(unreadFilter, Manga.CHAPTER_UNREAD_MASK)
-            .setFlag(downloadedFilter, Manga.CHAPTER_DOWNLOADED_MASK)
-            .setFlag(bookmarkedFilter, Manga.CHAPTER_BOOKMARKED_MASK)
-            .setFlag(sortingMode, Manga.CHAPTER_SORTING_MASK)
-            .setFlag(sortingDirection, Manga.CHAPTER_SORT_DIR_MASK)
-            .setFlag(displayMode, Manga.CHAPTER_DISPLAY_MASK)
-            .setFlag(showChapterThumbnail, Manga.CHAPTER_THUMBNAIL_MASK)
-        return mangaRepository.updateAll(mangaIds.map { MangaUpdate(it) { chapterFlags = flags } })
+        val flags = chapterFlags(
+            unreadFilter = unreadFilter,
+            downloadedFilter = downloadedFilter,
+            bookmarkedFilter = bookmarkedFilter,
+            sortingMode = sortingMode,
+            sortingDirection = sortingDirection,
+            displayMode = displayMode,
+            showChapterThumbnail = showChapterThumbnail,
+        )
+        return awaitSetFlags(mangaIds, flags)
     }
+
+    suspend fun awaitSetFlags(mangaIds: List<Long>, chapterFlags: Long): Boolean {
+        return mangaRepository.updateAll(mangaIds.map { MangaUpdate(it) { this.chapterFlags = chapterFlags } })
+    }
+    // KUN <--
 
     private fun Long.setFlag(flag: Long, mask: Long): Long {
         return this and mask.inv() or (flag and mask)

@@ -64,6 +64,13 @@ internal fun BackupManga.copyForMutation(): BackupManga = BackupManga(
     customGenre = customGenre,
     customInfoIncluded = customInfoIncluded,
     mergedMangaReferencesIncluded = mergedMangaReferencesIncluded,
+    // KNS -->
+    scanlatorPriority = scanlatorPriority,
+    blacklistedChapters = blacklistedChapters,
+    scanlatorRangeRules = scanlatorRangeRules,
+    smartScanlatorMergeOverride = smartScanlatorMergeOverride,
+    scanlatorSettingsPresent = scanlatorSettingsPresent,
+    // KNS <--
 )
 
 internal fun BackupChapter.copyForMutation(): BackupChapter = BackupChapter(
@@ -92,6 +99,10 @@ internal fun BackupChapter.copyForMutation(): BackupChapter = BackupChapter(
     views = views,
     likes = likes,
     hasMusic = hasMusic,
+    // KNS -->
+    bookmarkColor = bookmarkColor,
+    fillermark = fillermark,
+    // KNS <--
 )
 
 internal fun BackupCategory.copyForMutation(): BackupCategory = BackupCategory(
@@ -103,4 +114,13 @@ internal fun BackupCategory.copyForMutation(): BackupCategory = BackupCategory(
     version = version,
     uid = uid,
     lastModifiedAt = lastModifiedAt,
+    // KNS -->
+    parentId = parentId,
+    trackStatus = trackStatus,
+    updateInterval = updateInterval,
+    parentUid = parentUid,
+    dateAdded = dateAdded,
+    dateModified = dateModified,
+    hierarchyKnown = hierarchyKnown,
+    // KNS <--
 )

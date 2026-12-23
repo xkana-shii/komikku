@@ -32,6 +32,29 @@ data class Download(
     val downloadedImages: Int
         get() = pages?.count { it.status == Page.State.Ready } ?: 0
 
+    // KUN -->
+    /**
+     * True while every page is on disk and only post-processing remains (ComicInfo, the archive step,
+     * the OCR bake). Set around the bake and cleared in a `finally`, so it is false on every exit; the
+     * stop path sends such a chapter back to `QUEUE` (never `ERROR`) and the notifier shows it as
+     * indeterminate.
+     */
+    @Transient
+    @Volatile
+    var postProcessing: Boolean = false
+
+    /**
+     * The order this download was persisted with by [DownloadStore][eu.kanade.tachiyomi.data.download.DownloadStore]
+     * (`addAll`/`restore`). Restored entries keep the previous process's order, so merging them into
+     * the live queue sorts by this instead of blindly appending, keeping live and persisted order
+     * identical after a concurrent `queueChapters`. [Int.MAX_VALUE] when unknown (stable sort puts
+     * it at the end).
+     */
+    @Transient
+    @Volatile
+    internal var persistedOrder: Int = Int.MAX_VALUE
+    // KUN <--
+
     @Transient
     private val _statusFlow = MutableStateFlow(State.NOT_DOWNLOADED)
 

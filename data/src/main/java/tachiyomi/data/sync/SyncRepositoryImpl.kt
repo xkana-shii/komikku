@@ -91,23 +91,41 @@ class SyncRepositoryImpl(
             }
         }
         if (hitomiSources.isNotEmpty()) {
-            // One keyset-paged lightweight scan under the candidate Hitomi sources: query count is
-            // bounded by library pages, memory by one page, and every alias direction is resolved
-            // by normalizing each live row in Kotlin instead of a LIKE scan per queued gallery.
-            val sourceList = hitomiSources.toList()
+            // Keyset-paged lightweight scan per candidate Hitomi source: each page query seeks
+            // (source_id, id) and returns at most one page with no temp sort. Pages are merged by
+            // id in Kotlin, so memory stays bounded to `sources * page size` and the global id
+            // keyset advances without skipping or repeating rows.
             var afterId = 0L
-            while (true) {
-                val page = database.mangaQueries.getMangaTombstoneCandidatePage(
-                    sourceIds = sourceList,
-                    afterId = afterId,
-                    limit = MAX_TOMBSTONE_BOUND_IDS.toLong(),
-                    mapper = { id, sourceId, remoteUrl, lastModifiedAt ->
-                        LiveMangaTombstoneRow(id, sourceId, remoteUrl, lastModifiedAt)
-                    },
-                ).awaitAsList()
+            var activeSources = hitomiSources.sorted()
+            while (activeSources.isNotEmpty()) {
+                val returnedBySource = LinkedHashMap<Long, List<LiveMangaTombstoneRow>>(activeSources.size)
+                val candidates = ArrayList<LiveMangaTombstoneRow>()
+                for (sourceId in activeSources) {
+                    val rows = database.mangaQueries.getMangaTombstoneCandidatePage(
+                        sourceId = sourceId,
+                        afterId = afterId,
+                        limit = MAX_TOMBSTONE_BOUND_IDS.toLong(),
+                        mapper = { id, rowSourceId, remoteUrl, lastModifiedAt ->
+                            LiveMangaTombstoneRow(id, rowSourceId, remoteUrl, lastModifiedAt)
+                        },
+                    ).awaitAsList()
+                    returnedBySource[sourceId] = rows
+                    candidates.addAll(rows)
+                }
+                if (candidates.isEmpty()) break
+                candidates.sortBy { it.id }
+                val pageSize = minOf(candidates.size, MAX_TOMBSTONE_BOUND_IDS)
+                val page = candidates.subList(0, pageSize)
                 page.forEach(::collect)
-                if (page.size < MAX_TOMBSTONE_BOUND_IDS) break
+                if (pageSize < MAX_TOMBSTONE_BOUND_IDS) break
                 afterId = page.last().id
+                // A source whose query filled a whole page may have more rows past it; one that
+                // returned fewer rows is exhausted once its last row is at or before the page.
+                activeSources = activeSources.filter { sourceId ->
+                    val rows = returnedBySource.getValue(sourceId)
+                    rows.size.toLong() == MAX_TOMBSTONE_BOUND_IDS.toLong() ||
+                        (rows.lastOrNull()?.id ?: -1L) > afterId
+                }
             }
         }
 

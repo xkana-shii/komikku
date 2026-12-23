@@ -14,6 +14,8 @@ import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -29,6 +31,7 @@ import tachiyomi.domain.manga.interactor.GetMergedEntriesById
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MergedEntry
 import tachiyomi.domain.source.service.SourceManager
+import java.io.IOException
 
 class MergedSource(private val context: Context) : HttpSource() {
     private val getManga: GetManga get() = context.appGraph.getManga
@@ -142,8 +145,14 @@ class MergedSource(private val context: Context) : HttpSource() {
                                     emptyList()
                                 }
                             } catch (e: Exception) {
-                                if (e is CancellationException) throw e
-                                exception = e
+                                // KUN -->
+                                // Cancelling the merge must propagate, but a CancellationException an extension
+                                // throws while this coroutine is still active is that entry's failure: wrap it
+                                // in an IOException so the caller treats it as a retryable failure, like the
+                                // OkHttp layer does for any other extension throwable.
+                                currentCoroutineContext().ensureActive()
+                                exception = if (e is CancellationException) IOException(e) else e
+                                // KUN <--
                                 emptyList()
                             }
                         }

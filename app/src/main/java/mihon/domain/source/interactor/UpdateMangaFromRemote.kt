@@ -14,6 +14,8 @@ import eu.kanade.tachiyomi.source.online.all.MergedSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.domain.manga.model.toDomain
@@ -180,6 +182,12 @@ class UpdateMangaFromRemote(
             // the Result and crash the callers that only read it, such as adding a title to the library from browse
         } catch (e: Throwable) {
             // KMK <--
+            // KUN -->
+            // A real cancellation of the calling coroutine propagates instead of being returned as a
+            // failed result; an extension's CancellationException while the coroutine is still active
+            // stays a failure like any other extension error.
+            currentCoroutineContext().ensureActive()
+            // KUN <--
             logcat(LogPriority.ERROR, e)
             Result.failure(e)
         }

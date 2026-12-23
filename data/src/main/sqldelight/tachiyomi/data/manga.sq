@@ -75,6 +75,11 @@ CREATE TABLE manga(
 );
 
 CREATE INDEX manga_user_favorite_at_index ON manga(user_favorite_at) WHERE user_favorite_at IS NOT NULL;
+-- KUN -->
+-- Tombstone sweeps page candidate Hitomi sources by id; a source-leading index avoids walking
+-- raw ids outside those sources.
+CREATE INDEX manga_source_id_id_index ON manga(source_id, id);
+-- KUN <--
 
 -- KUN -->
 -- Legacy/non-canonical URLs of the delegated Hitomi family plus the pre-delegation in-app id.
@@ -441,17 +446,29 @@ SELECT
     M.user_title, M.user_author, M.user_artist, M.user_thumbnail_url, M.user_description, M.user_genre, M.user_status,
     (
         SELECT count(*)
-        FROM chapter C
+        -- KUN -->
+        FROM chapter C INDEXED BY chapter_manga_id_stats_index
         WHERE C.manga_id = M.id
-        AND EXISTS (
-            SELECT 1
-            FROM chapter EC
-            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
-            WHERE EC.id = C.id
-            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
-        )
+        AND (
+            CASE WHEN NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = C.manga_id
+            ) THEN 1
+            ELSE EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = C.id
+                AND NOT EXISTS (
+                    SELECT 1 FROM excluded_scanlator ES2
+                    WHERE ES2.manga_id = EC.manga_id AND ES2.scanlator = S.value
+                )
+            ) END
+        ) = 1
+        -- KUN <--
     ) AS chapter_count
-FROM manga M
+-- KUN -->
+FROM manga M INDEXED BY manga_user_favorite_at_index
+-- KUN <--
 WHERE M.user_favorite_at IS NOT NULL
 AND M.id IN :ids;
 -- KNS <--
@@ -944,7 +961,10 @@ AND remote_url = :remoteUrl;
 -- caller still verifies the canonical identity and the ranking in Kotlin. Canonical old-id rows
 -- are fetched separately through the unique exact query above.
 getHitomiLegacyCandidatesBySourceIds:
-SELECT * FROM manga
+-- KUN -->
+-- Keep the partial legacy index chosen now that manga(source_id, id) exists.
+SELECT * FROM manga INDEXED BY manga_hitomi_legacy_index
+-- KUN <--
 WHERE source_id IN :sourceIds
 AND source_id IN (
     690123758188633713, 8758194323514078879, 1151065481637272954, 6508906416202704914,
@@ -971,16 +991,21 @@ AND (
     OR lower(remote_url) GLOB ('*/' || :galleryId || '[?#/]*')
 );
 
--- Tombstone sweep: lightweight live rows under the candidate Hitomi sources, paged by id. The
+-- Tombstone sweep: lightweight live rows under a candidate Hitomi source, keyset paged by id. The
 -- caller normalizes each row's identity in Kotlin, so no per-gallery LIKE scan or full mapping
 -- runs and memory stays bounded to one page.
+-- KUN -->
+-- One source at a time: `(source_id, id)` serves both the equality and the id range in order, so
+-- each page reads at most `limit` rows with no temp sort. The caller merges the per-source pages
+-- by id and keeps a global id keyset.
 getMangaTombstoneCandidatePage:
 SELECT id, source_id, remote_url, last_modified_at
 FROM manga
-WHERE source_id IN :sourceIds
+WHERE source_id = :sourceId
 AND id > :afterId
 ORDER BY id
 LIMIT :limit;
+-- KUN <--
 
 -- Exact non-Hitomi tombstone lookup: uses the UNIQUE(source_id, remote_url) index, batched URLs.
 getMangaTombstoneCandidatesBySourceAndUrl:
