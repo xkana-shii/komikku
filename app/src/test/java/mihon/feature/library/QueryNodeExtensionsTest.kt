@@ -36,7 +36,7 @@ class QueryNodeExtensionsTest {
                 downloadCount = 0,
                 unreadCount = 0L,
                 isLocal = false,
-                sourceLanguage = "en",
+                language = "en",
             ),
         )
     }
@@ -215,6 +215,27 @@ class QueryNodeExtensionsTest {
         matches("language:en", item(), null) shouldBe true
         matches("lang:english", item(), null) shouldBe false
     }
+
+    // KNS -->
+    @Test
+    fun `an entry is found by its own language and by its source's`() {
+        val target = item().copy(language = "fr")
+        matches("lang:fr", target) shouldBe true
+        matches("lang:en", target) shouldBe true
+        matches("lang:de", target) shouldBe false
+        matches("-lang:fr", target) shouldBe false
+    }
+
+    @Test
+    fun `other titles of an entry are searched like its title`() {
+        val plain = item(title = "Kimi no Na wa")
+        val manga = plain.libraryManga.manga.copy(altTitles = listOf("Your Name"))
+        val target = plain.copy(libraryManga = plain.libraryManga.copy(manga = manga))
+        matches("title:\"your name\"", target) shouldBe true
+        matches("\"your name\"", target) shouldBe true
+        matches("title:\"your name\"", plain) shouldBe false
+    }
+    // KNS <--
 
     @Test
     fun `metadata terms combine with ast terms`() {

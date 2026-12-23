@@ -26,6 +26,7 @@ import tachiyomi.domain.source.model.Source
 import tachiyomi.presentation.core.components.Badge
 import tachiyomi.presentation.core.components.BadgeGroup
 import tachiyomi.source.local.isLocal
+import java.util.Locale
 
 @Composable
 internal fun DownloadsBadge(count: Int) {
@@ -48,15 +49,19 @@ internal fun UnreadBadge(count: Long) {
 @Composable
 internal fun LanguageBadge(
     isLocal: Boolean,
-    sourceLanguage: String,
+    language: String,
     // KMK -->
     useLangIcon: Boolean = true,
     // KMK <--
 ) {
     // KMK -->
-    if (!isLocal && sourceLanguage.isNotEmpty()) {
+    if (!isLocal && language.isNotEmpty()) {
         if (useLangIcon) {
-            val iconResId = getLanguageIconID(sourceLanguage) ?: R.drawable.globe
+            val iconResId = getLanguageIconID(language)
+                // KNS --> an entry's own language is stored in lower case, the flags are listed as "pt-BR"
+                ?: getLanguageIconID(Locale.forLanguageTag(language).toLanguageTag())
+                // KNS <--
+                ?: R.drawable.globe
             Badge(
                 painter = painterResource(id = iconResId),
                 color = Color.Transparent,
@@ -67,7 +72,7 @@ internal fun LanguageBadge(
         } else {
             // KMK <--
             Badge(
-                text = sourceLanguage.uppercase(),
+                text = language.uppercase(),
                 color = MaterialTheme.colorScheme.tertiary,
                 textColor = MaterialTheme.colorScheme.onTertiary,
             )
@@ -128,9 +133,9 @@ private fun BadgePreview() {
         BadgeGroup {
             DownloadsBadge(count = 10)
             UnreadBadge(count = 10)
-            LanguageBadge(isLocal = true, sourceLanguage = "en")
-            LanguageBadge(isLocal = false, sourceLanguage = "en", useLangIcon = false)
-            LanguageBadge(isLocal = false, sourceLanguage = "vi")
+            LanguageBadge(isLocal = true, language = "en")
+            LanguageBadge(isLocal = false, language = "en", useLangIcon = false)
+            LanguageBadge(isLocal = false, language = "vi")
         }
     }
 }

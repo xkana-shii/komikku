@@ -139,6 +139,17 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
             value.toLongOrNull()?.let { it == manga.source } ?: false
         }
 
+        MangaField.LANGUAGE -> {
+            if (value.isEmpty()) {
+                item.language.isEmpty()
+            } else {
+                item.language.matchesSearchTerm(value) ||
+                    // KNS --> tapping a source's name searches by the source's language, whatever its entries' own
+                    item.sourceLanguage.matchesSearchTerm(value)
+                // KNS <--
+            }
+        }
+
         MangaField.TITLE -> {
             if (value.isEmpty()) {
                 manga.title.isEmpty()
@@ -153,10 +164,11 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
                 MangaField.ARTIST -> manga.artist
                 MangaField.DESCRIPTION -> manga.description
                 MangaField.NOTES -> manga.notes
-                MangaField.LANGUAGE -> item.sourceLanguage
 
                 // unreachable; added here to make `when` exhaustive
-                MangaField.TITLE, MangaField.GENRE, MangaField.SOURCE, MangaField.SOURCE_ID -> error(
+                MangaField.TITLE, MangaField.GENRE, MangaField.SOURCE, MangaField.SOURCE_ID,
+                MangaField.LANGUAGE,
+                -> error(
                     "How did we get here?",
                 )
             }

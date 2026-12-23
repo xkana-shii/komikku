@@ -100,7 +100,7 @@ abstract class BaseSourcePagingSource(
 
         val manga = mangasPage.mangas
             // SY -->
-            .mapIndexed { index, sManga -> sManga.toDomainManga(source.id) to metadata.getOrNull(index) }
+            .mapIndexed { index, sManga -> sManga.toDomainManga(source) to metadata.getOrNull(index) }
             .filter { seenManga.add(it.first.url) }
             // KMK -->
             .let { pairs -> networkToLocalManga(pairs.map { it.first }).zip(pairs.map { it.second }) }

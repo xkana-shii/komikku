@@ -173,7 +173,7 @@ class LibrarySubcategoryCountTest {
             chapterFetchedAt = null,
             lastRead = null,
         ),
-        badges = LibraryItem.Badges(downloadCount = 0, unreadCount = 0, isLocal = false, sourceLanguage = ""),
+        badges = LibraryItem.Badges(downloadCount = 0, unreadCount = 0, isLocal = false, language = ""),
     )
 
     private fun cat(id: Long, name: String, parent: Long = 0, order: Long) =

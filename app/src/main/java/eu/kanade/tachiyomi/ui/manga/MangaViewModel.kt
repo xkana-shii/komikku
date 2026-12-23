@@ -1422,7 +1422,7 @@ class MangaViewModel(
                     /* Push found related mangas into collection */
                     val relatedManga = RelatedManga.Success.fromPair(pair) { mangaList ->
                         mangaList
-                            .map { it.toDomainManga(state.source.id) }
+                            .map { it.toDomainManga(state.source) }
                             .distinctBy { it.url }
                             .let { networkToLocalManga(manga = it, updateInfo = false) }
                     }

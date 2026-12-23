@@ -1,5 +1,6 @@
 package mihon.domain.manga.model
 
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import tachiyomi.domain.manga.model.ContentRating
 import tachiyomi.domain.manga.model.ExternalLink
@@ -11,7 +12,11 @@ import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.model.MangaTracker
 import tachiyomi.domain.manga.model.PreferredReadingMode
 
-fun SManga.toDomainManga(sourceId: Long): Manga {
+fun SManga.toDomainManga(source: Source): Manga = toDomainManga(source.id, source.language)
+
+// KNS -->
+/** For entries whose source is only known by its id; [sourceLanguage] stands in for a missing entry language. */
+fun SManga.toDomainManga(sourceId: Long, sourceLanguage: String = ""): Manga {
     return Manga.create().copy(
         url = url,
         // SY -->
@@ -25,7 +30,7 @@ fun SManga.toDomainManga(sourceId: Long): Manga {
         // SY <--
         altTitles = altTitles,
         banner = banner,
-        language = language?.ifEmpty { null }?.lowercase(),
+        language = (language?.ifEmpty { null } ?: sourceLanguage).ifEmpty { null }?.lowercase(),
         originalLanguage = originalLanguage?.ifEmpty { null }?.lowercase(),
         contentRating = contentRating?.toDomain(),
         rating = rating?.toDomain(),
@@ -40,6 +45,7 @@ fun SManga.toDomainManga(sourceId: Long): Manga {
         source = sourceId,
     )
 }
+// KNS <--
 
 fun SManga.Rating.toDomain(): MangaRating = MangaRating(score.coerceIn(0, 100), votes?.takeIf { it >= 0 })
 

@@ -985,6 +985,9 @@ class LibraryViewModel(
                 // KNS -->
                 val unreadCount = unreadCounts.getValue(manga.id)
                 // KNS <--
+                val language =
+                    manga.manga.language?.takeUnless { it.equals(source.language, ignoreCase = true) }
+                        ?: source.legacyLang
                 LibraryItem(
                     libraryManga = manga,
                     // SY -->
@@ -1001,6 +1004,7 @@ class LibraryViewModel(
                     // (the language badge below is separate and stays gated on the preference)
                     sourceLanguage = source.legacyLang,
                     // KUN <--
+                    language = language,
                     badges = LibraryItem.Badges(
                         downloadCount = if (preferences.downloadBadge) {
                             // SY -->
@@ -1019,8 +1023,8 @@ class LibraryViewModel(
                         } else {
                             false
                         },
-                        sourceLanguage = if (preferences.languageBadge) {
-                            source.legacyLang
+                        language = if (preferences.languageBadge) {
+                            language
                         } else {
                             ""
                         },

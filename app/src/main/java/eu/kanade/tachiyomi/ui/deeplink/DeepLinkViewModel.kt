@@ -89,7 +89,7 @@ class DeepLinkViewModel(
                     return@launch
                 }
 
-                val manga = networkToLocalManga(resource.manga.toDomainManga(source.id))
+                val manga = networkToLocalManga(resource.manga.toDomainManga(source))
                 // KMK -->
                 // The title already resolved and is saved, so a failure finding the chapter opens the title, with the
                 // error in a toast, instead of falling back to a global search through resolveFailed
@@ -116,7 +116,7 @@ class DeepLinkViewModel(
                 .firstOrNull { it.getUriType(query) != UriType.Unknown }
 
             val manga = legacySource?.getManga(query)?.let {
-                networkToLocalManga(it.toDomainManga(legacySource.id))
+                networkToLocalManga(it.toDomainManga(legacySource))
             }
 
             // KMK -->

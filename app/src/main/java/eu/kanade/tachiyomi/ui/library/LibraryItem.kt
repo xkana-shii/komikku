@@ -12,6 +12,8 @@ data class LibraryItem(
     val isLocal: Boolean = false,
     val sourceName: String = "",
     val sourceLanguage: String = "",
+    /** The entry's own language, or its source's when it has none of its own. */
+    val language: String = sourceLanguage,
     // KMK -->
     val useLangIcon: Boolean = true,
     val source: Source? = null,
@@ -74,6 +76,6 @@ data class LibraryItem(
         val downloadCount: Int,
         val unreadCount: Long,
         val isLocal: Boolean,
-        val sourceLanguage: String,
+        val language: String,
     )
 }

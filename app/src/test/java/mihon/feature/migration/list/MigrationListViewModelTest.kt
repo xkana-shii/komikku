@@ -458,6 +458,7 @@ class MigrationListViewModelTest {
         every { this@mockk.id } returns id
         every { name } returns "Source $id"
         every { lang } returns "en"
+        every { language } returns "en"
         every { getFilterList() } returns FilterList()
     }
 

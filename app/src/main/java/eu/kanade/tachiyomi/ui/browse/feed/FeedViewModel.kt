@@ -359,7 +359,7 @@ class FeedViewModel(
 
                 val result = withIOContext {
                     val localMangas = page
-                        .map { it.toDomainManga(itemUI.source!!.id) }
+                        .map { it.toDomainManga(itemUI.source!!) }
                         .distinctBy { it.url }
                         .let { networkToLocalManga(it) }
                     // KMK -->

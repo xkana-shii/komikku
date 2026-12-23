@@ -71,6 +71,7 @@ class DeepLinkViewModelTest {
             val failure = if (throwsError) NotImplementedError("getManga") else IOException("offline")
             val source = mockk<ResolvableSource> {
                 every { id } returns 1L
+                every { language } returns "en"
                 every { getUriType(any()) } returns UriType.Manga
                 coEvery { getManga(any()) } throws failure
             }
@@ -91,6 +92,7 @@ class DeepLinkViewModelTest {
     fun `a link whose extension cancels its own resolve shows no results instead of loading`() = runBlocking<Unit> {
         val source = mockk<ResolvableSource> {
             every { id } returns 1L
+            every { language } returns "en"
             every { getUriType(any()) } returns UriType.Manga
             // Like an extension timing out on its own with withTimeout
             coEvery { getManga(any()) } throws CancellationException("getManga")
@@ -114,6 +116,7 @@ class DeepLinkViewModelTest {
         val cancelled = CompletableDeferred<Unit>()
         val source = mockk<ResolvableSource> {
             every { id } returns 1L
+            every { language } returns "en"
             every { getUriType(any()) } returns UriType.Manga
             coEvery { getManga(any()) } coAnswers {
                 started.complete(Unit)
@@ -167,6 +170,7 @@ class DeepLinkViewModelTest {
                 }
                 val source = mockk<ResolvableSource> {
                     every { id } returns 1L
+                    every { language } returns "en"
                     if (failing == "getUriType") {
                         every { getUriType(any()) } returns UriType.Chapter andThenThrows failure
                     } else {

@@ -24,7 +24,7 @@ class SmartSourceSearchEngine(
         // KUN -->
         val filteredTitle = titleFilter(source.id, title)
         return regularSearch(makeSearchAction(source), filteredTitle, altTitles).let {
-            it?.toDomainManga(source.id)
+            it?.toDomainManga(source)
         }
         // KUN <--
     }
@@ -37,7 +37,7 @@ class SmartSourceSearchEngine(
         // KUN -->
         val filteredTitle = titleFilter(source.id, title)
         return deepSearch(makeSearchAction(source), filteredTitle, altTitles).let {
-            it?.toDomainManga(source.id)
+            it?.toDomainManga(source)
         }
         // KUN <--
     }
