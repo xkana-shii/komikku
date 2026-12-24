@@ -255,6 +255,4 @@
     <string name="pref_title_filter_strip_leading_brackets_summary">刪除搜尋標題開頭的括號內容，例如 [漢化組]</string>
     <string name="title_filter_source_override_enabled">覆寫標題篩選</string>
     <string name="title_filter_pattern_move_up">上移</string>
-    <!-- Full sync failure backoff -->
-    <string name="sync_full_failure_backoff">上次完整同步未完成。為保護記憶體，完整同步已暫停 24 小時。請在同步設定中使用「強制完整同步」立即重試。</string>
 </resources>

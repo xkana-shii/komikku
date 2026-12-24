@@ -514,6 +514,4 @@
     <string name="pref_title_filter_strip_leading_brackets_summary">Remove bracketed groups at the start of search titles, such as [Group]</string>
     <string name="title_filter_source_override_enabled">Override title filter</string>
     <string name="title_filter_pattern_move_up">Move up</string>
-    <!-- Full sync failure backoff -->
-    <string name="sync_full_failure_backoff">The last full sync did not finish. To protect memory, full sync is paused for 24 hours. Use Force full sync in Sync settings to retry now.</string>
 </resources>

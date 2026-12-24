@@ -298,23 +298,5 @@ class SyncPreferencesTest {
                 .historyTombstoneDeliverability(),
         )
     }
-
-    @Test
-    fun `the full sync attempt marker defaults to zero and round-trips`() {
-        val prefs = SyncPreferences(InMemoryPreferenceStore())
-
-        // 0 means "never attempted": no migration backfills it
-        assertEquals(0L, prefs.fullSyncAttemptAtMillis.get())
-
-        prefs.fullSyncAttemptAtMillis.set(1_700_000_000_123L)
-        assertEquals(1_700_000_000_123L, prefs.fullSyncAttemptAtMillis.get())
-
-        // app-state only: an interrupted attempt is per-device state, never uploaded or restored
-        assertEquals(
-            Preference.appStateKey("sync_full_attempt_at"),
-            prefs.fullSyncAttemptAtMillis.key(),
-        )
-        assertTrue(Preference.isAppState(prefs.fullSyncAttemptAtMillis.key()))
-    }
     // KUN <--
 }

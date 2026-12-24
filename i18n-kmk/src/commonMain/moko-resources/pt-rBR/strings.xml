@@ -235,6 +235,4 @@
     <string name="pref_sync_use_extra_headers">Usar cabeçalhos adicionais</string>
     <string name="pref_sync_extra_headers">Cabeçalhos adicionais</string>
     <string name="pref_sync_extra_headers_summ">Informe os cabeçalhos do proxy como \"Nome: valor\", separados por vírgulas. Os valores não podem conter vírgulas</string>
-    <!-- Full sync failure backoff -->
-    <string name="sync_full_failure_backoff">A última sincronização completa não foi concluída. Para proteger a memória, a sincronização completa fica pausada por 24 horas. Use Forçar sincronização completa nas configurações de sincronização para tentar novamente agora.</string>
 </resources>

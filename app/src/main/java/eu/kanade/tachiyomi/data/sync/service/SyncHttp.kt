@@ -261,9 +261,9 @@ internal fun writeResponseBodyToFile(
     // KUN -->
     // Everything writing the local destination is a disk operation, not a transport one: a
     // failure there (a full disk, a permission problem) must not classify as a transient
-    // network failure — the retry layer would replay the request and a failed run would clear
-    // the full-sync backoff marker for it (see isTransientNetworkFailure). The reads stay as
-    // they are: a failure of body.source() is the transport failure it is.
+    // network failure, or the retry layer would replay the request (see
+    // isTransientNetworkFailure). The reads stay as they are: a failure of body.source() is the
+    // transport failure it is.
     val sink = try {
         destination.sink().buffer()
     } catch (e: Exception) {

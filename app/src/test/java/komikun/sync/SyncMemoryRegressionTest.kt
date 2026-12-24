@@ -1,7 +1,6 @@
 package komikun.sync
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.fail
 import java.io.File
@@ -33,17 +32,6 @@ private fun assertNotContains(source: String, path: String, needle: String) {
     if (source.contains(needle)) fail("forbidden in $path: $needle")
 }
 
-/** How many times [needle] occurs in [source]. */
-private fun occurrences(source: String, needle: String): Int {
-    var count = 0
-    var at = source.indexOf(needle)
-    while (at >= 0) {
-        count++
-        at = source.indexOf(needle, at + needle.length)
-    }
-    return count
-}
-
 /** The substring of [source] from [from] up to its balanced [close] character. */
 private fun block(source: String, path: String, from: String, open: Char = '(', close: Char = ')'): String {
     val start = source.indexOf(from)
@@ -63,15 +51,6 @@ private fun block(source: String, path: String, from: String, open: Char = '(', 
         i++
     }
     fail("unbalanced `$open` after $from in $path")
-}
-
-/** The substring of [source] from [startNeedle] up to its next [endNeedle]. */
-private fun segmentBetween(source: String, path: String, startNeedle: String, endNeedle: String): String {
-    val start = source.indexOf(startNeedle)
-    if (start < 0) fail("missing in $path: $startNeedle")
-    val end = source.indexOf(endNeedle, start + startNeedle.length)
-    if (end < 0) fail("missing `$endNeedle` after `$startNeedle` in $path")
-    return source.substring(start, end)
 }
 
 /** Every production Kotlin file of the sync pipeline, keyed by its module-relative path. */
@@ -104,15 +83,16 @@ private fun productionSyncSources(): Map<String, String> =
  *     `MAX_SYNC_WIRE_BYTES` before staging it.
  *  3. `SyncManager` stages the upload from the backup creator's entry flow, writes the restore
  *     cache copy by file copy, and fetches only the rows a snapshot deletion actually deletes.
- *  4. The full-sync attempt marker is written before staging, cleared only on a retryable failure
- *     or a completed full sync, and kept on a final failure.
+ *  4. The full-sync failure backoff and attempt marker stay removed: a failed full sync never
+ *     suppresses the next full sync attempt.
  *  5. Force push and the legacy local-merge services go through the staged pipeline; the list
  *     helpers they replaced stay defined in SyncDelta.kt for the differential test only.
  *
- * Runtime proof stays elsewhere: `SyncManagerFullSyncBackoffTest` and `FullSyncScheduleTest` for
- * the marker, `ForcePushStagingTest` for force-push parity, `StagedBackupTest` and
- * `SyncServiceMergeTest` for the staged pipeline. This guard only pins that the production shapes
- * those tests assume are still in place — source text cannot prove the running process's memory.
+ * Runtime proof stays elsewhere: `SyncManagerFullSyncRetryTest` for the retry after a failed full
+ * sync and `FullSyncScheduleTest` for the schedule, `ForcePushStagingTest` for force-push parity,
+ * `StagedBackupTest` and `SyncServiceMergeTest` for the staged pipeline. This guard only pins that
+ * the production shapes those tests assume are still in place — source text cannot prove the
+ * running process's memory.
  */
 class SyncMemoryRegressionTest {
 
@@ -238,53 +218,23 @@ class SyncMemoryRegressionTest {
     }
 
     @Test
-    fun `the full-sync attempt marker is written first and cleared only when the run settles`() {
-        val source = sourceOf(SYNC_MANAGER)
-        // Suppression consults the marker ...
-        assertContains(source, SYNC_MANAGER, "lastAttemptMillis = syncPreferences.fullSyncAttemptAtMillis.get()")
-        // ... before any staging work, so a run that dies after the marker leaves it behind and the
-        // next ordinary full sync is suppressed instead of repeating the work that failed.
-        val markerWrite = source.indexOf("fullSyncAttemptAtMillis.set(Clock.System.now().toEpochMilliseconds())")
-        val firstStaging = source.indexOf("StagedBackup.stageLocal(")
-        assertTrue(
-            markerWrite >= 0 && markerWrite < firstStaging,
-            "the attempt marker must be written before any staging work",
+    fun `the full-sync failure backoff and attempt marker stay removed`() {
+        val sources = productionSyncSources() + mapOf(
+            "src/main/java/eu/kanade/domain/sync/SyncPreferences.kt" to
+                File("src/main/java/eu/kanade/domain/sync/SyncPreferences.kt").readText().withoutComments(),
         )
-        // A retryable failure clears it, so the existing connectivity retry still works ...
-        assertContains(source, SYNC_MANAGER, "if (outcome == SyncOutcome.RETRYABLE) {")
-        assertContains(source, SYNC_MANAGER, "if (full && outcome == SyncOutcome.RETRYABLE) {")
-        // ... and so does a retryable exception that escapes the service's own failure handling
-        // during a full run (a WebDAV MKCOL or a Drive token refresh): the marker guards this
-        // run's work, and a connectivity failure the next run may get past must not suppress it.
-        assertContains(source, SYNC_MANAGER, "if (full && outcomeOf(e) == SyncOutcome.RETRYABLE) {")
-        // ... and a completed full sync clears it too.
-        val completion = block(source, SYNC_MANAGER, "private fun markFullSyncCompleted(", open = '{', close = '}')
-        assertContains(completion, SYNC_MANAGER, "if (full) {")
-        assertContains(completion, SYNC_MANAGER, "syncPreferences.fullSyncAttemptAtMillis.set(0L)")
-        // Those are the only four clears — the two retryable exits, the escaping retryable
-        // exception and the completion — so no other path can quietly defeat the backoff.
-        assertEquals(
-            4,
-            occurrences(source, "fullSyncAttemptAtMillis.set(0L)"),
-            "the only marker clears are the two retryable exits, the escaping retryable exception and markFullSyncCompleted",
-        )
-        // A final failure keeps it: neither the failed restore nor the failed cache write clears.
-        val restoreFailure = segmentBetween(
-            source,
-            SYNC_MANAGER,
-            "Failed to apply synced data; will retry with a full sync",
-            // KNS --> the fork never counts a failed restore as a completed run
-            "return SyncOutcome.FAILED",
-            // KNS <--
-        )
-        assertNotContains(restoreFailure, SYNC_MANAGER, "fullSyncAttemptAtMillis.set(0L)")
-        val cacheFailure = segmentBetween(
-            source,
-            SYNC_MANAGER,
-            "Failed to write sync data to cache; will retry with a full sync",
-            "return SyncOutcome.FAILED",
-        )
-        assertNotContains(cacheFailure, SYNC_MANAGER, "fullSyncAttemptAtMillis.set(0L)")
+        for ((path, source) in sources) {
+            for (needle in listOf(
+                "shouldSuppressFullSync",
+                "fullSyncAttemptInProgress",
+                "fullSyncAttemptAtMillis",
+                "FULL_SYNC_FAILURE_BACKOFF",
+                "sync_full_failure_backoff",
+                "sync_full_attempt_at",
+            )) {
+                assertNotContains(source, path, needle)
+            }
+        }
     }
 
     @Test

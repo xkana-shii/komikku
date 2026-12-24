@@ -256,6 +256,4 @@
     <string name="pref_title_filter_strip_leading_brackets_summary">删除搜索标题开头的括号内容，例如 [汉化组]</string>
     <string name="title_filter_source_override_enabled">覆盖标题过滤</string>
     <string name="title_filter_pattern_move_up">上移</string>
-    <!-- Full sync failure backoff -->
-    <string name="sync_full_failure_backoff">上次完整同步未完成。为保护内存，完整同步已暂停 24 小时。请在同步设置中使用“强制完整同步”立即重试。</string>
 </resources>

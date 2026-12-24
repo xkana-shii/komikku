@@ -374,7 +374,7 @@ class SyncHttpTest {
     fun `a connectivity failure wrapped in a service's own exception stays transient`() {
         // Drive's download path carries its transport failure inside a generic exception: what
         // decides retryability is the failure in the chain, not the outermost type, or a wrapped
-        // connectivity failure would read as final and keep the full-sync backoff marker set.
+        // connectivity failure would read as final.
         assertTrue(
             Exception("Failed to download sync data: timeout", IOException("timeout"))
                 .isTransientNetworkFailure(),
@@ -386,8 +386,7 @@ class SyncHttpTest {
     @Test
     fun `a failed local write of a sync payload is final however it travels`() {
         // A full disk or a permission problem is not a connectivity failure: the same attempt
-        // would fail the same way again, so neither the retry layer may replay the request nor
-        // a failed run clear the full-sync backoff marker for it.
+        // would fail the same way again, so the retry layer must not replay the request.
         assertFalse(
             SyncDiskWriteException("No space left on device", IOException("ENOSPC"))
                 .isTransientNetworkFailure(),

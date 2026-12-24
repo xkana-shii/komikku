@@ -252,32 +252,6 @@ class SyncManager(
             notifier.showSyncError(context.stringResource(KMR.strings.pref_sync_force_push_requires_sections))
             return SyncOutcome.FAILED
         }
-
-        // A full sync that died partway through (a memory exhaustion, a process death, a restore
-        // that never settled) left the attempt marker set. An ordinary full sync inside the backoff
-        // window is suppressed instead of repeating the work that failed; an explicit force-full or
-        // force-push is the user asking for exactly this work and bypasses the suppression.
-        if (shouldSuppressFullSync(
-                needsFull = full,
-                forceFull = forceFull,
-                forcePush = effectiveForcePush,
-                lastAttemptMillis = syncPreferences.fullSyncAttemptAtMillis.get(),
-                now = Clock.System.now(),
-            )
-        ) {
-            logcat(LogPriority.WARN) { "Suppressing full sync: the previous attempt did not finish" }
-            notifier.showSyncError(context.stringResource(KMR.strings.sync_full_failure_backoff))
-            return SyncOutcome.FAILED
-        }
-        // The attempt marker is persisted before full upload staging, version raising, or the
-        // upload/merge request (the capability probe may already have run): a run that dies after
-        // this point leaves the marker behind, and the next ordinary full sync is suppressed until
-        // the backoff window passes. A run with no sync service configured cannot sync anything,
-        // so it must not leave the marker behind either — an invalid configuration would otherwise
-        // suppress later full syncs with a backoff notice.
-        if (full && syncService != null) {
-            syncPreferences.fullSyncAttemptAtMillis.set(Clock.System.now().toEpochMilliseconds())
-        }
         // KUN <--
 
         // Shared by the in-memory upload bump and the database bump that server acceptance triggers.
@@ -406,12 +380,8 @@ class SyncManager(
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e) { "Failed to fetch snapshot for force push" }
                     notifier.showSyncError(e.message)
-                    // A connectivity failure may succeed next run; the attempt marker only stays
-                    // behind when the failure is final.
+                    // A connectivity failure may succeed next run.
                     val outcome = outcomeOf(e)
-                    if (outcome == SyncOutcome.RETRYABLE) {
-                        syncPreferences.fullSyncAttemptAtMillis.set(0L)
-                    }
                     return outcome
                 }
             }
@@ -596,12 +566,6 @@ class SyncManager(
                 // A merge the server rejected (a status it answered with) is final; a request that
                 // never reached it is not, and the next run may get through.
                 val outcome = outcomeOfFailedSync(result.failure)
-                // A transient failure may succeed next run: drop this run's attempt marker so the
-                // existing connectivity retry/backoff still works. A final failure keeps it, so the
-                // next ordinary full sync is suppressed instead of repeating the work that failed.
-                if (full && outcome == SyncOutcome.RETRYABLE) {
-                    syncPreferences.fullSyncAttemptAtMillis.set(0L)
-                }
                 return outcome
             }
             val remote = result.stagedBackup
@@ -1149,12 +1113,6 @@ class SyncManager(
                                 "Source categories do not match the restore; the answer is not settled"
                             }
                             syncPreferences.fullSyncRequested.set(true)
-                            // markFullSyncCompleted above already cleared this run's attempt marker;
-                            // re-arm it so the next full run is suppressed instead of immediately
-                            // repeating a full sync that could not settle its source categories.
-                            if (full) {
-                                syncPreferences.fullSyncAttemptAtMillis.set(Clock.System.now().toEpochMilliseconds())
-                            }
                         }
                     }
                     if (sourceCategoriesRestored && itemsMode && syncOptions.sourceCategories) {
@@ -1174,9 +1132,8 @@ class SyncManager(
                     // SY <--
                 }
                 // KUN -->
-                // The attempt marker is deliberately NOT cleared here: a full run whose restore failed
-                // keeps it, so the next ordinary full sync is suppressed with a notification instead of
-                // silently spinning.
+                // The delta was applied, so the run completed; a failed restore is not a connectivity
+                // failure and repeating it would only fail again.
                 // KUN <--
                 // KNS --> Only a completed local apply counts as success.
                 return SyncOutcome.FAILED
@@ -1193,14 +1150,7 @@ class SyncManager(
         } catch (e: Exception) {
             // An exception that escapes the service (a WebDAV MKCOL or a Drive token refresh run
             // before their own failure handling, staging, the merge) reaches SyncDataJob's generic
-            // reporting as before; before it does, a connectivity failure must not leave this
-            // run's attempt marker behind, or the next ordinary full sync is suppressed for the
-            // whole backoff window even though the failure was transient. Only a full run's marker
-            // is touched: a delta run must not clear what an earlier full run left behind.
-            if (e is CancellationException) throw e
-            if (full && outcomeOf(e) == SyncOutcome.RETRYABLE) {
-                syncPreferences.fullSyncAttemptAtMillis.set(0L)
-            }
+            // reporting as before.
             throw e
             // KUN <--
         } finally {
@@ -1255,12 +1205,10 @@ class SyncManager(
     /**
      * Only a full v2 sync whose restore succeeded counts as done. `needsFullSync()` reads this
      * timestamp to decide when the next full upload is due, so an aborted or failed run must not
-     * move it forward. A completed full run also clears the failure-backoff attempt marker, on
-     * every protocol: the attempt it guards has settled.
+     * move it forward.
      */
     private fun markFullSyncCompleted(full: Boolean, result: SyncResult) {
         if (full) {
-            syncPreferences.fullSyncAttemptAtMillis.set(0L)
             if (result.protocolV2) {
                 syncPreferences.lastFullSync.set(Clock.System.now().toEpochMilliseconds())
             }

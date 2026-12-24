@@ -139,7 +139,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- Ported Komi-kun #131: sync streams the library to and from temporary files instead of holding it all in memory, for uploads, server responses, restores and force pushes. A full sync that fails is paused for 24 hours (Force full sync retries right away). The fork's rules stay: only a fully applied restore counts as success, snapshot deletions happen before the sync position advances, and scheduled and manual runs never overlap.
+- Ported Komi-kun #131: sync streams the library to and from temporary files instead of holding it all in memory, for uploads, server responses, restores and force pushes. Komi-kun #132 then removed #131's 24-hour pause after a failed full sync, so a full sync can be retried right away. The fork's rules stay: only a fully applied restore counts as success, snapshot deletions happen before the sync position advances, and scheduled and manual runs never overlap.
 - Descriptions fetched from MangaBaka, MangaUpdates, AniList and Kitsu ("Fill from tracker" and the automatic priority tracker metadata) keep their paragraphs, headings and lists. Every line break used to become a space, so markdown such as "## Notes" and its bullets ran together in one paragraph. Descriptions already saved that way need to be filled again.
 - "Fill from tracker" now also fetches alternative titles and the average score, from every tracker it supports; before, they were never requested.
 - The library's unread sort uses the same count as the unread badge and filter, so an entry with downloaded locked chapters is no longer sorted as if they were read.

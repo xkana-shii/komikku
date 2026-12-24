@@ -219,6 +219,4 @@
     <string name="pref_sync_use_extra_headers">Utiliser des en-têtes supplémentaires</string>
     <string name="pref_sync_extra_headers">En-têtes supplémentaires</string>
     <string name="pref_sync_extra_headers_summ">Saisissez les en-têtes du proxy sous la forme \"Nom : valeur\", séparés par des virgules. Les valeurs ne peuvent pas contenir de virgules</string>
-    <!-- Full sync failure backoff -->
-    <string name="sync_full_failure_backoff">La dernière synchronisation complète ne s\'est pas terminée. Pour protéger la mémoire, la synchronisation complète est suspendue pendant 24 heures. Utilisez Forcer une synchronisation complète dans les paramètres de synchronisation pour réessayer maintenant.</string>
 </resources>

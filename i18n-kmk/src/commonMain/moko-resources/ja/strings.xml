@@ -257,6 +257,4 @@
     <string name="pref_title_filter_strip_leading_brackets_summary">検索タイトルの先頭にある [グループ] などの括弧部分を削除します</string>
     <string name="title_filter_source_override_enabled">タイトルフィルターを上書き</string>
     <string name="title_filter_pattern_move_up">上へ移動</string>
-    <!-- Full sync failure backoff -->
-    <string name="sync_full_failure_backoff">前回のフル同期が完了しませんでした。メモリを保護するため、フル同期は24時間一時停止されます。今すぐ再試行するには、「同期設定」の強制フル同期を使用してください。</string>
 </resources>

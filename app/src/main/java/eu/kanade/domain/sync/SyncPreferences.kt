@@ -72,18 +72,6 @@ class SyncPreferences(
         Preference.appStateKey("sync_full_requested"),
         false,
     )
-    // KUN -->
-    /**
-     * Epoch millis of the start of the full sync attempt currently running. Written before the
-     * full sync's upload staging, version raising and upload/merge request (the capability probe
-     * may already have run); cleared on full success and on transient/retryable failures, and
-     * left behind on permanent, OOM or process-death failures so a full sync that killed the
-     * process does not immediately retry the memory-hungry work that killed it (see
-     * `shouldSuppressFullSync` in FullSyncSchedule). Unset defaults to 0, so no migration is
-     * needed. App-state key: per-device state, never uploaded or restored.
-     */
-    val fullSyncAttemptAtMillis = preferenceStore.getLong(Preference.appStateKey("sync_full_attempt_at"), 0L)
-    // KUN <--
     val serverSupportsV2 = preferenceStore.getBoolean(
         Preference.appStateKey("sync_server_supports_v2"),
         false,
