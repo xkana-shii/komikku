@@ -14,8 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +40,8 @@ import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.keepalive.KeepAliveService
 import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
+import eu.kanade.tachiyomi.extension.recordsThisAppAsInstaller
+import eu.kanade.tachiyomi.extension.supportsUpdatesWithoutUserAction
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.network.PREF_DOH_360
@@ -92,6 +96,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.LabeledCheckbox
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import java.io.File
@@ -513,6 +518,59 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 },
             )
         }
+        // KNS -->
+        val extensionManager = remember { context.appGraph.extensionManager }
+        val installerUsed by extensionInstallerPref.collectAsState()
+        val loadedExtensions by extensionManager.loadedExtensionsFlow.collectAsState(emptyList())
+        val notLoadedExtensions by extensionManager.notLoadedExtensionsFlow.collectAsState(emptyList())
+        val isClaimingUpdates by extensionManager.isClaimingUpdates.collectAsState()
+        val askingBeforeUpdate by produceState<Int?>(
+            null,
+            loadedExtensions,
+            notLoadedExtensions,
+            isClaimingUpdates,
+        ) {
+            value = withContext(Dispatchers.IO) { extensionManager.getExtensionsAskingBeforeUpdate().size }
+        }
+        val canClaimUpdates = installerUsed.recordsThisAppAsInstaller &&
+            !isClaimingUpdates &&
+            (askingBeforeUpdate ?: 0) > 0
+        var confirmClaimUpdates by rememberSaveable { mutableStateOf(false) }
+
+        if (confirmClaimUpdates) {
+            val dismiss = { confirmClaimUpdates = false }
+            AlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(text = stringResource(KMR.strings.ext_claim_updates)) },
+                text = {
+                    Text(
+                        text = stringResource(
+                            if (installerUsed == BasePreferences.ExtensionInstaller.SHIZUKU) {
+                                KMR.strings.ext_claim_updates_dialog_shizuku
+                            } else {
+                                KMR.strings.ext_claim_updates_dialog
+                            },
+                        ),
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = dismiss) {
+                        Text(text = stringResource(MR.strings.action_cancel))
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            dismiss()
+                            extensionManager.claimExtensionUpdates()
+                        },
+                    ) {
+                        Text(text = stringResource(MR.strings.action_ok))
+                    }
+                },
+            )
+        }
+        // KNS <--
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_extensions),
             preferenceItems = listOf(
@@ -544,6 +602,23 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 // KMK -->
                 Preference.PreferenceItem.InfoPreference(stringResource(KMR.strings.pref_private_installer_warning)),
                 // KMK <--
+                // KNS -->
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.ext_claim_updates),
+                    subtitle = when {
+                        !installerUsed.recordsThisAppAsInstaller ->
+                            stringResource(KMR.strings.ext_claim_updates_wrong_installer)
+                        isClaimingUpdates -> stringResource(KMR.strings.ext_claim_updates_running)
+                        else -> when (val count = askingBeforeUpdate) {
+                            null -> null
+                            0 -> stringResource(KMR.strings.ext_claim_updates_none)
+                            else -> pluralStringResource(KMR.plurals.ext_claim_updates_summary, count, count)
+                        }
+                    },
+                    visible = supportsUpdatesWithoutUserAction,
+                    onClick = { confirmClaimUpdates = true }.takeIf { canClaimUpdates },
+                ),
+                // KNS <--
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.ext_revoke_trust),
                     onClick = { trustExtension.revokeAll() },

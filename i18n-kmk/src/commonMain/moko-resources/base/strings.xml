@@ -518,4 +518,12 @@
     <string name="pref_keep_in_background">Keep app open in background</string>
     <string name="pref_keep_in_background_summary">Stops Android from reloading browse and the reader when you switch apps. Shows a silent notification; swipe the app away to close it.</string>
     <string name="keep_in_background_notification">Keeping your place. Swipe the app away to close it.</string>
+    <!-- KNS -->
+    <string name="ext_claim_updates">Update extensions without asking</string>
+    <string name="ext_claim_updates_none">All extensions can update without asking</string>
+    <string name="ext_claim_updates_running">Waiting for the extensions to be reinstalled…</string>
+    <string name="ext_claim_updates_wrong_installer">Needs the PackageInstaller or Shizuku installer</string>
+    <string name="ext_claim_updates_dialog">Android asks before every update of an extension that this app didn\'t install. This reinstalls those extensions, in the version you already have, so that it stops asking.\n\nYou\'ll confirm once for each extension. Cancelling one stops the rest.</string>
+    <string name="ext_claim_updates_dialog_shizuku">Android asks before every update of an extension that this app didn\'t install. This reinstalls those extensions with Shizuku, in the version you already have, so that it stops asking.</string>
+    <!-- KNS <-->
 </resources>

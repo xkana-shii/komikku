@@ -19,11 +19,13 @@ import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -145,6 +147,52 @@ class ExtensionInstaller(
                 job.cancel()
             }
     }
+
+    // KNS -->
+    /**
+     * Installs the apk [pkgName] already has over itself. Nothing in the extension changes, but the system
+     * records this app as its installer, which is what lets later updates skip the confirmation.
+     *
+     * Completes without a step when an install of the extension is already running, so it isn't cancelled.
+     */
+    fun reinstall(pkgName: String): Flow<InstallStep> {
+        if (activeJobs.containsKey(pkgName)) return emptyFlow()
+
+        val downloadId = pkgName.toDownloadId()
+        val step = MutableStateFlow<InstallStep>(InstallStep.Pending)
+        activeSteps[downloadId] = step
+
+        val tmpFile = File(context.cacheDir, "reinstall_$pkgName.apk")
+        val job = scope.launch(Dispatchers.IO) {
+            try {
+                val packageInfo = context.packageManager.getPackageInfo(pkgName, 0)
+                val appInfo = checkNotNull(packageInfo.applicationInfo)
+                // Installing only the base apk would drop the splits
+                check(appInfo.splitSourceDirs.isNullOrEmpty()) { "$pkgName is installed from split apks" }
+                File(appInfo.sourceDir).copyTo(tmpFile, overwrite = true)
+
+                ensureActive()
+                step.value = InstallStep.Installing
+                installApk(downloadId, tmpFile, packageInfo)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                logcat(LogPriority.ERROR, e) { "Failed to reinstall $pkgName" }
+                step.value = InstallStep.Error
+            }
+        }
+        // Cancelled while copying, the installer never gets to report a step
+        job.invokeOnCompletion { if (it is CancellationException) step.value = InstallStep.Idle }
+        activeJobs[pkgName] = job
+
+        return step.asStateFlow()
+            .onCompletion {
+                activeJobs.remove(pkgName, job)
+                activeSteps.remove(downloadId, step)
+                job.cancel()
+                tmpFile.delete()
+            }
+    }
+    // KNS <--
 
     /**
      * Starts an intent to install the extension at the given uri.

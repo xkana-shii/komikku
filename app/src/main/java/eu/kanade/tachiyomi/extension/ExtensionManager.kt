@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -57,6 +58,7 @@ import mihon.domain.extension.model.ChangedExtensionStore
 import mihon.domain.extension.model.ExtensionStore
 import mihon.domain.extension.model.FetchedExtensions
 import mihon.domain.extension.repository.ExtensionStoreRepository
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -503,6 +505,49 @@ class ExtensionManager(
         val isUpdateForPrivatelyInstalled = !extension.isShared
         return installer.downloadAndInstall(update, isUpdateForPrivatelyInstalled)
     }
+
+    // KNS -->
+    private val _isClaimingUpdates = MutableStateFlow(false)
+    val isClaimingUpdates = _isClaimingUpdates.asStateFlow()
+
+    /** The installed extensions whose updates the system still asks to confirm. */
+    fun getExtensionsAskingBeforeUpdate(): List<Extension.Installed> =
+        (loadedExtensionMapFlow.value.values + notLoadedExtensionMapFlow.value.values)
+            .askingBeforeUpdate(context::canUpdateWithoutUserAction)
+
+    /**
+     * Makes this app the recorded installer of the extensions that came from elsewhere, so that their
+     * updates stop asking for confirmation. The system asks once for each, except with Shizuku.
+     */
+    fun claimExtensionUpdates() {
+        if (!supportsUpdatesWithoutUserAction) return
+        if (!basePreferences.extensionInstaller.get().recordsThisAppAsInstaller) return
+        if (!_isClaimingUpdates.compareAndSet(expect = false, update = true)) return
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                reinstallUntilDeclined(
+                    pkgNames = getExtensionsAskingBeforeUpdate().map { it.pkgName },
+                    reinstall = installer::reinstall,
+                    cancel = installer::cancelInstall,
+                )
+                val remaining = getExtensionsAskingBeforeUpdate().size
+                withUIContext {
+                    context.toast(
+                        if (remaining == 0) {
+                            context.stringResource(KMR.strings.ext_claim_updates_none)
+                        } else {
+                            context.pluralStringResource(KMR.plurals.ext_claim_updates_summary, remaining, remaining)
+                        },
+                        Toast.LENGTH_LONG,
+                    )
+                }
+            } finally {
+                _isClaimingUpdates.value = false
+            }
+        }
+    }
+    // KNS <--
 
     fun cancelInstallUpdateExtension(extension: Extension) {
         installer.cancelInstall(extension.pkgName)

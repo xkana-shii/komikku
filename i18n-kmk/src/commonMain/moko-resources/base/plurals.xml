@@ -42,4 +42,10 @@
         <item quantity="other">Automation stopped after %1$d chapters</item>
     </plurals>
     <!-- KNS <-->
+    <!-- KNS -->
+    <plurals name="ext_claim_updates_summary">
+        <item quantity="one">%1$d extension still asks before updating</item>
+        <item quantity="other">%1$d extensions still ask before updating</item>
+    </plurals>
+    <!-- KNS <-->
 </resources>
