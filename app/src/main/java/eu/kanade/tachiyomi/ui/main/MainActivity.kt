@@ -417,6 +417,8 @@ class MainActivity : BaseActivity() {
                         } else {
                             // Only the tabs report being ready, and another screen may be open
                             ready = true
+                            // The update it offered may be the one that closed the app. Checked again below
+                            if (navigator.current is NewUpdateRoute) navigator.pop()
                             restoredReader?.let {
                                 startActivity(
                                     ReaderActivity.newIntent(this@MainActivity, it.mangaId, it.chapterId, it.page),

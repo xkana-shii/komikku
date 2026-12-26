@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.updater
 
+import android.app.Activity
 import androidx.work.WorkInfo
+import eu.kanade.tachiyomi.ui.base.place.OpenScreens
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -38,6 +40,32 @@ class AppUpdateDownloadJobTest {
     fun `no download at all doesn't count`() {
         AppUpdateDownloadJob.hasUnfinishedDownload(emptyList(), URL) shouldBe false
     }
+
+    // KNS -->
+    @Test
+    fun `an automatic update waits while a screen is open`() {
+        AppUpdateDownloadJob.shouldHoldInstall(scheduled = true, screensOpen = true) shouldBe true
+        AppUpdateDownloadJob.shouldHoldInstall(scheduled = true, screensOpen = false) shouldBe false
+    }
+
+    @Test
+    fun `an update the user started never waits`() {
+        AppUpdateDownloadJob.shouldHoldInstall(scheduled = false, screensOpen = true) shouldBe false
+    }
+
+    @Test
+    fun `screens count as open until the last one is closed`() {
+        val main = mockk<Activity>()
+        val reader = mockk<Activity>()
+        OpenScreens.any shouldBe false
+        OpenScreens.onActivityCreated(main, null)
+        OpenScreens.onActivityCreated(reader, null)
+        OpenScreens.onActivityDestroyed(reader)
+        OpenScreens.any shouldBe true
+        OpenScreens.onActivityDestroyed(main)
+        OpenScreens.any shouldBe false
+    }
+    // KNS <--
 
     private companion object {
         const val URL = "https://example.org/v1.2.0/app.apk"

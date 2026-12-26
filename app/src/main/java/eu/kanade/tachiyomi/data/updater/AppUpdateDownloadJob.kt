@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.ProgressListener
+import eu.kanade.tachiyomi.ui.base.place.OpenScreens
 import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.connectivityManager
@@ -121,6 +122,11 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         val releaseVersion = inputData.getString(EXTRA_DOWNLOAD_TITLE)
         val title = releaseVersion ?: context.stringResource(MR.strings.app_name)
         // KNS <--
+        // KNS --> Already downloaded and still held back
+        if (url != null && shouldHoldInstall(idleRun, OpenScreens.any) && updateApkFile(context).isDownloaded(url)) {
+            return Result.retry()
+        }
+        // KNS <--
         // KUN -->
         val digest = inputData.getString(EXTRA_DOWNLOAD_DIGEST)
         // KUN <--
@@ -140,7 +146,10 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         return try {
             // KUN -->
             // KNS -->
-            withIOContext { downloadApk(title, url, digest, releaseVersion, expectedPackageName) }
+            val held = withIOContext {
+                downloadApk(title, url, digest, releaseVersion, expectedPackageName, scheduled = idleRun)
+            }
+            if (held) return Result.retry()
             // KNS <--
             Result.success(workDataOf(PROGRESS to 100, EXTRA_DOWNLOAD_URL to url))
             // KUN <--
@@ -187,7 +196,8 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         digest: String? = null,
         releaseVersion: String? = null,
         expectedPackageName: String = context.packageName,
-    ) = coroutineScope {
+        scheduled: Boolean = false,
+    ): Boolean = coroutineScope {
         // KNS <--
         // KUN <--
         // Show notification download starting.
@@ -250,13 +260,19 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 // KNS <--
                 if (isStopped) {
                     cancel()
-                    return@coroutineScope
+                    return@coroutineScope /* KNS --> */ false /* KNS <-- */
                 }
                 apk.markDownloaded(url)
             }
             // KMK <--
 
             notifier.cancel()
+            // KNS --> Installing closes the app, so it's offered instead, and done once the app is closed
+            if (shouldHoldInstall(scheduled, OpenScreens.any)) {
+                notifier.promptInstall(apkFile.getUriCompat(context), releaseVersion, digest, expectedPackageName)
+                return@coroutineScope true
+            }
+            // KNS <--
             // KMK -->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 startInstalling(apkFile, releaseVersion, url, digest, expectedPackageName)
@@ -264,6 +280,9 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 // KMK <--
                 notifier.promptInstall(apkFile.getUriCompat(context), releaseVersion, digest, expectedPackageName)
             }
+            // KNS -->
+            false
+            // KNS <--
         } catch (e: Exception) {
             xLogE("App update stopped:", e)
             // KUN -->
@@ -395,6 +414,11 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
 
         fun isRunning(): Boolean = instance?.get() != null
         // KUN <--
+
+        // KNS -->
+        /** An update the user started installs right away, an automatic one waits while the app is open. */
+        internal fun shouldHoldInstall(scheduled: Boolean, screensOpen: Boolean): Boolean = scheduled && screensOpen
+        // KNS <--
         // KNS -->
         const val EXTRA_EXPECTED_PACKAGE_NAME = "EXPECTED_PACKAGE_NAME"
         // KNS <--

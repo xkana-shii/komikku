@@ -17,8 +17,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - The app comes back where it was left after Android or the phone's battery manager closes it in the background: the
   open screen, a source's listing with its search, filters and loaded entries, global search results, search queries in
   the library, history, sources, extensions and source feeds, and the reader's chapter and page. A copy of the place is
-  kept on the device while the app is in the background, for phones that drop the whole task. Swiping the app away still
-  starts it fresh, incognito reading isn't kept in the copy, and an app update discards it.
+  kept on the device while the app is in the background, for phones that drop the whole task, and it survives an update
+  of the app. Swiping the app away still starts it fresh, and incognito reading isn't kept in the copy.
 - The library, updates, history, chapter lists and global search return to the entries that were on screen, not to the
   same row number, so new, moved or removed entries above them don't shift the place.
 - Settings → Advanced → Update extensions without asking (Android 12+): shows how many extensions Android still asks about on every update, and reinstalls those over themselves, in the version already installed, so this app becomes their recorded installer and later updates need no confirmation. Meant for a new phone or extensions that came from elsewhere. The system confirms each one once, or not at all with the Shizuku installer; cancelling one stops the rest. Needs the PackageInstaller or Shizuku installer.
@@ -97,6 +97,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- Automatic app updates no longer close the app while it is open, on screen or in the background. The update is downloaded
+  and offered in a notification, and installs by itself after the app has been closed.
 - Markdown in an entry's description is spaced out: a gap between paragraphs and list items, more room above headings, and bold headings close to the text size instead of very large ones. Release notes look as before.
 - The score on the entry screen and in the About sheet is shown out of 10 instead of 5, so 86% reads 8.6 rather than 4.3. The stars still show five steps.
 - History (ported from Komi-kun #98, #99 and #100): every read chapter is listed under day headers that stick while scrolling, with a fast scroller that names the day, an entry per manga again, and reselecting the History tab resumes the first visible entry. The "Reset all chapters of this manga" string moved to `i18n-kmk`. The fork's per-day count of different manga is kept and shows as the same count badge in the day header as on the Updates screen.

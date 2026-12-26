@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcel
-import eu.kanade.tachiyomi.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +22,8 @@ import java.io.File
  * copy is written when a screen goes to the background and deleted once it is used, shown again, or closed by the
  * user, so a normal start is never affected and a state that crashes the app is tried only once.
  *
- * All of it is only read back by the same build on the same system, as a parcel has no stable format.
+ * It is only read back on the same system version, as a parcel has no stable format. An update of the app keeps it: the
+ * whole state is read once up front, and left out if it holds something the new version doesn't have.
  */
 object PlaceStore {
 
@@ -61,7 +61,7 @@ object PlaceStore {
     fun takeMain(context: Context): Bundle? = take(context, MAIN) { input ->
         val bytes = ByteArray(input.readInt().also { require(it in 1..MAX_SIZE) })
         input.readFully(bytes)
-        bytes.unmarshallBundle(context.classLoader)
+        bytes.unmarshallBundle(context.classLoader)?.also { it.readAll(context.classLoader) }
     }
 
     fun clearMain(context: Context) = clear(context, MAIN)
@@ -85,7 +85,6 @@ object PlaceStore {
 
     private fun write(context: Context, name: String, content: (DataOutputStream) -> Unit) {
         val file = file(context, name)
-        val stamp = stamp(context)
         val version = synchronized(lock) { nextVersion(name) }
         scope.launch {
             synchronized(lock) {
@@ -93,7 +92,7 @@ object PlaceStore {
                 try {
                     val temp = File(file.path + ".tmp")
                     DataOutputStream(temp.outputStream().buffered()).use {
-                        it.writeUTF(stamp)
+                        it.writeUTF(Build.FINGERPRINT)
                         content(it)
                     }
                     if (!temp.renameTo(file)) temp.delete()
@@ -113,7 +112,7 @@ object PlaceStore {
             return try {
                 val bytes = file.readBytes()
                 file.delete()
-                DataInputStream(bytes.inputStream()).use { if (it.readUTF() == stamp(context)) content(it) else null }
+                DataInputStream(bytes.inputStream()).use { if (it.readUTF() == Build.FINGERPRINT) content(it) else null }
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Can't read the place kept on disk" }
                 file.delete()
@@ -133,9 +132,18 @@ object PlaceStore {
 
     private fun file(context: Context, name: String) = File(context.noBackupFilesDir, name)
 
-    private fun stamp(context: Context): String {
-        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-        return "${BuildConfig.VERSION_CODE}/${BuildConfig.COMMIT_SHA}/$installed/${Build.FINGERPRINT}"
+    /** Bundles read their values lazily, so a class that is gone would only fail later, while a screen opens. */
+    private fun Any?.readAll(classLoader: ClassLoader) {
+        when (this) {
+            is Bundle -> {
+                this.classLoader = classLoader
+                @Suppress("DEPRECATION")
+                keySet().forEach { get(it).readAll(classLoader) }
+            }
+            is Iterable<*> -> forEach { it.readAll(classLoader) }
+            is Array<*> -> forEach { it.readAll(classLoader) }
+            is Map<*, *> -> values.forEach { it.readAll(classLoader) }
+        }
     }
 
     private fun Bundle.marshall(): ByteArray {
