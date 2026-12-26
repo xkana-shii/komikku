@@ -26,6 +26,7 @@ import eu.kanade.presentation.browse.components.SourceFeedDeleteDialog
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.baseUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.base.place.KeepSearchQuery
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.browse.SourceFilterDialog
 import eu.kanade.tachiyomi.util.system.toast
@@ -51,6 +52,9 @@ fun SourceFeedScreen(sourceId: Long) {
         create(sourceId = sourceId)
     }
     val state by viewModel.state.collectAsState()
+    // KNS -->
+    KeepSearchQuery(state.searchQuery, viewModel::search)
+    // KNS <--
     val navigator = LocalNavigator.current
     val context = LocalContext.current
 

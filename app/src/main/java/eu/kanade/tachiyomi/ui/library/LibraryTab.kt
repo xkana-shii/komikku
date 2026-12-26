@@ -42,6 +42,7 @@ import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
+import eu.kanade.tachiyomi.ui.base.place.KeepSearchQuery
 import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.home.ShowBottomNavEvent
@@ -99,6 +100,9 @@ fun LibraryTab() {
     val viewModel = metroViewModel<LibraryViewModel>()
     val settingsViewModel = metroViewModel<LibrarySettingsViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // KNS -->
+    KeepSearchQuery(state.searchQuery, viewModel::search)
+    // KNS <--
 
     val snackbarHostState = remember { SnackbarHostState() }
 

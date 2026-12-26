@@ -102,6 +102,7 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
+import eu.kanade.tachiyomi.ui.base.place.PlaceStore
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
@@ -765,6 +766,17 @@ class ReaderActivity : BaseActivity() {
         // KNS <--
         super.onPause()
     }
+
+    // KNS -->
+    override fun onStop() {
+        super.onStop()
+        val place = viewModel.currentPlace()
+        when {
+            isFinishing || place == null -> PlaceStore.clearReader(this)
+            !isChangingConfigurations -> PlaceStore.saveReader(this, place)
+        }
+    }
+    // KNS <--
 
     /**
      * Set menu visibility again on activity resume to apply immersive mode again if needed.

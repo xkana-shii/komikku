@@ -5,10 +5,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.library.LibraryItem
 import tachiyomi.presentation.core.components.FastScrollLazyVerticalGrid
+import tachiyomi.presentation.core.components.KeepScrollPlace
 import tachiyomi.presentation.core.util.plus
 
 @Composable
@@ -16,9 +20,19 @@ internal fun LazyLibraryGrid(
     modifier: Modifier = Modifier,
     columns: Int,
     contentPadding: PaddingValues,
+    // KNS -->
+    items: List<LibraryItem>,
+    // KNS <--
     content: LazyGridScope.() -> Unit,
 ) {
+    // KNS -->
+    val gridState = rememberLazyGridState()
+    KeepScrollPlace(gridState, remember(items) { items.map { "${it.libraryManga.manga.id}" } })
+    // KNS <--
     FastScrollLazyVerticalGrid(
+        // KNS -->
+        state = gridState,
+        // KNS <--
         columns = if (columns == 0) GridCells.Adaptive(128.dp) else GridCells.Fixed(columns),
         modifier = modifier,
         contentPadding = contentPadding + PaddingValues(8.dp),

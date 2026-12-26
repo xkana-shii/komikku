@@ -171,6 +171,9 @@ open class BrowseSourceViewModel(
     // KUN -->
     private val titleFilterPreferences: TitleFilterPreferences,
     // KUN <--
+    // KNS -->
+    @Assisted restoredPlace: BrowsePlace? = null,
+    // KNS <--
 ) : ViewModel() {
 
     @AssistedFactory
@@ -185,6 +188,9 @@ open class BrowseSourceViewModel(
             // KUN -->
             titleDerived: Boolean,
             // KUN <--
+            // KNS -->
+            restoredPlace: BrowsePlace?,
+            // KNS <--
         ): BrowseSourceViewModel
     }
 
@@ -231,9 +237,67 @@ open class BrowseSourceViewModel(
     var incognitoMode = mutableStateOf(false)
     // KMK <--
 
+    // KNS -->
+    /** The entries loaded for the current listing, and those left to resume it from after a background kill. */
+    @Volatile
+    private var loadedPages: LoadedPages? = null
+
+    @Volatile
+    private var pagesToResume: LoadedPages? = null
+
+    /** What to come back to if Android closes the app while this source is open or behind another screen. */
+    fun currentPlace(): BrowsePlace? {
+        val state = state.value
+        if (state.source == null) return null
+        val listingFilters = (state.listing as? Listing.Search)?.filters?.toJson()
+        return BrowsePlace(
+            listingQuery = state.listing.query,
+            savedSearchId = (state.listing as? Listing.Search)?.savedSearchId,
+            toolbarQuery = state.toolbarQuery,
+            listingFilters = listingFilters,
+            sheetFilters = state.filters.toJson().takeIf { it != listingFilters },
+            pages = (pagesToResume ?: loadedPages)?.takeIf { it.mangaIds.size <= MAX_SAVED_ENTRIES },
+        )
+    }
+
+    private fun FilterList.toJson(): String? = runCatching { filterSerializer.serialize(this).toString() }.getOrNull()
+
+    private fun Source.filtersFrom(json: String?): FilterList = getFilterListOrEmpty().also { filters ->
+        if (json == null) return@also
+        runCatching { filterSerializer.deserialize(filters, Json.decodeFromString<JsonArray>(json)) }
+            .onFailure { logcat(LogPriority.WARN, it) { "Can't bring back the filters of $name" } }
+    }
+
+    private fun restore(source: Source, place: BrowsePlace) {
+        pagesToResume = place.pages
+        val listing = when (val listing = Listing.valueOf(place.listingQuery)) {
+            is Listing.Search -> listing.copy(
+                filters = source.filtersFrom(place.listingFilters),
+                savedSearchId = place.savedSearchId,
+            )
+            else -> listing
+        }
+        state.update {
+            it.copy(
+                source = source,
+                listing = listing,
+                filters = source.filtersFrom(place.sheetFilters ?: place.listingFilters),
+                toolbarQuery = place.toolbarQuery,
+            )
+        }
+    }
+    // KNS <--
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             val source = sourceManager.getOrStub(sourceId)
+
+            // KNS --> The place already holds what the query, filters and saved search below lead to
+            if (restoredPlace != null) {
+                restore(source, restoredPlace)
+                return@launch
+            }
+            // KNS <--
 
             state.update {
                 var query: String? = null
@@ -322,10 +386,25 @@ open class BrowseSourceViewModel(
         .distinctUntilChanged()
         .map { (source, listing) -> source!! to listing }
         .map { (source, listing) ->
+            // KNS -->
+            loadedPages = null
+            // KNS <--
             Pager(PagingConfig(pageSize = 25)) {
-                // SY -->
-                createSourcePagingSource(source, listing.query ?: "", listing.filters)
-                // SY <--
+                // KNS -->
+                ResumablePagingSource(
+                    // KNS <--
+                    // SY -->
+                    delegate = createSourcePagingSource(source, listing.query ?: "", listing.filters),
+                    // SY <--
+                    // KNS -->
+                    resumeFrom = pagesToResume,
+                    getManga = getManga::await,
+                    onLoaded = {
+                        pagesToResume = null
+                        loadedPages = it
+                    },
+                )
+                // KNS <--
             }.flow.map { pagingData ->
                 pagingData
                     // KUN -->
@@ -686,6 +765,12 @@ open class BrowseSourceViewModel(
     fun setToolbarQuery(query: String?) {
         state.update { it.copy(toolbarQuery = query) }
     }
+
+    // KNS -->
+    private companion object {
+        const val MAX_SAVED_ENTRIES = 5000
+    }
+    // KNS <--
 
     sealed class Listing(open val query: String?, open val filters: FilterList) {
         data object Popular : Listing(query = GetRemoteManga.QUERY_POPULAR, filters = FilterList())

@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.ui.base.place.PlaceStore
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
@@ -61,6 +62,8 @@ class KeepAliveService : Service() {
     )
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // Closed by the user, so the next start is a fresh one
+        PlaceStore.clearAll(this)
         stopSelf()
     }
 

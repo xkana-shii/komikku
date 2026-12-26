@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.browse.source.globalsearch
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.browse.GlobalSearchScreen
 import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
+import eu.kanade.tachiyomi.ui.base.place.rememberSavedPlace
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.LocalNavigator
@@ -35,6 +37,9 @@ fun GlobalSearchScreen(
 ) {
     val navigator = LocalNavigator.current
 
+    // KNS -->
+    val place = rememberSavedPlace(SearchPlace.serializer())
+    // KNS <--
     val viewModel =
         assistedMetroViewModel<GlobalSearchViewModel, GlobalSearchViewModel.Factory> {
             // SY -->
@@ -46,9 +51,15 @@ fun GlobalSearchScreen(
                 titleDerived = titleDerived,
                 titleFilterSourceId = titleFilterSourceId,
                 // KUN <--
+                // KNS -->
+                restoredPlace = place.restored,
+                // KNS <--
             )
             // SY <--
         }
+    // KNS -->
+    SideEffect { place.capture = viewModel::currentPlace }
+    // KNS <--
     val state by viewModel.state.collectAsState()
     var showSingleLoadingScreen by remember {
         mutableStateOf(searchQuery.isNotEmpty() && !extensionFilter.isNullOrEmpty() && state.total == 1)

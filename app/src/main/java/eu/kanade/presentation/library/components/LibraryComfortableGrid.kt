@@ -28,6 +28,9 @@ internal fun LibraryComfortableGrid(
         modifier = Modifier.fillMaxSize(),
         columns = columns,
         contentPadding = contentPadding,
+        // KNS -->
+        items = items,
+        // KNS <--
     ) {
         globalSearchItem(searchQuery, onGlobalSearchClicked)
 

@@ -14,6 +14,13 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- The app comes back where it was left after Android or the phone's battery manager closes it in the background: the
+  open screen, a source's listing with its search, filters and loaded entries, global search results, search queries in
+  the library, history, sources, extensions and source feeds, and the reader's chapter and page. A copy of the place is
+  kept on the device while the app is in the background, for phones that drop the whole task. Swiping the app away still
+  starts it fresh, incognito reading isn't kept in the copy, and an app update discards it.
+- The library, updates, history, chapter lists and global search return to the entries that were on screen, not to the
+  same row number, so new, moved or removed entries above them don't shift the place.
 - Settings → Advanced → Update extensions without asking (Android 12+): shows how many extensions Android still asks about on every update, and reinstalls those over themselves, in the version already installed, so this app becomes their recorded installer and later updates need no confirmation. Meant for a new phone or extensions that came from elsewhere. The system confirms each one once, or not at all with the Shizuku installer; cancelling one stops the rest. Needs the PackageInstaller or Shizuku installer.
 - Settings → Advanced → Keep app open in background (on by default): a silent foreground service keeps the app in memory after you switch away, so browse results, searches and the reader are not reloaded. Swiping the app from recents stops it. Android or a phone maker's battery manager can still close the app when memory is very low.
 - Edit info has fields for alternative titles (one per line) and a score (0–10). Like the other edits they stay when the source refreshes, can be reset, are included in backups and sync, and are used wherever the source's values are (search, migration, duplicates, ComicInfo). "Fill from tracker" and "Automatically use priority tracker metadata" fill them in: titles are added to the ones shown, the score is replaced.
@@ -141,6 +148,11 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Opening the app from its icon after a longer time in the background no longer closes the reader (Android clears screens
+  above the main one after about half an hour unless told not to).
+- The reader comes back to the page that was open after Android closes the app in the background, instead of the page it
+  was first opened at from a bookmark or page preview.
+- A source opened from a genre no longer searches again, losing the scroll position, when returning from an entry.
 - Ported Komi-kun #131: sync streams the library to and from temporary files instead of holding it all in memory, for uploads, server responses, restores and force pushes. Komi-kun #132 then removed #131's 24-hour pause after a failed full sync, so a full sync can be retried right away. The fork's rules stay: only a fully applied restore counts as success, snapshot deletions happen before the sync position advances, and scheduled and manual runs never overlap.
 - Descriptions fetched from MangaBaka, MangaUpdates, AniList and Kitsu ("Fill from tracker" and the automatic priority tracker metadata) keep their paragraphs, headings and lists. Every line break used to become a space, so markdown such as "## Notes" and its bullets ran together in one paragraph. Descriptions already saved that way need to be filled again.
 - "Fill from tracker" now also fetches alternative titles and the average score, from every tracker it supports; before, they were never requested.
@@ -266,6 +278,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Technical
 
+- Added `PlaceStore` (saved state on disk), `SavedPlace`, `KeepScrollPlace` and `ResumablePagingSource`, with unit tests
+  for the scroll anchors, resumed listings and resumed searches. No database, backup or sync format changes.
 - Database migration 81 adds the edited alternative titles and score to the entry (`user_alt_titles`, `user_score`). Backups and sync carry them as `BackupManga` fields 20001 and 20002; older backups restore as before, and older versions of the app ignore the new fields.
 - Database migration 79 recreates `libraryView`, `nonLibraryView`, `historyView` and `updatesView` with the chapter's content access and unlock time and a `lockedUnreadCount` for the library (Mihon #4480's migration 23, renumbered; the schema version is now 80). `HistoryWithRelations` and `UpdatesWithRelations` default `contentAccess` to `Open`.
 - Database migration 80 adds the `included_language` table, rebuilds `chapter_manga_id_stats_index` with the content access, unlock time and language, and recreates the four library, history and updates views with the language filter (schema version 81).

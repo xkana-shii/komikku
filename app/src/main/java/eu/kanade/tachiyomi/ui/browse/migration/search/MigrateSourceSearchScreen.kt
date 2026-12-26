@@ -8,6 +8,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,7 +29,9 @@ import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.tachiyomi.source.getHomeUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.base.place.rememberSavedPlace
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
+import eu.kanade.tachiyomi.ui.browse.source.browse.BrowsePlace
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel
 import eu.kanade.tachiyomi.ui.browse.source.browse.SourceFilterDialog
 import eu.kanade.tachiyomi.ui.home.HomeScreen
@@ -62,6 +65,9 @@ fun MigrateSourceSearchScreen(
     val navigator = LocalNavigator.current
     val resultEventBus = LocalResultEventBus.current
 
+    // KNS -->
+    val place = rememberSavedPlace(BrowsePlace.serializer())
+    // KNS <--
     val viewModel = assistedMetroViewModel<BrowseSourceViewModel, BrowseSourceViewModel.Factory> {
         create(
             sourceId = sourceId,
@@ -71,8 +77,14 @@ fun MigrateSourceSearchScreen(
             // KUN -->
             titleDerived = false,
             // KUN <--
+            // KNS -->
+            restoredPlace = place.restored,
+            // KNS <--
         )
     }
+    // KNS -->
+    SideEffect { place.capture = viewModel::currentPlace }
+    // KNS <--
     val state by viewModel.state.collectAsState()
 
     val source = state.source

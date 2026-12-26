@@ -42,6 +42,9 @@ class GlobalSearchViewModel(
     // KUN -->
     titleFilterPreferences: TitleFilterPreferences,
     // KUN <--
+    // KNS -->
+    @Assisted restoredPlace: SearchPlace? = null,
+    // KNS <--
 ) : SearchViewModel(
     // SY -->
     initialState = State(
@@ -53,7 +56,9 @@ class GlobalSearchViewModel(
             preferences = titleFilterPreferences,
         ) ?: initialQuery,
         // KUN <--
-        categoryFilter = initialCategoryId,
+        // KNS -->
+        categoryFilter = if (restoredPlace != null) restoredPlace.categoryId else initialCategoryId,
+        // KNS <--
     ),
     // SY <--
     sourcePreferences = sourcePreferences,
@@ -80,24 +85,36 @@ class GlobalSearchViewModel(
             titleDerived: Boolean,
             titleFilterSourceId: Long?,
             // KUN <--
+            // KNS -->
+            restoredPlace: SearchPlace?,
+            // KNS <--
         ): GlobalSearchViewModel
         // SY <--
     }
 
     init {
         extensionFilter = initialExtensionFilter
-        // SY -->
-        if (initialQuery.isNotBlank() || !initialExtensionFilter.isNullOrBlank() || initialCategoryId != null) {
-            // SY <--
-            if (extensionFilter != null) {
-                // we're going to use custom extension filter instead
-                setSourceFilter(SourceFilter.All)
-            } /* SY --> */ else if (initialCategoryId != null) {
-                // a category filter narrows the sources
-                setSourceFilter(SourceFilter.All)
-            }
-            // SY <--
+        // KNS -->
+        if (restoredPlace != null) {
+            placeToResume = restoredPlace
+            updateSearchQuery(restoredPlace.query)
             search()
+            restoredPlace.typedQuery?.let(::updateSearchQuery)
+        } else {
+            // KNS <--
+            // SY -->
+            if (initialQuery.isNotBlank() || !initialExtensionFilter.isNullOrBlank() || initialCategoryId != null) {
+                // SY <--
+                if (extensionFilter != null) {
+                    // we're going to use custom extension filter instead
+                    setSourceFilter(SourceFilter.All)
+                } /* SY --> */ else if (initialCategoryId != null) {
+                    // a category filter narrows the sources
+                    setSourceFilter(SourceFilter.All)
+                }
+                // SY <--
+                search()
+            }
         }
 
         // KMK -->

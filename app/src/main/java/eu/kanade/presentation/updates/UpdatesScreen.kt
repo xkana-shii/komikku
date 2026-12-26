@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -41,6 +42,7 @@ import tachiyomi.domain.chapter.service.bookmarkTarget
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
+import tachiyomi.presentation.core.components.KeepScrollPlace
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -157,7 +159,24 @@ fun UpdateScreen(
                             )
                         }
                     } else {
+                        // KNS -->
+                        val listState = rememberLazyListState()
+                        KeepScrollPlace(
+                            listState,
+                            remember(uiModels) {
+                                uiModels.map { model ->
+                                    when (model) {
+                                        is UpdatesUiModel.Header -> null
+                                        is UpdatesUiModel.Item -> "${model.item.update.chapterId}"
+                                    }
+                                }
+                            },
+                        )
+                        // KNS <--
                         FastScrollLazyColumn(
+                            // KNS -->
+                            state = listState,
+                            // KNS <--
                             contentPadding = contentPadding,
                         ) {
                             updatesLastUpdatedItem(lastUpdated)

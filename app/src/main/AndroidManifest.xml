@@ -66,6 +66,7 @@
 
         <activity
             android:name=".ui.main.MainActivity"
+            android:alwaysRetainTaskState="true"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Tachiyomi.SplashScreen">

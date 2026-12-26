@@ -135,6 +135,7 @@ import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.components.KeepScrollPlace
 import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.components.material.PullRefresh
@@ -488,6 +489,12 @@ private fun MangaScreenSmallImpl(
             third = state.isAnySelected,
         )
     }
+    // KNS -->
+    KeepScrollPlace(
+        chapterListState,
+        remember(listItem) { listItem.map { item -> (item as? ChapterList.Item)?.let { "${it.id}" } } },
+    )
+    // KNS <--
     // SY -->
     val metadataDescription = metadataDescription(state.source)
     var maxWidth by remember {
@@ -1009,6 +1016,12 @@ private fun MangaScreenLargeImpl(
     var topBarHeight by remember { mutableIntStateOf(0) }
 
     val chapterListState = rememberLazyListState()
+    // KNS -->
+    KeepScrollPlace(
+        chapterListState,
+        remember(listItem) { listItem.map { item -> (item as? ChapterList.Item)?.let { "${it.id}" } } },
+    )
+    // KNS <--
 
     BackHandler(enabled = isAnySelected) {
         onAllChapterSelected(false)

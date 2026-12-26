@@ -2,10 +2,12 @@ package eu.kanade.presentation.browse
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import eu.kanade.domain.source.model.installedExtension
 import eu.kanade.presentation.browse.components.GlobalSearchCardRow
@@ -22,6 +24,7 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.legacyLang
+import tachiyomi.presentation.core.components.KeepScrollPlace
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -129,7 +132,14 @@ internal fun GlobalSearchContent(
     selection: List<Manga>,
     // KMK <--
 ) {
+    // KNS -->
+    val listState = rememberLazyListState()
+    KeepScrollPlace(listState, remember(items) { items.keys.map { "${it.id}" } })
+    // KNS <--
     LazyColumn(
+        // KNS -->
+        state = listState,
+        // KNS <--
         contentPadding = contentPadding,
     ) {
         items.forEach { (source, result) ->

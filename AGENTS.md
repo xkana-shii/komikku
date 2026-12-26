@@ -463,6 +463,7 @@ before installation. Preview APKs are validated against `app.komikku.kns.beta`.
 
 - `App.kt` – Metro graph bootstrap, logging setup, Coil initialization
 - `app/src/main/java/eu/kanade/tachiyomi/data/keepalive/KeepAliveService.kt` – foreground service that keeps the process alive in the background until the app is swiped away (KNS)
+- `app/src/main/java/eu/kanade/tachiyomi/ui/base/place/` – returning to where the app was after a background kill (KNS): `PlaceStore` keeps the main screen's saved state and the reader's page on disk, `rememberSavedPlace` hands a view model the state it resumes from, `KeepSearchQuery` keeps queries; `KeepScrollPlace` (`presentation-core`) anchors lists to the entries shown. A new screen whose state lives only in its view model should use them
 - `MainActivity.kt` – Navigation 3 host
 - `docs/reader/` – reader architecture (Komi-kun's inventory and steps, `kns-pr81-preservation.md`)
 - `app/src/main/java/komikun/sync/` – disk-backed staged backups that sync streams the library through (Komi-kun #131)

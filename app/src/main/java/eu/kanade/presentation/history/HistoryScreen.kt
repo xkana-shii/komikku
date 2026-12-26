@@ -45,6 +45,7 @@ import mihon.icons.materialsymbols.rounded.SelectAll
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
+import tachiyomi.presentation.core.components.KeepScrollPlace
 import tachiyomi.presentation.core.components.ListGroupHeader
 import tachiyomi.presentation.core.components.Scroller.STICKY_HEADER_KEY_PREFIX
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -206,6 +207,10 @@ private fun HistoryScreenContent(
     val listState = rememberLazyListState()
     // KUN <--
     // KNS -->
+    KeepScrollPlace(
+        listState,
+        remember(history) { history.map { model -> model.key.takeIf { model is HistoryUiModel.Item } } },
+    )
     val mangaCounts = remember(history) { history.mangaCountByDate() }
     // KNS <--
 

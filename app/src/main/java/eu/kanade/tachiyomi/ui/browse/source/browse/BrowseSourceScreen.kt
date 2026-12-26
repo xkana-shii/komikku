@@ -19,10 +19,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,6 +55,7 @@ import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.tachiyomi.source.getHomeUrlOrNull
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MangaDex
+import eu.kanade.tachiyomi.ui.base.place.rememberSavedPlace
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
 import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
@@ -105,6 +110,9 @@ fun BrowseSourceScreen(
     titleDerived: Boolean = false,
     // KUN <--
 ) {
+    // KNS -->
+    val place = rememberSavedPlace(BrowsePlace.serializer())
+    // KNS <--
     val viewModel =
         assistedMetroViewModel<BrowseSourceViewModel, BrowseSourceViewModel.Factory> {
             create(
@@ -117,8 +125,14 @@ fun BrowseSourceScreen(
                 // KUN -->
                 titleDerived = titleDerived,
                 // KUN <--
+                // KNS -->
+                restoredPlace = place.restored,
+                // KNS <--
             )
         }
+    // KNS -->
+    SideEffect { place.capture = viewModel::currentPlace }
+    // KNS <--
     val state by viewModel.state.collectAsState()
     // SY -->
     val savedSearches by viewModel.savedSearches.collectAsState()
@@ -187,8 +201,13 @@ fun BrowseSourceScreen(
         // KMK <--
     }
     // KNS --> Apply a feed-origin genre after the source is ready; preserve it across stack restoration.
+    // Only once: coming back to this screen would search again and lose the place in the results.
+    var genreApplied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(source, initialGenre) {
-        if (initialGenre != null) viewModel.searchGenre(initialGenre)
+        if (initialGenre != null && !genreApplied) {
+            genreApplied = true
+            viewModel.searchGenre(initialGenre)
+        }
     }
     // KNS <--
 

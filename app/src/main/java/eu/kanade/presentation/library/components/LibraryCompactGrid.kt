@@ -26,6 +26,9 @@ internal fun LibraryCompactGrid(
         modifier = Modifier.fillMaxSize(),
         columns = columns,
         contentPadding = contentPadding,
+        // KNS -->
+        items = items,
+        // KNS <--
     ) {
         globalSearchItem(searchQuery, onGlobalSearchClicked)
 

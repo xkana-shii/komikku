@@ -23,6 +23,7 @@ import eu.kanade.presentation.manga.components.ChapterInfoSheet
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
+import eu.kanade.tachiyomi.ui.base.place.KeepSearchQuery
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -49,6 +50,9 @@ fun HistoryTab() {
 
     val viewModel = metroViewModel<HistoryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // KNS -->
+    KeepSearchQuery(state.searchQuery, viewModel::updateSearchQuery)
+    // KNS <--
     // KMK -->
     val settingsViewModel = metroViewModel<HistorySettingsViewModel>()
     val usePanoramaCover by settingsViewModel.historyPreferences.usePanoramaCover.collectAsState()

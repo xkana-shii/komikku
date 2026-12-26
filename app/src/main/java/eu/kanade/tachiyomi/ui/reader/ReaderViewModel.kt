@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
+import eu.kanade.tachiyomi.ui.base.place.PlaceStore
 import eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterItem
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
@@ -253,6 +254,16 @@ class ReaderViewModel(
             savedState["page_index"] = value
             field = value
         }
+
+    // KNS -->
+    /** The open chapter and page, or null in incognito mode, which leaves no trace on disk. */
+    fun currentPlace(): PlaceStore.ReaderPlace? {
+        if (incognitoMode || mangaId == -1L) return null
+        val state = state.value
+        val chapterId = state.currentChapter?.chapter?.id ?: return null
+        return PlaceStore.ReaderPlace(mangaId, chapterId, (state.currentPage - 1).coerceAtLeast(0))
+    }
+    // KNS <--
 
     // KMK -->
     fun handleDownloadAction(chapter: Chapter, action: ChapterDownloadAction) {
@@ -595,8 +606,11 @@ class ReaderViewModel(
                 loadChapter(
                     loader!!,
                     chapterList.first { chapterId == it.chapter.id },
-                    // SY -->
-                    initialPage,
+                    // KNS --> After a background kill, the page that was open and not the one asked for back then
+                    chapterPageIndex.takeIf { it >= 0 }
+                        // KNS <--
+                        // SY -->
+                        ?: initialPage,
                     // SY <--
                 )
             } catch (e: Throwable) {

@@ -18,6 +18,7 @@ import eu.kanade.presentation.util.rememberAnimatedVectorPainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
+import eu.kanade.tachiyomi.ui.base.place.KeepSearchQuery
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsViewModel
 import eu.kanade.tachiyomi.ui.browse.extension.extensionsTab
 import eu.kanade.tachiyomi.ui.browse.feed.FeedViewModel
@@ -77,6 +78,9 @@ fun BrowseTab() {
     // Hoisted for extensions tab's search bar
     val extensionsViewModel = metroViewModel<ExtensionsViewModel>()
     val extensionsSearchQuery by extensionsViewModel.searchQuery.collectAsStateWithLifecycle()
+    // KNS -->
+    KeepSearchQuery(extensionsSearchQuery, extensionsViewModel::search)
+    // KNS <--
 
     // KMK -->
     val feedViewModel = metroViewModel<FeedViewModel>()

@@ -14,6 +14,7 @@ import eu.kanade.presentation.browse.SourceOptionsDialog
 import eu.kanade.presentation.browse.SourcesScreen
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TabContent
+import eu.kanade.tachiyomi.ui.base.place.KeepSearchQuery
 import eu.kanade.tachiyomi.ui.browse.source.SmartSearchConfig
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
 import komikun.titlefilter.SmartSearchTitleFilter
@@ -45,6 +46,9 @@ fun sourcesTab(
             create(smartSearchConfig = smartSearchConfig)
         }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // KNS -->
+    KeepSearchQuery(state.searchQuery, viewModel::search)
+    // KNS <--
 
     return TabContent(
         // SY -->

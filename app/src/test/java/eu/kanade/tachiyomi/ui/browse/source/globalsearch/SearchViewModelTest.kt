@@ -33,6 +33,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.Preference
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.repository.SourceCategoryRepository
@@ -328,6 +329,41 @@ class SearchViewModelTest {
 
     private fun Map<Source, SearchItemResult>.hasResultFor(query: String) = values.any { it.isFor(query) }
 
+    // KNS -->
+    @Test
+    fun `a resumed search keeps its results and only searches the sources that had none`() = runBlocking<Unit> {
+        val searched = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val sources = createSources { index, _ -> searched += "$index" }
+        val succeeding = sources.filter { !it.fails && it.paths.isNotEmpty() }
+        val (kept, missing) = succeeding.take(4).let { it.take(2) to it.drop(2) }
+        val place = SearchPlace(
+            query = "query",
+            typedQuery = "typed",
+            sources = kept.mapIndexed { index, source ->
+                SearchPlace.SourceResults(source.id, loaded = true, mangaIds = listOf(index + 1L))
+            } + missing.map { SearchPlace.SourceResults(it.id) },
+        )
+        val model = TestSearchViewModel(
+            sources,
+            getManga = mockk {
+                coEvery { await(any<Long>()) } answers { Manga.create().copy(id = firstArg(), url = "saved") }
+            },
+        )
+        model.resume(place)
+
+        val state = withTimeout(10.seconds) { model.state.first { it.progress == 4 } }
+
+        searched.size shouldBe missing.size
+        state.items.keys.map { it.id }.toSet() shouldBe succeeding.take(4).map { it.id }.toSet()
+        kept.forEach {
+            state.items.getValue(it).shouldBeInstanceOf<SearchItemResult.Success>().result.single().url shouldBe "saved"
+        }
+        model.currentPlace()!!.query shouldBe "query"
+        model.currentPlace()!!.typedQuery shouldBe "typed"
+        model.currentPlace()!!.sources.all { it.loaded } shouldBe true
+    }
+    // KNS <--
+
     private fun SearchItemResult.isFor(query: String) = when (this) {
         is SearchItemResult.Success -> result.any { it.url.endsWith("?q=$query") }
         is SearchItemResult.Error -> throwable.message?.endsWith(" for $query") == true
@@ -361,6 +397,9 @@ class SearchViewModelTest {
             pinnedIds = sources.filter { it.pinned }.map { "${it.id}" }.toSet(),
         ),
         initialState: SearchViewModel.State = SearchViewModel.State(),
+        // KNS -->
+        getManga: GetManga = mockk(),
+        // KNS <--
     ) : SearchViewModel(
         initialState = initialState,
         sourcePreferences = preferences,
@@ -371,12 +410,21 @@ class SearchViewModelTest {
         networkToLocalManga = mockk<NetworkToLocalManga> {
             coEvery { this@mockk(any<List<Manga>>(), any()) } answers { firstArg() }
         },
-        getManga = mockk(),
+        getManga = getManga,
         preferences = preferences,
         sourceCategoryRepository = mockk<SourceCategoryRepository> {
             every { getCategoriesAsFlow() } returns emptyFlow()
         },
     ) {
+        // KNS -->
+        fun resume(place: SearchPlace) {
+            updateSearchQuery(place.query)
+            placeToResume = place
+            search()
+            place.typedQuery?.let(::updateSearchQuery)
+        }
+        // KNS <--
+
         val sortCount = AtomicInteger()
 
         // Runs inside update {}, on the thread writing the items, before they are sorted

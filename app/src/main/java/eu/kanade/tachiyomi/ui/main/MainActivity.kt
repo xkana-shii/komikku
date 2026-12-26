@@ -94,6 +94,7 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.base.delegate.applyCompatSplashTheme
 import eu.kanade.tachiyomi.ui.base.delegate.keepSplashThemePersisted
+import eu.kanade.tachiyomi.ui.base.place.PlaceStore
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.feed.SourceFeedScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
@@ -102,6 +103,7 @@ import eu.kanade.tachiyomi.ui.home.TabEvent
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
+import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isBenchmarkBuildType
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
@@ -283,7 +285,13 @@ class MainActivity : BaseActivity() {
         // Prevent splash screen showing up on configuration changes
         val splashScreen = if (isLaunch) installSplashScreen() else null
 
-        super.onCreate(savedInstanceState)
+        // KNS -->
+        // Android lost the task, e.g. to the phone's battery manager: go on from the copy on disk. Anything but a
+        // plain launch asks for a screen of its own.
+        val restoredPlace = if (isLaunch && isTaskRoot && intent.isPlainLaunch()) PlaceStore.takeMain(this) else null
+        val restoredReader = if (restoredPlace != null) PlaceStore.takeReader(this) else null
+        super.onCreate(savedInstanceState ?: restoredPlace)
+        // KNS <--
 
         // KNS -->
         keepSplashThemePersisted()
@@ -403,7 +411,19 @@ class MainActivity : BaseActivity() {
                         handleIntentAction(intent, navigator, resultEventBus)
 
                         // Reset Incognito Mode on relaunch
-                        preferences.incognitoMode.set(false)
+                        // KNS --> but not when going on from where the app was
+                        if (restoredPlace == null) {
+                            preferences.incognitoMode.set(false)
+                        } else {
+                            // Only the tabs report being ready, and another screen may be open
+                            ready = true
+                            restoredReader?.let {
+                                startActivity(
+                                    ReaderActivity.newIntent(this@MainActivity, it.mangaId, it.chapterId, it.page),
+                                )
+                            }
+                        }
+                        // KNS <--
 
                         // SY -->
                         initWhenIdle {
@@ -643,8 +663,24 @@ class MainActivity : BaseActivity() {
     // KNS -->
     override fun onResume() {
         super.onResume()
+        // On screen again, so the copies from the last time in the background are out of date
+        PlaceStore.clearAll(this)
         eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeCoordinator.onHostResumed(this)
     }
+    // KNS <--
+
+    // KNS -->
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!isFinishing && !isChangingConfigurations) PlaceStore.saveMain(this, outState)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && isTaskRoot) PlaceStore.clearAll(this)
+        super.onDestroy()
+    }
+
+    private fun Intent.isPlainLaunch() = action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_LAUNCHER)
     // KNS <--
 
     override fun onProvideAssistContent(outContent: AssistContent) {

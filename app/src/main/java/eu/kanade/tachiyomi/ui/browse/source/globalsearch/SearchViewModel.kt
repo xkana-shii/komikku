@@ -16,6 +16,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,6 +105,43 @@ abstract class SearchViewModel(
     // SY <--
 
     protected var extensionFilter: String? = null
+
+    // KNS -->
+    /** Results from before a background kill, used by the first search for the same query instead of searching again. */
+    @Volatile
+    protected var placeToResume: SearchPlace? = null
+
+    fun currentPlace(): SearchPlace? {
+        placeToResume?.let { return it }
+        val query = lastQuery ?: return null
+        val state = state.value
+        var saved = 0
+        return SearchPlace(
+            query = query,
+            typedQuery = state.searchQuery.takeIf { it != query },
+            categoryId = state.categoryFilter,
+            sources = state.items.map { (source, result) ->
+                val mangaIds = (result as? SearchItemResult.Success)?.result?.map { it.id }
+                saved += mangaIds?.size ?: 0
+                if (mangaIds == null || saved > MAX_SAVED_ENTRIES) {
+                    SearchPlace.SourceResults(source.id)
+                } else {
+                    SearchPlace.SourceResults(source.id, loaded = true, mangaIds = mangaIds)
+                }
+            },
+        )
+    }
+
+    private suspend fun SearchPlace.resume(): Map<Source, SearchItemResult> {
+        val sources = sourceManager.getVisibleSources().associateBy { it.id }
+        return this.sources.mapNotNull { saved ->
+            val source = sources[saved.sourceId] ?: return@mapNotNull null
+            val mangas = saved.mangaIds.mapNotNull { getManga.await(it) }
+            val isComplete = saved.loaded && (mangas.isNotEmpty() || saved.mangaIds.isEmpty())
+            source to if (isComplete) SearchItemResult.Success(mangas) else SearchItemResult.Loading
+        }.toMap()
+    }
+    // KNS <--
 
     open val sortComparator = { map: Map<Source, SearchItemResult> ->
         compareBy<Source>(
@@ -275,10 +313,17 @@ abstract class SearchViewModel(
             val results = Channel<Pair<Source, SearchItemResult>>(Channel.UNLIMITED)
             launch { collectResults(results, searchId) }
             // KMK <--
-            val sources = getSelectedSources()
+            // KNS --> The sources of the search being resumed, whatever the filters say by now
+            val resumed = placeToResume?.takeIf { it.query == query }?.resume().orEmpty()
+            val sources = if (resumed.isNotEmpty()) resumed.keys.toList() else getSelectedSources()
+            // KNS <--
 
             // Reuse previous results if possible
-            if (sameQuery) {
+            // KNS -->
+            if (resumed.isNotEmpty()) {
+                updateItems(resumed, searchId)
+                // KNS <--
+            } else if (sameQuery) {
                 val existingResults = state.value.items
                 updateItems(
                     sources
@@ -298,6 +343,11 @@ abstract class SearchViewModel(
                     // KMK <--
                 )
             }
+
+            // KNS -->
+            ensureActive()
+            placeToResume = null
+            // KNS <--
 
             sources.map { source ->
                 async {
@@ -453,6 +503,10 @@ abstract class SearchViewModel(
     // KMK -->
     internal companion object {
         val RESULTS_BATCH_INTERVAL = 200.milliseconds
+
+        // KNS -->
+        private const val MAX_SAVED_ENTRIES = 5000
+        // KNS <--
     }
     // KMK <--
 }
