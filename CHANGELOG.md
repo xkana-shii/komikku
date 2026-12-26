@@ -14,6 +14,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- Settings → Advanced → Keep app open in background (on by default): a silent foreground service keeps the app in memory after you switch away, so browse results, searches and the reader are not reloaded. Swiping the app from recents stops it. Android or a phone maker's battery manager can still close the app when memory is very low.
 - Edit info has fields for alternative titles (one per line) and a score (0–10). Like the other edits they stay when the source refreshes, can be reset, are included in backups and sync, and are used wherever the source's values are (search, migration, duplicates, ComicInfo). "Fill from tracker" and "Automatically use priority tracker metadata" fill them in: titles are added to the ones shown, the score is replaced.
 - From Mihon #4480 (tachiyomix 1.7 UI): an About card and sheet on the entry screen with other titles, ratings, content rating, original language, views/likes/followers, external links and links to the entry on its trackers; the entry banner behind the header; a chapter info sheet (Info action in the chapter selection menu); a lock mark and a Locked filter for chapters that can't be read yet, in the chapter list, Updates and History; locked chapters are skipped when picking the next chapter to read and can't be opened from Updates, library unread counts leave out locked chapters unless they are downloaded, and a chapter counts as new again once the source frees it.
 

@@ -514,4 +514,8 @@
     <string name="pref_title_filter_strip_leading_brackets_summary">Remove bracketed groups at the start of search titles, such as [Group]</string>
     <string name="title_filter_source_override_enabled">Override title filter</string>
     <string name="title_filter_pattern_move_up">Move up</string>
+    <!-- KNS --> <!-- Keep in background -->
+    <string name="pref_keep_in_background">Keep app open in background</string>
+    <string name="pref_keep_in_background_summary">Stops Android from reloading browse and the reader when you switch apps. Shows a silent notification; swipe the app away to close it.</string>
+    <string name="keep_in_background_notification">Keeping your place. Swipe the app away to close it.</string>
 </resources>

@@ -60,6 +60,7 @@ import eu.kanade.tachiyomi.data.coil.PagePreviewFetcher
 import eu.kanade.tachiyomi.data.coil.PagePreviewKeyer
 import eu.kanade.tachiyomi.data.coil.SourceImage
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
+import eu.kanade.tachiyomi.data.keepalive.KeepAliveService
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -457,6 +458,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppResume) {
             scope.launch { SyncDataJob.startNow(this@App) }
         }
+
+        // KNS -->
+        if (basePreferences.keepInBackground.get()) KeepAliveService.start(this)
+        // KNS <--
 
         // AM (DISCORD) -->
         DiscordRPCService.start(applicationContext)

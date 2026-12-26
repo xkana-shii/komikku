@@ -35,6 +35,7 @@ import eu.kanade.domain.source.service.SourcePreferences.DataSaver
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadCache
+import eu.kanade.tachiyomi.data.keepalive.KeepAliveService
 import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -173,7 +174,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 },
             ),
             // KMK <--
-            getBackgroundActivityGroup(),
+            getBackgroundActivityGroup(/* KNS --> */ basePreferences /* KNS <-- */),
             getDataGroup(),
             getNetworkGroup(networkPreferences = networkPreferences),
             getLibraryGroup(libraryPreferences = libraryPreferences),
@@ -191,13 +192,28 @@ data object SettingsAdvancedScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getBackgroundActivityGroup(): Preference.PreferenceGroup {
+    private fun getBackgroundActivityGroup(
+        // KNS -->
+        basePreferences: BasePreferences,
+        // KNS <--
+    ): Preference.PreferenceGroup {
         val context = LocalContext.current
         val uriHandler = LocalUriHandler.current
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_background_activity),
             preferenceItems = listOf(
+                // KNS -->
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = basePreferences.keepInBackground,
+                    title = stringResource(KMR.strings.pref_keep_in_background),
+                    subtitle = stringResource(KMR.strings.pref_keep_in_background_summary),
+                    onValueChanged = { enabled ->
+                        if (enabled) KeepAliveService.start(context) else KeepAliveService.stop(context)
+                        true
+                    },
+                ),
+                // KNS <--
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_disable_battery_optimization),
                     subtitle = stringResource(MR.strings.pref_disable_battery_optimization_summary),
