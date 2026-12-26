@@ -462,6 +462,7 @@ before installation. Preview APKs are validated against `app.komikku.kns.beta`.
 ## Key files
 
 - `App.kt` – Metro graph bootstrap, logging setup, Coil initialization
+- `app/src/main/java/eu/kanade/tachiyomi/data/keepalive/KeepAliveService.kt` – foreground service that keeps the process alive in the background until the app is swiped away (KNS)
 - `MainActivity.kt` – Navigation 3 host
 - `docs/reader/` – reader architecture (Komi-kun's inventory and steps, `kns-pr81-preservation.md`)
 - `app/src/main/java/komikun/sync/` – disk-backed staged backups that sync streams the library through (Komi-kun #131)

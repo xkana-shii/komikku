@@ -5,11 +5,13 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.NotificationManagerCompat.IMPORTANCE_DEFAULT
 import androidx.core.app.NotificationManagerCompat.IMPORTANCE_HIGH
 import androidx.core.app.NotificationManagerCompat.IMPORTANCE_LOW
+import androidx.core.app.NotificationManagerCompat.IMPORTANCE_MIN
 import eu.kanade.tachiyomi.data.connections.discord.RICH_PRESENCE_TAG
 import eu.kanade.tachiyomi.util.system.buildNotificationChannel
 import eu.kanade.tachiyomi.util.system.buildNotificationChannelGroup
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.kmk.R
 
 /**
@@ -78,6 +80,11 @@ object Notifications {
      */
     const val CHANNEL_INCOGNITO_MODE = "incognito_mode_channel"
     const val ID_INCOGNITO_MODE = -701
+
+    // KNS -->
+    const val CHANNEL_KEEP_ALIVE = "keep_alive_channel"
+    const val ID_KEEP_ALIVE = -1801
+    // KNS <--
 
     // AM (DISCORD) -->
     /**
@@ -206,6 +213,12 @@ object Notifications {
                     setName(context.getString(R.string.pref_discord_rpc))
                 },
                 // <-- AM (DISCORD)
+                // KNS -->
+                buildNotificationChannel(CHANNEL_KEEP_ALIVE, IMPORTANCE_MIN) {
+                    setName(context.stringResource(KMR.strings.pref_keep_in_background))
+                    setShowBadge(false)
+                },
+                // KNS <--
                 // SY -->
                 buildNotificationChannel(CHANNEL_LIBRARY_EHENTAI, IMPORTANCE_LOW) {
                     setName("EHentai")

@@ -516,4 +516,8 @@
     <string name="title_filter_pattern_move_up">Move up</string>
     <!-- Full sync failure backoff -->
     <string name="sync_full_failure_backoff">The last full sync did not finish. To protect memory, full sync is paused for 24 hours. Use Force full sync in Sync settings to retry now.</string>
+    <!-- KNS --> <!-- Keep in background -->
+    <string name="pref_keep_in_background">Keep app open in background</string>
+    <string name="pref_keep_in_background_summary">Stops Android from reloading browse and the reader when you switch apps. Shows a silent notification; swipe the app away to close it.</string>
+    <string name="keep_in_background_notification">Keeping your place. Swipe the app away to close it.</string>
 </resources>

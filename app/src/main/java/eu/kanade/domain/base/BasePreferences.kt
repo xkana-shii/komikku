@@ -36,6 +36,10 @@ class BasePreferences(
 
     val highQualityRenderer: Preference<Boolean> = preferenceStore.getBoolean("pref_high_quality_renderer_key", false)
 
+    // KNS -->
+    val keepInBackground: Preference<Boolean> = preferenceStore.getBoolean("pref_keep_in_background", true)
+    // KNS <--
+
     // KMK -->
     val displayProfile: Preference<String> = preferenceStore.getString("pref_display_profile_key", "")
     // KMK <--
