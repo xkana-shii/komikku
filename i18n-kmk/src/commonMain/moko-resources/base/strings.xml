@@ -487,9 +487,11 @@
     <!-- SyncYomi proxy headers -->
     <!-- KNS -->
     <string name="sync_stage_preparing">Preparing your library</string>
+    <string name="sync_stage_packing">Packing your library</string>
     <string name="sync_stage_sending">Sending to the server</string>
     <string name="sync_stage_waiting">Waiting for the server</string>
     <string name="sync_stage_downloading">Downloading from the server</string>
+    <string name="sync_stage_reading">Reading the server\'s library</string>
     <string name="sync_stage_comparing">Comparing with your library</string>
     <string name="sync_stage_checking_removed">Checking for removed entries</string>
     <!-- KNS -->

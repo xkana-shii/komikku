@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -325,7 +326,9 @@ class SyncManager(
                     .map { (index, manga) ->
                         notifier.showStage(SyncStage.PREPARING, index + 1, databaseManga.size)
                         manga
-                    },
+                    }
+                    // Every entry is collected, but the upload is still being written from them
+                    .onCompletion { notifier.showStage(SyncStage.PACKING) },
                 // KNS <--
                 // The delta window: only a partial upload keeps the last push's boundary.
                 since = if (full) null else syncPreferences.lastPushedAt.get(),

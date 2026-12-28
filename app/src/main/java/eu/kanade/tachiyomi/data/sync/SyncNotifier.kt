@@ -88,17 +88,19 @@ class SyncNotifier(
 
     // KNS -->
     private var shownStage: SyncStage? = null
+    private var shownDone = 0
     private var shownAt = 0L
 
     /**
      * Shows how far [stage] has got in the notification and the banner. A [total] of 0 means there's nothing to count.
-     * Safe to call for every item, as only a new stage, the last item and two updates a second are shown.
+     * Safe to call for every item or chunk, as Android drops notifications that are posted too fast.
      */
     @Synchronized
     fun showStage(stage: SyncStage, done: Int = 0, total: Int = 0) {
         val now = System.currentTimeMillis()
-        if (stage == shownStage && done < total && now - shownAt < STAGE_UPDATE_MILLIS) return
+        if (stage == shownStage && !isStageUpdateDue(shownDone, done, total, now - shownAt)) return
         shownStage = stage
+        shownDone = done
         shownAt = now
 
         syncStatus.progress.value = if (total > 0) done.toFloat() / total else 0f
@@ -107,7 +109,8 @@ class SyncNotifier(
             setContentTitle(context.getString(I18nR.string.syncing_library))
             setContentText(
                 when {
-                    total <= 0 -> title
+                    // A download that didn't say its size counts megabytes instead
+                    total <= 0 -> if (done > 0 && stage.isPercent) "$title ($done MB)" else title
                     stage.isPercent -> "$title ($done%)"
                     else -> "$title ($done/$total)"
                 },
@@ -150,12 +153,21 @@ class SyncNotifier(
 // KNS -->
 private const val STAGE_UPDATE_MILLIS = 500L
 
+/**
+ * Whether a stage already shown is worth posting again: only once its count changed, and then at most twice a second
+ * apart from its last item.
+ */
+internal fun isStageUpdateDue(shownDone: Int, done: Int, total: Int, sinceShownMillis: Long): Boolean =
+    done != shownDone && ((total > 0 && done >= total) || sinceShownMillis >= STAGE_UPDATE_MILLIS)
+
 /** The parts of a sync, in the order they happen. */
 enum class SyncStage(val title: StringResource, val isPercent: Boolean = false) {
     PREPARING(KMR.strings.sync_stage_preparing),
+    PACKING(KMR.strings.sync_stage_packing),
     SENDING(KMR.strings.sync_stage_sending, isPercent = true),
     WAITING(KMR.strings.sync_stage_waiting),
     DOWNLOADING(KMR.strings.sync_stage_downloading, isPercent = true),
+    READING(KMR.strings.sync_stage_reading),
     COMPARING(KMR.strings.sync_stage_comparing),
     CHECKING_REMOVED(KMR.strings.sync_stage_checking_removed),
 }

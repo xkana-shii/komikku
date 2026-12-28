@@ -329,6 +329,8 @@ internal class SyncYomiSyncService(
     }
 
     private fun percentOf(done: Long, total: Long): Int = if (total > 0) (done * 100 / total).toInt() else 0
+
+    private val bytesPerMegabyte = 1024 * 1024
     // KNS <--
 
     // SY -->
@@ -460,7 +462,11 @@ internal class SyncYomiSyncService(
             // staged from there, never decoded into memory whole.
             syncHttp.sendOnceToFile(request, wireFile, bodyLimitBytes = MAX_SYNC_WIRE_BYTES) { read, total ->
                 // KNS -->
-                notifier.showStage(SyncStage.DOWNLOADING, percentOf(read, total), if (total > 0) 100 else 0)
+                if (total > 0) {
+                    notifier.showStage(SyncStage.DOWNLOADING, percentOf(read, total), 100)
+                } else {
+                    notifier.showStage(SyncStage.DOWNLOADING, (read / bytesPerMegabyte).toInt())
+                }
                 // KNS <--
             }
         } catch (e: Throwable) {
@@ -511,6 +517,9 @@ internal class SyncYomiSyncService(
             wireFile.delete()
             throw e
         }
+        // KNS -->
+        notifier.showStage(SyncStage.READING)
+        // KNS <--
         val remoteStaged = try {
             StagedBackup.fromWireFile(wireFile, remoteFile, protoBuf)
         } catch (e: Throwable) {
