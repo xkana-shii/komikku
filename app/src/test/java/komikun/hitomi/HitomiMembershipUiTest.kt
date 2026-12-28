@@ -2,6 +2,7 @@
 // KUN -->
 package komikun.hitomi
 
+import androidx.lifecycle.viewModelScope
 import androidx.paging.AsyncPagingDataDiffer
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
@@ -32,6 +33,7 @@ import io.mockk.slot
 import komikun.titlefilter.TitleFilterPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -90,8 +93,18 @@ class HitomiMembershipUiTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
     }
 
+    // KNS -->
+    private val viewModels = mutableListOf<BrowseSourceViewModel>()
+
+    // KNS <--
     @AfterEach
     fun tearDown() {
+        // KNS -->
+        // Work still running here would reach for the Main dispatcher after it's gone, and the error would fail
+        // whichever runTest comes next.
+        runBlocking { viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
+        viewModels.clear()
+        // KNS <--
         Dispatchers.resetMain()
     }
 
@@ -228,7 +241,7 @@ class HitomiMembershipUiTest {
             } ?: itemFlow.value
             listOf(resolved.first)
         } finally {
-            collectorJob.cancel()
+            collectorJob.cancelAndJoin() // KNS
         }
         shown.map { it.id } shouldContainExactly listOf(favoriteRow.id)
         shown.single().favorite shouldBe true
@@ -458,7 +471,7 @@ class HitomiMembershipUiTest {
                 error("unreachable")
             }
         } finally {
-            collectorJob.cancel()
+            collectorJob.cancelAndJoin() // KNS
         }
     }
 
@@ -493,7 +506,7 @@ class HitomiMembershipUiTest {
         }
         val getRemoteManga = GetRemoteManga(repository)
         val sourceId = source.id
-        return object : BrowseSourceViewModel(
+        val viewModel = object : BrowseSourceViewModel(
             sourceId = sourceId,
             listingQuery = null,
             filtersJson = null,
@@ -535,6 +548,10 @@ class HitomiMembershipUiTest {
                 filters: FilterList,
             ): SourcePagingSource = pagingSource ?: getRemoteManga(sourceId, query, filters)
         }
+        // KNS -->
+        viewModels += viewModel
+        return viewModel
+        // KNS <--
     }
 
     private class FakeMembershipPagingSource(

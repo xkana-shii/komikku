@@ -22,12 +22,13 @@ import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -107,7 +108,7 @@ class HitomiMembershipConsumerFlowTest {
                     flow = feed.membershipFlow(listingRow),
                 )
             } finally {
-                feed.viewModelScope.cancel()
+                feed.viewModelScope.coroutineContext.job.cancelAndJoin() // KNS
             }
 
             membership.value = favoriteRow
@@ -118,7 +119,7 @@ class HitomiMembershipConsumerFlowTest {
                     flow = sourceFeed.membershipFlow(listingRow),
                 )
             } finally {
-                sourceFeed.viewModelScope.cancel()
+                sourceFeed.viewModelScope.coroutineContext.job.cancelAndJoin() // KNS
             }
         }
 
@@ -137,7 +138,7 @@ class HitomiMembershipConsumerFlowTest {
                     flow = viewModel.membershipFlow(listingRow),
                 )
             } finally {
-                viewModel.viewModelScope.cancel()
+                viewModel.viewModelScope.coroutineContext.job.cancelAndJoin() // KNS
             }
         }
 
@@ -152,7 +153,7 @@ class HitomiMembershipConsumerFlowTest {
                     flow = viewModel.membershipFlow(listingRow),
                 )
             } finally {
-                viewModel.viewModelScope.cancel()
+                viewModel.viewModelScope.coroutineContext.job.cancelAndJoin() // KNS
             }
         }
 

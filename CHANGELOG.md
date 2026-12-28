@@ -282,6 +282,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Technical
 
+- A unit test that failed now and then in the preview build: the Hitomi membership tests now stop their screens' background work before removing the test main thread.
 - Added `PlaceStore` (saved state on disk), `SavedPlace`, `KeepScrollPlace` and `ResumablePagingSource`, with unit tests
   for the scroll anchors, resumed listings and resumed searches. No database, backup or sync format changes.
 - Database migration 81 adds the edited alternative titles and score to the entry (`user_alt_titles`, `user_score`). Backups and sync carry them as `BackupManga` fields 20001 and 20002; older backups restore as before, and older versions of the app ignore the new fields.
