@@ -97,6 +97,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- Sync shows its real progress in the notification and banner: preparing the library, sending, waiting for the server, downloading, comparing and checking for removed entries.
 - Automatic app updates no longer close the app while it is open, on screen or in the background. The update is downloaded
   and offered in a notification, and installs by itself after the app has been closed.
 - Markdown in an entry's description is spaced out: a gap between paragraphs and list items, more room above headings, and bold headings close to the text size instead of very large ones. Release notes look as before.
@@ -150,6 +151,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- A large library's sync no longer spends many minutes after the server has answered: checking for removed entries now reads only the favorite state, not every entry's chapters.
 - High Quality reader: holding the page with two fingers and dragging no longer pulls it away from the screen edges or sideways. It moves only as far as its zoom allows, as with one finger.
 
 - Opening the app from its icon after a longer time in the background no longer closes the reader (Android clears screens

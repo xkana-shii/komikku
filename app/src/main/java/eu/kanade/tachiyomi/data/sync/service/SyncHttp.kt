@@ -211,6 +211,9 @@ internal class RetryingHttp(
         destination: File,
         callTimeout: Duration? = null,
         bodyLimitBytes: Long = MAX_SYNC_WIRE_BYTES,
+        // KNS -->
+        onDownload: (read: Long, total: Long) -> Unit = { _, _ -> },
+        // KNS <--
     ): HttpAnswer {
         // Every attempt truncates the destination, as [sendToFile] promises: a non-success answer
         // never writes it, so a pre-existing or partial file would otherwise survive the run.
@@ -220,7 +223,7 @@ internal class RetryingHttp(
         return call.await().use { response ->
             if (response.isSuccessful) {
                 try {
-                    writeResponseBodyToFile(response, destination, bodyLimitBytes)
+                    writeResponseBodyToFile(response, destination, bodyLimitBytes, /* KNS --> */ onDownload /* KNS <-- */)
                 } catch (e: Throwable) {
                     // KUN -->
                     // A failed stream may have left a partial file behind: never leave it for the
@@ -250,6 +253,9 @@ internal fun writeResponseBodyToFile(
     response: Response,
     destination: File,
     limitBytes: Long = MAX_SYNC_WIRE_BYTES,
+    // KNS -->
+    onProgress: (read: Long, total: Long) -> Unit = { _, _ -> },
+    // KNS <--
 ): Long {
     val body = response.body ?: throw IOException("Response carries no body")
     val announced = body.contentLength()
@@ -284,6 +290,9 @@ internal fun writeResponseBodyToFile(
                 } catch (e: Exception) {
                     throw SyncDiskWriteException("Failed to write the sync response to $destination", e)
                 }
+                // KNS -->
+                onProgress(total, announced)
+                // KNS <--
             }
         }
     } catch (e: Throwable) {

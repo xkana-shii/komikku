@@ -30,8 +30,12 @@ import komikun.sync.transformForcePushUpload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.withIndex
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.serialization.protobuf.ProtoNumber
 import logcat.LogPriority
 import logcat.logcat
 import tachiyomi.core.common.i18n.stringResource
@@ -315,7 +319,14 @@ class SyncManager(
             val stagedUpload = StagedBackup.stageLocal(
                 destination = File.createTempFile("sync-upload", ".proto"),
                 protoBuf = ProtoBuf,
-                entries = backupCreator.backupMangas(databaseManga, backupOptions),
+                // KNS -->
+                entries = backupCreator.backupMangas(databaseManga, backupOptions)
+                    .withIndex()
+                    .map { (index, manga) ->
+                        notifier.showStage(SyncStage.PREPARING, index + 1, databaseManga.size)
+                        manga
+                    },
+                // KNS <--
                 // The delta window: only a partial upload keeps the last push's boundary.
                 since = if (full) null else syncPreferences.lastPushedAt.get(),
                 coalesceHitomi = true,
@@ -850,7 +861,13 @@ class SyncManager(
                 destination = File.createTempFile("sync-restore", ".proto"),
                 protoBuf = ProtoBuf,
                 entries = flow {
+                    // KNS -->
+                    var compared = 0
+                    // KNS <--
                     coalesced.entries().collect { remoteManga ->
+                        // KNS -->
+                        notifier.showStage(SyncStage.COMPARING, ++compared, coalesced.entryCount)
+                        // KNS <--
                         val compositeKey = normalizedRemoteMangaKey(remoteManga)
                         val localManga = localMangaMap[compositeKey]
                         if (!remoteManga.favorite) return@collect
@@ -1519,7 +1536,7 @@ class SyncManager(
                     localFavorite = localManga.favorite,
                 )
             }
-            unfavoriteDecision(localManga, nonFavorite, rawAllowed)?.let { mangaRestorer.updateManga(it) }
+            unfavoriteDecision(localManga, nonFavorite.favoriteState(), rawAllowed)?.let { mangaRestorer.updateManga(it) }
         }
     }
 
@@ -1534,7 +1551,13 @@ class SyncManager(
     ) {
         val localMangaMap = localMangaIndexByNormalizedKey(getAllMangaFromDB())
         val rawAllowedKeys = HashSet<Pair<Long, String>>()
-        raw.readEntries { entry ->
+        // KNS -->
+        // Only the favorite state is read: decoding every entry's chapters took many minutes on a large library
+        val total = raw.entryCount + coalesced.entryCount
+        var checked = 0
+        raw.readEntries(FavoriteState.serializer()) { entry ->
+            notifier.showStage(SyncStage.CHECKING_REMOVED, ++checked, total)
+            // KNS <--
             if (entry.favorite) return@readEntries
             val key = normalizedMangaKey(entry.source, entry.url)
             val localManga = localMangaMap[key] ?: return@readEntries
@@ -1549,12 +1572,20 @@ class SyncManager(
                 rawAllowedKeys += key
             }
         }
-        coalesced.entries().collect { entry ->
-            if (entry.favorite) return@collect
-            val key = normalizedRemoteMangaKey(entry)
-            val localManga = localMangaMap[key] ?: return@collect
-            unfavoriteDecision(localManga, entry, key in rawAllowedKeys)?.let { mangaRestorer.updateManga(it) }
+        // KNS -->
+        val unfavorited = mutableListOf<Manga>()
+        coalesced.readEntries(FavoriteState.serializer()) { entry ->
+            notifier.showStage(SyncStage.CHECKING_REMOVED, ++checked, total)
+            if (entry.favorite) return@readEntries
+            // Its identity is already normalized, as the staged merge result is coalesced
+            val key = normalizedMangaKey(entry.source, entry.url)
+            val localManga = localMangaMap[key] ?: return@readEntries
+            // KNS <--
+            unfavoriteDecision(localManga, entry, key in rawAllowedKeys)?.let(unfavorited::add)
         }
+        // KNS -->
+        unfavorited.forEach { mangaRestorer.updateManga(it) }
+        // KNS <--
     }
 
     /**
@@ -1565,7 +1596,9 @@ class SyncManager(
      */
     private fun unfavoriteDecision(
         localManga: Manga,
-        nonFavorite: BackupManga,
+        // KNS -->
+        nonFavorite: FavoriteState,
+        // KNS <--
         rawAllowed: Boolean,
     ): Manga? {
         if (localManga.favorite == nonFavorite.favorite) return null
@@ -1857,6 +1890,20 @@ internal suspend fun favoriteRestoreWanted(
         (remoteFavTime == null || localFavTime > remoteFavTime)
     return !localUnfavoritedMoreRecently && (localManga == null || differs(localManga))
 }
+
+// KNS -->
+/** The only fields of a remote entry that decide whether it leaves the library. */
+@Serializable
+internal class FavoriteState(
+    @ProtoNumber(1) val source: Long = 0,
+    @ProtoNumber(2) val url: String = "",
+    @ProtoNumber(100) val favorite: Boolean = true,
+    @ProtoNumber(107) val favoriteModifiedAt: Long? = null,
+    @ProtoNumber(109) val version: Long = 0,
+)
+
+private fun BackupManga.favoriteState() = FavoriteState(source, url, favorite, favoriteModifiedAt, version)
+// KNS <--
 
 /**
  * Clears the manga-payload sections the user disabled from one streaming restore entry, exactly

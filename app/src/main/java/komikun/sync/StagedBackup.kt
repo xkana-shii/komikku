@@ -11,6 +11,7 @@ import komikun.hitomi.canonicalizeHitomiBackupManga
 import komikun.hitomi.coalesceHitomiBackupMangas
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
@@ -119,6 +120,20 @@ internal class StagedBackup(
             }
         }
     }
+
+    // KNS -->
+    /** [readEntries] decoding each entry with [deserializer], which skips the fields it doesn't declare. */
+    fun <T> readEntries(deserializer: DeserializationStrategy<T>, block: (T) -> Unit) {
+        mapReaderExceptions {
+            file.source().buffer().use { source ->
+                val reader = newReader(source)
+                while (reader.nextEntry()) {
+                    block(reader.readEntry(deserializer))
+                }
+            }
+        }
+    }
+    // KNS <--
 
     /** The metadata fields alone, encoded without any manga entry. */
     fun metaBytes(protoBuf: ProtoBuf): ByteArray =

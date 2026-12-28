@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.sync.PendingChapterDeletion
 import eu.kanade.tachiyomi.data.sync.PendingMangaDeletion
 import eu.kanade.tachiyomi.data.sync.PendingSourceCategoryDeletion
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
+import eu.kanade.tachiyomi.data.sync.SyncStage
 import eu.kanade.tachiyomi.data.sync.chapterTombstoneKey
 import eu.kanade.tachiyomi.data.sync.dropTombstonedHistory
 import eu.kanade.tachiyomi.data.sync.fingerprintsFor
@@ -317,6 +318,19 @@ internal class SyncYomiSyncService(
     }
     // SY <--
 
+    // KNS -->
+    private fun showSent(sent: Long, total: Long) {
+        if (sent < total) {
+            notifier.showStage(SyncStage.SENDING, percentOf(sent, total), 100)
+        } else {
+            // The server merges and renders the whole library before it answers
+            notifier.showStage(SyncStage.WAITING)
+        }
+    }
+
+    private fun percentOf(done: Long, total: Long): Int = if (total > 0) (done * 100 / total).toInt() else 0
+    // KNS <--
+
     // SY -->
     /**
      * Protocol v2: the server merges. We upload what changed since the last successful sync (or the whole
@@ -421,7 +435,7 @@ internal class SyncYomiSyncService(
                 val uploadFile = newStagedFile("sync-v2-upload")
                 val transformed = stageV2Upload(stagedInput, submittedSourceCategories, uploadFile, protoBuf)
                 uploadStaged = transformed
-                uploadBody = BackupRequestBody(transformed, protoBuf, gzip = true)
+                uploadBody = BackupRequestBody(transformed, protoBuf, gzip = true, /* KNS --> */ ::showSent /* KNS <-- */)
             } else {
                 val backup = syncData.backup!!
                 val uploadBackup = backup.copy(
@@ -444,7 +458,11 @@ internal class SyncYomiSyncService(
             //
             // The answer is a whole-library payload: it is streamed to the wire file under the cap and
             // staged from there, never decoded into memory whole.
-            syncHttp.sendOnceToFile(request, wireFile, bodyLimitBytes = MAX_SYNC_WIRE_BYTES)
+            syncHttp.sendOnceToFile(request, wireFile, bodyLimitBytes = MAX_SYNC_WIRE_BYTES) { read, total ->
+                // KNS -->
+                notifier.showStage(SyncStage.DOWNLOADING, percentOf(read, total), if (total > 0) 100 else 0)
+                // KNS <--
+            }
         } catch (e: Throwable) {
             // Any failure — the upload or request construction, or the send itself — leaves the wire
             // file (empty or partial) behind: remove it, then propagate. Throwable, not Exception:

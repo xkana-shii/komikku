@@ -485,6 +485,14 @@
     <string name="action_expand">Expand</string>
     <string name="action_collapse">Collapse</string>
     <!-- SyncYomi proxy headers -->
+    <!-- KNS -->
+    <string name="sync_stage_preparing">Preparing your library</string>
+    <string name="sync_stage_sending">Sending to the server</string>
+    <string name="sync_stage_waiting">Waiting for the server</string>
+    <string name="sync_stage_downloading">Downloading from the server</string>
+    <string name="sync_stage_comparing">Comparing with your library</string>
+    <string name="sync_stage_checking_removed">Checking for removed entries</string>
+    <!-- KNS -->
     <string name="pref_sync_use_extra_headers">Use extra headers</string>
     <string name="pref_sync_extra_headers">Extra headers</string>
     <string name="pref_sync_extra_headers_summ">Enter proxy headers as \"Name: value\", separated by commas. Values can\'t contain commas</string>

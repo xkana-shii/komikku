@@ -9,6 +9,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
+import okio.Buffer
 import okio.BufferedSink
 import okio.GzipSink
 import okio.buffer
@@ -29,13 +30,22 @@ internal class BackupRequestBody private constructor(
     private val staged: StagedBackup?,
     private val protoBuf: ProtoBuf,
     private val gzip: Boolean = false,
+    // KNS -->
+    private val onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+    // KNS <--
 ) : RequestBody() {
 
     constructor(backup: Backup, protoBuf: ProtoBuf, gzip: Boolean = false) :
         this(backup, null, protoBuf, gzip)
 
-    constructor(staged: StagedBackup, protoBuf: ProtoBuf, gzip: Boolean = false) :
-        this(null, staged, protoBuf, gzip)
+    constructor(
+        staged: StagedBackup,
+        protoBuf: ProtoBuf,
+        gzip: Boolean = false,
+        // KNS -->
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+        // KNS <--
+    ) : this(null, staged, protoBuf, gzip, onProgress)
     // KUN <--
 
     // KUN -->
@@ -76,9 +86,20 @@ internal class BackupRequestBody private constructor(
         if (stagedFile != null) {
             // Stream the staged file's raw bytes (entry records then metadata) without buffering
             // the whole file; the framing is identical to encoding a whole Backup.
-            stagedFile.source().buffer().use { input ->
-                sink.writeAll(input)
+            // KNS -->
+            val total = stagedFile.length()
+            var sent = 0L
+            stagedFile.source().use { input ->
+                val chunk = Buffer()
+                while (true) {
+                    val read = input.read(chunk, PROGRESS_CHUNK_BYTES)
+                    if (read == -1L) break
+                    sink.write(chunk, read)
+                    sent += read
+                    onProgress(sent, total)
+                }
             }
+            // KNS <--
             return
         }
         // KUN <--
@@ -93,4 +114,10 @@ internal class BackupRequestBody private constructor(
     private class MangaChunk(
         @ProtoNumber(1) val manga: BackupManga,
     )
+
+    // KNS -->
+    private companion object {
+        const val PROGRESS_CHUNK_BYTES = 64L * 1024
+    }
+    // KNS <--
 }
