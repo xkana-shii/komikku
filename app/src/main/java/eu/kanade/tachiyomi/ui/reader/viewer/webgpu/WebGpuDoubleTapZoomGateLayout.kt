@@ -15,6 +15,10 @@ internal class WebGpuDoubleTapZoomGateLayout(context: Context) : FrameLayout(con
 
     var shouldSwallowDoubleTap: () -> Boolean = { false }
 
+    /** Called after the surface has handled each event of a gesture that has had two or more fingers. */
+    var onMultiTouchHandled: () -> Unit = {}
+
+    private var multiTouch = false
     private val gate = WebGpuDoubleTapGestureGate()
     private val detector = GestureDetector(
         context,
@@ -38,7 +42,12 @@ internal class WebGpuDoubleTapZoomGateLayout(context: Context) : FrameLayout(con
         return if (gate.shouldConsume(ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL)) {
             true
         } else {
-            super.dispatchTouchEvent(ev)
+            val handled = super.dispatchTouchEvent(ev)
+            // The surface has moved by now, and has not drawn it yet
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) multiTouch = false
+            if (ev.pointerCount > 1) multiTouch = true
+            if (multiTouch) onMultiTouchHandled()
+            handled
         }
     }
 }

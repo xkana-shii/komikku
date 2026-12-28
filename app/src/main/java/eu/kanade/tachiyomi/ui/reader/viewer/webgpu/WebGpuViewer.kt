@@ -1047,6 +1047,20 @@ open class WebGpuViewer(
     }
     // KNS <--
 
+    // KNS -->
+    /**
+     * The library keeps one finger within the page but lets two drag it anywhere. Puts it back within the
+     * edges it can rest at, as a one finger drag and the legacy viewers do.
+     */
+    protected open fun keepInBounds() {
+        val page = viewerState.getPage(0) ?: return
+        page.setPos(
+            x = page.x.coerceAtLeast(page.minX(page.scale)).coerceAtMost(page.maxX(page.scale)),
+            y = page.y.coerceAtLeast(page.minY(page.scale)).coerceAtMost(page.maxY(page.scale)),
+        )
+    }
+    // KNS <--
+
     // KNS --> Adapted from Houri 7e06ee89b8: keep a prohibited second tap away from WebGPU.
     private val touchProxy by lazy {
         WebGpuDoubleTapZoomGateLayout(activity).apply {
@@ -1054,6 +1068,7 @@ open class WebGpuViewer(
             // that draws the same state, so every touch still passes the gate first.
             addViewer(ComposeView(activity).apply { setContent { Surface() } })
             shouldSwallowDoubleTap = { !viewerState.doubleTapZoomEnabled }
+            onMultiTouchHandled = ::keepInBounds
         }
     }
 

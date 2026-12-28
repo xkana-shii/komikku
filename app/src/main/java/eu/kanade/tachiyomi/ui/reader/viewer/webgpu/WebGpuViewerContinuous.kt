@@ -17,6 +17,16 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
 
     override val isContinuous: Boolean get() = true
 
+    // KNS -->
+    /** The strip moves sideways only as far as its zoom hides; up and down is its scrolling. */
+    override fun keepInBounds() {
+        val offsetX = clampStripOffset(state.offsetX, state.scale)
+        if (offsetX == state.offsetX) return
+        state.offsetX = offsetX
+        state.invalidate()
+    }
+    // KNS <--
+
     // How many pages the viewport shows depends on the zoom, and a page on screen has to be
     // decoded rather than merely reserved - so the window follows what the last frame reached.
     override val preloadAhead get() = max(3, state.pagesBelow)
@@ -134,3 +144,11 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
 
 /** Long enough to bridge the frames between steps of a scroll. */
 private const val SCROLL_END_DELAY_MS = 100L
+
+// KNS -->
+/** How far a long strip at [scale] can sit from the centre, as a fraction of the screen width. */
+internal fun clampStripOffset(offsetX: Float, scale: Float): Float {
+    val max = ((scale - 1f) / (2f * scale)).coerceAtLeast(0f)
+    return offsetX.coerceIn(-max, max)
+}
+// KNS <--

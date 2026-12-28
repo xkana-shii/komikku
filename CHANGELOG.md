@@ -150,6 +150,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- High Quality reader: holding the page with two fingers and dragging no longer pulls it away from the screen edges or sideways. It moves only as far as its zoom allows, as with one finger.
+
 - Opening the app from its icon after a longer time in the background no longer closes the reader (Android clears screens
   above the main one after about half an hour unless told not to).
 - The reader comes back to the page that was open after Android closes the app in the background, instead of the page it
