@@ -29,6 +29,7 @@ import eu.kanade.presentation.more.settings.screen.appearance.AppCustomThemeColo
 import eu.kanade.presentation.more.settings.screen.appearance.AppLanguageScreen
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
+import eu.kanade.presentation.more.settings.screen.data.DriveHistoryScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.SyncSettingsSelector
 import eu.kanade.presentation.more.settings.screen.data.SyncTriggerOptionsScreen
@@ -371,6 +372,11 @@ fun EntryProviderScope<NavKey>.appEntries() {
     entry<SyncSettingsSelectorRoute> {
         SyncSettingsSelector()
     }
+    // KNS -->
+    entry<DriveHistoryRoute> {
+        DriveHistoryScreen()
+    }
+    // KNS <--
     entry<StorageRoute> {
         StorageScreen()
     }

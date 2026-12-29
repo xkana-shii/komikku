@@ -4,30 +4,43 @@ import android.content.Context
 import android.util.Log
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.sync.PreSyncBackup
 import eu.kanade.tachiyomi.data.sync.SettingsRecord
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.data.sync.SyncOutcome
+import eu.kanade.tachiyomi.data.sync.drive.DriveFile
+import eu.kanade.tachiyomi.data.sync.drive.DriveMergeCounts
+import eu.kanade.tachiyomi.data.sync.drive.DriveSyncResult
+import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
+import eu.kanade.tachiyomi.data.sync.service.SyncResult
 import eu.kanade.tachiyomi.data.sync.settingsCoverage
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.sync.repository.SyncRepository
+import java.io.File
+import java.io.IOException
 import kotlin.time.Clock
 
 /**
@@ -53,6 +66,9 @@ class SyncManagerFullSyncRetryTest {
         backupCreator: BackupCreator = emptyBackupCreator(),
         notifier: SyncNotifier = mockk(relaxed = true),
         mangaRepository: MangaRepository = mockk(relaxed = true),
+        // KNS -->
+        preSyncBackup: PreSyncBackup? = null,
+        // KNS <--
     ): SyncManager {
         val factory = mockk<BackupCreator.Factory>()
         every { factory.create(any()) } returns backupCreator
@@ -75,6 +91,9 @@ class SyncManagerFullSyncRetryTest {
             restorer = mockk<MangaRestorer>(relaxed = true),
             pendingTombstones = mockk(relaxed = true),
             chapterActions = mockk(relaxed = true),
+            // KNS -->
+            preSyncBackup = preSyncBackup,
+            // KNS <--
         )
     }
 
@@ -202,4 +221,64 @@ class SyncManagerFullSyncRetryTest {
         coVerify(exactly = 0) { syncRepository.getMangasModifiedSince(any()) }
         verify(exactly = 1) { backupCreator.backupMangas(listOf(libraryManga), any()) }
     }
+
+    // KNS -->
+    @Test
+    fun `a sync does not run when its backup can't be saved`() = runBlocking {
+        useWebDav("http://127.0.0.1:99999/webdav")
+        val backupCreator = emptyBackupCreator()
+        val backup = mockk<PreSyncBackup>()
+        coEvery { backup.create() } throws IOException("disk full")
+
+        assertThrows<IOException> { manager(backupCreator = backupCreator, preSyncBackup = backup).syncData() }
+        verify(exactly = 0) { backupCreator.backupMangas(any(), any()) }
+
+        prefs.backupBeforeSync.set(false)
+        mockAndroidLogFallback()
+        try {
+            manager(backupCreator = backupCreator, preSyncBackup = backup).syncData()
+            verify(exactly = 1) { backupCreator.backupMangas(any(), any()) }
+        } finally {
+            unmockkStatic(Log::class)
+        }
+    }
+
+    @Test
+    fun `a Google Drive sync deletes nothing just because the answer leaves it out`() = runBlocking {
+        prefs.syncService.set(SyncManager.SyncService.GOOGLE_DRIVE.value)
+        val syncRepository = stagingSyncRepository()
+        coEvery { syncRepository.getAllManga() } returns
+            listOf(Manga.create().copy(id = 5, source = 1, url = "/a", favorite = true))
+        val answer = StagedBackup.stageBackup(Backup(), File.createTempFile("answer", ".proto"), ProtoBuf)
+        val result = DriveSyncResult(
+            mockk(relaxed = true),
+            answer,
+            DriveFile("file", "main"),
+            seq = 4,
+            emptyMap(),
+            DriveMergeCounts(),
+        )
+        mockkConstructor(GoogleDriveSyncService::class)
+        mockkStatic("tachiyomi.core.common.i18n.LocalizeKt")
+        try {
+            every { any<Context>().stringResource(any()) } returns "text"
+            coEvery { anyConstructed<GoogleDriveSyncService>().needsFullSync() } returns true
+            coEvery { anyConstructed<GoogleDriveSyncService>().doSync(any(), any(), any(), any()) } returns SyncResult(
+                backup = null,
+                changed = true,
+                protocolV2 = true,
+                stagedBackup = answer,
+                driveSync = result,
+            )
+
+            assertEquals(SyncOutcome.COMPLETED, manager(syncRepository = syncRepository).syncData())
+        } finally {
+            unmockkConstructor(GoogleDriveSyncService::class)
+            unmockkStatic("tachiyomi.core.common.i18n.LocalizeKt")
+        }
+        coVerify(exactly = 0) { syncRepository.deleteManga(any()) }
+        assertEquals(4L, prefs.driveSeq.get())
+        assertEquals("file", prefs.driveFileId.get())
+    }
+    // KNS <--
 }

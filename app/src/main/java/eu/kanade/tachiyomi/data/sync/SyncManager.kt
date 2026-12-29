@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.create.filterAppPreferencesBySections
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSyncItem
@@ -16,11 +17,21 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.sync.drive.DriveBusyException
+import eu.kanade.tachiyomi.data.sync.drive.DriveLibrary
+import eu.kanade.tachiyomi.data.sync.drive.DriveLogEntry
+import eu.kanade.tachiyomi.data.sync.drive.DriveMergeCounts
+import eu.kanade.tachiyomi.data.sync.drive.DriveSyncResult
+import eu.kanade.tachiyomi.data.sync.drive.DriveVault
+import eu.kanade.tachiyomi.data.sync.drive.generation
+import eu.kanade.tachiyomi.data.sync.drive.seq
+import eu.kanade.tachiyomi.data.sync.service.DriveReplacement
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncResult
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
 import eu.kanade.tachiyomi.data.sync.service.WebDavSyncService
+import eu.kanade.tachiyomi.data.sync.service.withUserMessage
 import komikun.hitomi.HitomiIdentity
 import komikun.sync.StagedBackup
 import komikun.sync.TombstoneIdentity
@@ -58,7 +69,10 @@ import tachiyomi.domain.sync.repository.SyncRepository
 import tachiyomi.i18n.kmk.KMR
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.Date
+import java.util.UUID
 import kotlin.time.Clock
 
 /**
@@ -98,6 +112,10 @@ class SyncManager(
     /** Applies the download rules to the chapters a sync changed; see [SyncChapterActions]. */
     private val chapterActions: SyncChapterActions,
     // KUN <--
+    // KNS -->
+    private val preSyncBackup: PreSyncBackup? = null,
+    private val driveLibrary: DriveLibrary? = null,
+    // KNS <--
     private var json: Json = Json {
         encodeDefaults = true
         ignoreUnknownKeys = true
@@ -180,7 +198,15 @@ class SyncManager(
             }
 
             SyncService.GOOGLE_DRIVE -> {
-                GoogleDriveSyncService(context, json, syncPreferences)
+                // KNS -->
+                GoogleDriveSyncService(
+                    context,
+                    json,
+                    syncPreferences,
+                    historyRepository = historyRepository,
+                    notifier = notifier,
+                )
+                // KNS <--
             }
 
             // KMK -->
@@ -227,6 +253,16 @@ class SyncManager(
             notifier.showSyncError(e.message)
             return outcomeOf(e)
         }
+        // KNS --> Nothing in the library has been touched yet, and nothing will be without this file
+        val driveService = syncService as? GoogleDriveSyncService
+        val replacement = driveService?.replacement
+        if (syncService != null && (syncPreferences.backupBeforeSync.get() || replacement != null)) {
+            notifier.showStage(SyncStage.BACKING_UP)
+            val backup = preSyncBackup?.create()
+            driveService?.backup = backup
+        }
+        if (replacement != null) return replaceLibrary(driveService, replacement, syncOptions, syncStart, syncStartedAtMs)
+        // KNS <--
         val full = forcePushV2 || shouldUploadFullLibrary(forceFull, serviceNeedsFull)
         // KUN -->
         // Whether a source category travels as a client-defined item this run: only a SyncYomi host
@@ -267,7 +303,10 @@ class SyncManager(
         // SY -->
         // KUN -->
         val mergesOnServer = syncPreferences.mergesOnServer()
-        val serverKnownFieldKinds = if (mergesOnServer) syncPreferences.serverKnownFieldKinds.get() else emptySet()
+        // KNS --> What a SyncYomi server once answered says nothing about Google Drive
+        val serverKnownFieldKinds =
+            if (mergesOnServer && driveService == null) syncPreferences.serverKnownFieldKinds.get() else emptySet()
+        // KNS <--
         val serverFeatures = syncPreferences.serverFeatures.get()
         val uploadPlan = mangaUploadPlan(
             options = syncOptions,
@@ -278,6 +317,11 @@ class SyncManager(
         // only once the server accepts it, so the turned-on parts must not raise the database here:
         // that would stamp them outside the forced window. A successful force push records the parts
         // after acceptance instead; an abandoned one leaves the old record for the next sync to raise.
+        // KNS --> The first sync that keeps track of the parts mustn't make a stale device outrank the others
+        if (driveService != null && syncPreferences.syncedMangaParts() == null) {
+            syncPreferences.setSyncedMangaParts(syncOptions.mangaPartsSynced())
+        }
+        // KNS <--
         if (mergesOnServer && !forcePushV2) raiseVersionsOfPartsTurnedOn(syncOptions)
         // KUN <--
         // SY <--
@@ -360,16 +404,19 @@ class SyncManager(
                     uploadedCategories = categoriesUpload
                     uploadedSettings = settings
                     uploadedSettingsDelta = settingsDelta
+                    // KNS --> The merge on this device needs every setting, and is told which ones changed
+                    val sentSettings = if (driveService != null) settings else settingsDelta.items
+                    // KNS <--
                     // Only the settings that changed here, when the server merges the upload for
                     // us. The filter also keeps derived flags, unmapped category IDs, device-specific
                     // hardware and layout settings, and credentials out of the upload.
                     Backup(
                         backupCategories = backupCreator.backupCategories(backupOptions),
-                        backupSources = settingsDelta.items.sources,
-                        backupPreferences = settingsDelta.items.preferences,
-                        backupSourcePreferences = settingsDelta.items.sourcePreferences,
-                        backupExtensionStores = settingsDelta.items.extensionStores,
-                        backupSavedSearches = settingsDelta.items.savedSearches,
+                        backupSources = sentSettings.sources,
+                        backupPreferences = sentSettings.preferences,
+                        backupSourcePreferences = sentSettings.sourcePreferences,
+                        backupExtensionStores = sentSettings.extensionStores,
+                        backupSavedSearches = sentSettings.savedSearches,
                         backupFeeds = backupCreator.backupFeeds(backupOptions),
                         backupSourceCategories = categoriesUpload.legacy,
                         syncItems = categoriesUpload.items,
@@ -503,6 +550,9 @@ class SyncManager(
             val syncData = SyncData(
                 deviceId = syncPreferences.uniqueDeviceID(),
                 stagedBackup = currentUpload,
+                // KNS -->
+                changedSettings = settingsUpload.sent.keys,
+                // KNS <--
             )
             // KUN <--
 
@@ -574,7 +624,9 @@ class SyncManager(
                 }
                 // KNS --> SyncYomi already reported the HTTP or transport cause; keep it visible.
                 if (syncService !is SyncYomiSyncService) {
-                    notifier.showSyncError("Sync failed to get remote data")
+                    notifier.showSyncError(
+                        result.failure?.message.takeIf { driveService != null } ?: "Sync failed to get remote data",
+                    )
                 }
                 // KNS <--
                 // A merge the server rejected (a status it answered with) is final; a request that
@@ -597,7 +649,11 @@ class SyncManager(
             // alias-unfavorite guard; every identity decision below reads the coalesced entries so
             // duplicate canonical/legacy payload entries collapse to one canonical record. A complete
             // v2 chapter list makes only the authoritative entry's chapters survive coalescing.
-            val completeChapterList = result.protocolV2 && syncOptions.chapters
+            // KNS --> A merge made on this device names what was deleted, and only holds what differs here
+            val driveSync = result.driveSync
+            val listsEverything = result.protocolV2 && driveSync == null
+            // KNS <--
+            val completeChapterList = /* KNS --> */ listsEverything /* KNS <-- */ && syncOptions.chapters
             // The identity decisions below read the coalesced entries; the raw entries stay for the
             // alias-unfavorite guard. A local echo is this run's own upload, already coalesced while
             // it was staged, so it is used as the coalesced side directly.
@@ -622,7 +678,7 @@ class SyncManager(
             // wins, so the snapshot comparison does not even have to run.
             val mangaIdsToDelete = if (
                 remoteMetadata.deletions.isEmpty() &&
-                canApplySnapshotDeletions(full, result.protocolV2, syncOptions.libraryEntries)
+                canApplySnapshotDeletions(full, /* KNS --> */ listsEverything /* KNS <-- */, syncOptions.libraryEntries)
             ) {
                 mangaIdsMissingFromFullSnapshot(
                     localManga = syncRepository.getAllManga(),
@@ -643,7 +699,7 @@ class SyncManager(
             // uploaded, or a failed restore prunes nothing.
             val historyIdsToPrune = historyIdsMissingFromFullSnapshot(
                 full = full,
-                protocolV2 = result.protocolV2,
+                protocolV2 = /* KNS --> */ listsEverything, /* KNS <-- */
                 libraryEntries = syncOptions.libraryEntries,
                 historySyncEnabled = syncOptions.history,
                 syncStart = syncStart,
@@ -693,11 +749,18 @@ class SyncManager(
                 // KNS --> A failed local deletion must leave the cursor available for replay.
                 applySnapshotMangaDeletions(mangaIdsToDelete)
                 applySnapshotHistoryPrune(historyIdsToPrune)
-                commitRemoteState(result)
+                commitRemoteState(result, syncOptions, syncStart)
                 markFullSyncCompleted(full, result)
                 // KNS <--
                 // The server answered; it carried no setting change, so what was sent is the record.
-                settingsSettlement.settle(remoteMetadata, restored = false, answerIsFull = false)
+                settingsSettlement.settle(
+                    remoteMetadata,
+                    restored = false,
+                    answerIsFull = false,
+                    // KNS -->
+                    sent = driveSync?.sentSettings,
+                    // KNS <--
+                )
                 // The answer echoed the items that were sent, so record what the server now holds.
                 if (itemsMode && syncOptions.sourceCategories) {
                     settleSourceCategoryItems(remoteMetadata.syncItems, sourceCategoriesUpload.sent)
@@ -744,6 +807,10 @@ class SyncManager(
             }
             // KUN <--
 
+            // KNS -->
+            if (driveSync != null) driveLibrary?.deleteRows(remoteMetadata.deletions, syncOptions)
+            // KNS <--
+
             // KUN -->
             // What the answer changes in the source categories. With a server that lists items this is
             // the item merge (echoed items are ignored, a pending deletion is skipped unless the answer
@@ -780,7 +847,11 @@ class SyncManager(
             // union: a local category missing from it was deleted on a peer, and the restore must not
             // re-insert the row the prune below removes. A delta only carries the categories that
             // changed, so it keeps the union. An empty list fails closed, like the v1 fallback.
-            val mergedBackupCategories = if (full && result.protocolV2 && syncOptions.categories) {
+            // KNS --> The merge already settled the categories, down to none when they were all deleted
+            val mergedBackupCategories = if (driveSync != null) {
+                remoteMetadata.backupCategories
+                // KNS <--
+            } else if (full && result.protocolV2 && syncOptions.categories) {
                 remoteMetadata.backupCategories.ifEmpty { uploadMetadata.backupCategories }
             } else {
                 mergeSyncCategories(
@@ -878,7 +949,10 @@ class SyncManager(
                             localManga,
                             remoteManga.favoriteModifiedAt,
                         ) { local ->
-                            isMangaDifferent(local, remoteManga, completeChapterList)
+                            // KNS --> The merge only lists entries that differ
+                            driveSync != null ||
+                                // KNS <--
+                                isMangaDifferent(local, remoteManga, completeChapterList)
                         }
                         if (wantsRestore) {
                             // The upload carried the server's values for disabled sections so the
@@ -918,7 +992,12 @@ class SyncManager(
 
             // SY -->
             // KUN -->
-            val hasCategoryChanges = if (result.protocolV2) {
+            // KNS -->
+            val hasCategoryChanges = if (driveSync != null) {
+                syncOptions.categories &&
+                    remoteMetadata.backupCategories.shape() != uploadMetadata.backupCategories.shape()
+                // KNS <--
+            } else if (result.protocolV2) {
                 remoteMetadata.backupCategories.isNotEmpty()
             } else {
                 categoriesDiffer(uploadMetadata.backupCategories, remoteMetadata.backupCategories)
@@ -952,24 +1031,35 @@ class SyncManager(
                 remoteMetadata.backupFeeds != uploadMetadata.backupFeeds
             val hasSourceCategoryChanges = sourceCategoryPlan.changed
             // KUN <--
+            // KNS --> A setting this device can't hold would otherwise be applied again on every sync
+            val driveSettingsRepeat = driveSync != null &&
+                remoteMetadata.settingsDigest() == syncPreferences.driveAppliedSettings.get()
+            // KNS <--
 
-            if (!hasMangaChanges && !hasCategoryChanges && !hasSourceChanges &&
-                !hasPreferenceChanges && !hasSourcePreferenceChanges &&
-                !hasExtensionRepoChanges && !hasSavedSearchChanges &&
-                // KUN -->
-                !hasFeedChanges && !hasSourceCategoryChanges
-                // KUN <--
-            ) {
+            // KNS -->
+            val hasSettingsChanges = !driveSettingsRepeat && (
+                hasSourceChanges || hasPreferenceChanges || hasSourcePreferenceChanges || hasExtensionRepoChanges ||
+                    hasSavedSearchChanges || hasFeedChanges
+                )
+            if (!hasMangaChanges && !hasCategoryChanges && !hasSettingsChanges && !hasSourceCategoryChanges) {
+                // KNS <--
                 // update the sync timestamp
                 // KUN -->
                 // KNS --> A failed local deletion must leave the cursor available for replay.
                 applySnapshotMangaDeletions(mangaIdsToDelete)
                 applySnapshotHistoryPrune(historyIdsToPrune)
-                commitRemoteState(result)
+                commitRemoteState(result, syncOptions, syncStart)
                 markFullSyncCompleted(full, result)
                 // KNS <--
                 // The server answered; it carried no setting change, so what was sent is the record.
-                settingsSettlement.settle(remoteMetadata, restored = false, answerIsFull = false)
+                settingsSettlement.settle(
+                    remoteMetadata,
+                    restored = false,
+                    answerIsFull = false,
+                    // KNS -->
+                    sent = driveSync?.sentSettings,
+                    // KNS <--
+                )
                 // The answer carried no source-category change, so what was sent is what the server holds.
                 if (itemsMode && syncOptions.sourceCategories) {
                     settleSourceCategoryItems(remoteMetadata.syncItems, sourceCategoriesUpload.sent)
@@ -986,6 +1076,9 @@ class SyncManager(
             // v2 delta only carries the categories that changed, so it can never prune. An empty list
             // fails closed either way: "the server has no categories" must not wipe the local ones.
             if (
+                // KNS -->
+                driveSync == null &&
+                // KNS <--
                 (full || !result.protocolV2) &&
                 syncOptions.categories &&
                 newSyncMetadata.backupCategories.isNotEmpty()
@@ -1016,7 +1109,7 @@ class SyncManager(
             // and every device. Only the legacy path infers deletions here; an items answer already
             // carries its own tombstones, and the prune itself gates on `full`/`protocolV2` exactly like
             // the library-category prune above.
-            if (syncOptions.sourceCategories && sourceCategoryPlan.inferDeletions) {
+            if (syncOptions.sourceCategories && sourceCategoryPlan.inferDeletions /* KNS --> */ && driveSync == null /* KNS <-- */) {
                 val prune = pruneSourceCategoriesMissingFromSnapshot(
                     full = full,
                     protocolV2 = result.protocolV2,
@@ -1038,11 +1131,18 @@ class SyncManager(
                 // KNS --> A failed local deletion must leave the cursor available for replay.
                 applySnapshotMangaDeletions(mangaIdsToDelete)
                 applySnapshotHistoryPrune(historyIdsToPrune)
-                commitRemoteState(result)
+                commitRemoteState(result, syncOptions, syncStart)
                 markFullSyncCompleted(full, result)
                 // KNS <--
                 // The server answered; it carried no setting change, so what was sent is the record.
-                settingsSettlement.settle(remoteMetadata, restored = false, answerIsFull = false)
+                settingsSettlement.settle(
+                    remoteMetadata,
+                    restored = false,
+                    answerIsFull = false,
+                    // KNS -->
+                    sent = driveSync?.sentSettings,
+                    // KNS <--
+                )
                 // A source-category change that emptied the payload still settled its deletions above.
                 if (itemsMode && syncOptions.sourceCategories) {
                     settleSourceCategoryItems(remoteMetadata.syncItems, sourceCategoriesUpload.sent)
@@ -1081,7 +1181,8 @@ class SyncManager(
                     removeMissingChaptersBefore = syncStart.takeIf { completeChapterList },
                     // Only an answer merged by a server that keeps unlisted fields lists every category
                     // of a manga, so only then may an empty answer clear the local categories.
-                    replacesMangaCategories = answerListsEveryMangaCategory(
+                    replacesMangaCategories = /* KNS --> */
+                    (driveSync != null && syncOptions.categories) || /* KNS <-- */ answerListsEveryMangaCategory(
                         protocolV2 = result.protocolV2,
                         syncsCategories = syncOptions.categories,
                         serverFeatures = serverFeatures,
@@ -1089,7 +1190,8 @@ class SyncManager(
                     ),
                     // A v2 delta only carries the saved searches that changed, so its order values
                     // must not renumber the searches it leaves out.
-                    savedSearchOrderComplete = savedSearchOrderComplete(result.protocolV2, full),
+                    savedSearchOrderComplete = /* KNS --> */ driveSync == null && /* KNS <-- */
+                        savedSearchOrderComplete(result.protocolV2, full),
                     // KUN <--
                     // KNS -->
                     startedAt = syncStartedAtMs,
@@ -1100,7 +1202,7 @@ class SyncManager(
                     // KNS --> Commit the checkpoint only after the entire local snapshot is applied.
                     applySnapshotMangaDeletions(mangaIdsToDelete)
                     applySnapshotHistoryPrune(historyIdsToPrune)
-                    commitRemoteState(result)
+                    commitRemoteState(result, syncOptions, syncStart)
                     markFullSyncCompleted(full, result)
                     // KNS <--
                     // KUN -->
@@ -1109,7 +1211,10 @@ class SyncManager(
                     settingsSettlement.settle(
                         remoteMetadata,
                         restored = true,
-                        answerIsFull = full || result.fullSyncRequested,
+                        answerIsFull = /* KNS --> */ driveSync == null && /* KNS <-- */ (full || result.fullSyncRequested),
+                        // KNS -->
+                        sent = driveSync?.sentSettings,
+                        // KNS <--
                     )
                     // The restore is applied, so the chapters it changed are known: delete and download
                     // what the user's rules say, as if the change had happened on this device. A failure
@@ -1213,7 +1318,16 @@ class SyncManager(
      * cursor, the server's full-sync flag and the pending category tombstones stay in step with
      * [finishWithSuccess]'s `lastPushedAt`.
      */
-    private fun commitRemoteState(result: SyncResult) {
+    private suspend fun commitRemoteState(
+        result: SyncResult,
+        // KNS -->
+        syncOptions: SyncSettings,
+        syncStart: Long,
+        // KNS <--
+    ) {
+        // KNS -->
+        result.driveSync?.let { commitDriveSync(it, syncOptions, syncStart) }
+        // KNS <--
         result.cursor?.let { syncPreferences.syncCursor.set(it) }
         syncPreferences.fullSyncRequested.set(result.fullSyncRequested)
         syncPreferences.pendingDeletedCategoryUids.set(
@@ -1221,6 +1335,148 @@ class SyncManager(
         )
         syncPreferences.forgetDeletedSourceCategories(result.pendingDeletedSourceCategories)
     }
+
+    // KNS -->
+    private suspend fun commitDriveSync(sync: DriveSyncResult, syncOptions: SyncSettings, syncStart: Long) {
+        val deletions = sync.answer.metadata.deletions
+        driveLibrary?.unlinkTrackers(deletions, syncOptions)
+        syncPreferences.driveAppliedSettings.set(sync.answer.metadata.settingsDigest())
+        syncPreferences.driveFileId.set(sync.file.id)
+        syncPreferences.driveGeneration.set(sync.file.generation)
+        syncPreferences.drivePushedAt.set(syncStart)
+        syncPreferences.driveSeq.set(sync.seq)
+        driveLibrary?.rememberRows()
+        if (sync.counts != DriveMergeCounts() || deletions.isNotEmpty()) {
+            recordInDrive(sync.vault, sync.seq, DriveLogEntry.KIND_SYNC, sync.counts, deletions.size)
+        }
+    }
+
+    /** The log is only there to look at, so a sync that couldn't write it still worked. */
+    private fun recordInDrive(
+        vault: DriveVault,
+        seq: Long,
+        kind: String,
+        counts: DriveMergeCounts = DriveMergeCounts(),
+        deleted: Int = 0,
+    ) {
+        try {
+            val device = driveLibrary?.device(seq, vault.now) ?: return
+            val entry = DriveLogEntry(
+                at = device.lastSync,
+                deviceId = device.id,
+                deviceName = device.name,
+                kind = kind,
+                added = counts.added,
+                updated = counts.updated,
+                removed = counts.removed,
+                received = counts.received + deleted,
+            )
+            vault.record(device, entry)
+        } catch (e: IOException) {
+            logcat(LogPriority.WARN, throwable = e) { "Failed to write the Google Drive sync log" }
+        }
+    }
+
+    /**
+     * Goes back to an older copy, here or as another device already did. This device's library is emptied first, so
+     * nothing added after the copy can return with the next sync. What was agreed to stays noted until the end: a run
+     * that is cut short starts over with the next sync.
+     */
+    private suspend fun replaceLibrary(
+        service: GoogleDriveSyncService,
+        replacement: DriveReplacement,
+        syncOptions: SyncSettings,
+        syncStart: Long,
+        startedAtMs: Long,
+    ): SyncOutcome {
+        val library = driveLibrary ?: return SyncOutcome.FAILED
+        var staged: StagedBackup? = null
+        try {
+            notifier.showStage(SyncStage.DOWNLOADING)
+            val vault = service.openVault()
+            val file = when (replacement) {
+                is DriveReplacement.UseRestored -> {
+                    staged = vault.download(replacement.file)
+                    replacement.file
+                }
+                is DriveReplacement.RestoreCopy -> {
+                    val copy = vault.copies().firstOrNull { it.id == replacement.copyId }
+                    if (copy == null) {
+                        syncPreferences.driveCopyToRestore.delete()
+                        error(context.stringResource(KMR.strings.sync_drive_copy_missing))
+                    }
+                    val content = vault.download(copy).also { staged = it }
+                    if (content.entryCount == 0) {
+                        syncPreferences.driveCopyToRestore.delete()
+                        error(context.stringResource(KMR.strings.sync_drive_copy_empty))
+                    }
+                    val main = vault.main()
+                    main?.let { vault.keepCopy(it, force = true) }
+                    val generation = UUID.randomUUID().toString()
+                    syncPreferences.driveApprovedGeneration.set(generation)
+                    notifier.showStage(SyncStage.SENDING)
+                    if (!vault.isUnchanged(main)) throw DriveBusyException()
+                    vault.upload(
+                        current = main,
+                        content = content,
+                        seq = maxOf(main?.seq ?: 0, copy.seq, syncPreferences.driveSeq.get()) + 1,
+                        generation = generation,
+                        deviceId = syncPreferences.uniqueDeviceID(),
+                        restoredBy = DriveLibrary.deviceName,
+                    ).also { syncPreferences.driveCopyToRestore.delete() }
+                }
+            }
+            val content = requireNotNull(staged)
+            if (content.entryCount == 0) error(context.stringResource(KMR.strings.sync_drive_copy_empty))
+
+            // Written before anything is removed, so a full disk can't leave the library empty
+            val uri = writeSyncDataToCache(context, content)
+                ?: error("Failed to write sync data to cache")
+            library.clearFor(content, syncOptions, notifier)
+            val applied = BackupRestoreWorker.startAndAwaitSuccess(
+                context,
+                uri,
+                sync = true,
+                // The entries were removed whole, so every part of them comes back whatever is synced here
+                options = syncRestoreOptions(
+                    syncOptions.copy(tracking = true, history = true, customInfo = true),
+                    protocolV2 = true,
+                ),
+                replacesMangaCategories = syncOptions.categories,
+                startedAt = startedAtMs,
+            )
+            syncRepository.resetSyncing()
+            if (!applied) error("Failed to apply the restored library")
+            library.putCoversBack()
+
+            pendingTombstones.dropAll()
+            syncPreferences.driveFileId.set(file.id)
+            syncPreferences.driveSeq.set(file.seq)
+            syncPreferences.drivePushedAt.set(syncStart)
+            syncPreferences.driveAppliedSettings.delete()
+            library.rememberRows()
+            syncPreferences.driveGeneration.set(file.generation)
+            syncPreferences.driveApprovedGeneration.delete()
+            syncPreferences.drivePendingGeneration.delete()
+            val kind = if (replacement is DriveReplacement.RestoreCopy) {
+                DriveLogEntry.KIND_RESTORE
+            } else {
+                DriveLogEntry.KIND_REPLACE
+            }
+            recordInDrive(vault, file.seq, kind)
+            finishWithSuccess(syncStart, context.stringResource(KMR.strings.sync_drive_restored))
+            return SyncOutcome.COMPLETED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, throwable = e) { "Failed to replace the library" }
+            notifier.showSyncError(e.withUserMessage(context).message)
+            return outcomeOf(e)
+        } finally {
+            staged?.close()
+        }
+    }
+    // KNS <--
 
     /**
      * Only a full v2 sync whose restore succeeded counts as done. `needsFullSync()` reads this
@@ -1374,7 +1630,14 @@ class SyncManager(
     }
 
     private suspend fun getAllMangaThatNeedsSync(): List<Manga> {
-        return syncRepository.getMangasToSync(syncPreferences.lastPushedAt.get())
+        // KNS --> Google Drive wasn't told what a sync with another service was
+        val pushedAt = if (syncPreferences.syncsWithGoogleDrive()) {
+            syncPreferences.drivePushedAt
+        } else {
+            syncPreferences.lastPushedAt
+        }
+        return syncRepository.getMangasToSync(pushedAt.get())
+        // KNS <--
     }
 
     // KUN -->
@@ -1661,7 +1924,14 @@ class SyncManager(
         private val syncOptions: SyncSettings,
         private val backupOptions: BackupOptions,
     ) {
-        suspend fun settle(remoteBackup: Backup, restored: Boolean, answerIsFull: Boolean) {
+        suspend fun settle(
+            remoteBackup: Backup,
+            restored: Boolean,
+            answerIsFull: Boolean,
+            // KNS --> What a merge on this device left in Google Drive
+            sent: Map<ItemId, String>? = null,
+            // KNS <--
+        ) {
             if (!asDelta) return
             // Only an applied restore made the answer's settings the device's own.
             val answeredItems = if (restored) {
@@ -1684,7 +1954,7 @@ class SyncManager(
                 settingsItems(sourceIds, backupOptions, syncOptions, forServerMerge = true).fingerprints(ProtoBuf)
             }
             syncPreferences.setSyncedSettings(
-                settledSettings(record, coverage, upload.sent, answered, before, after, answerIsFull),
+                settledSettings(record, coverage, /* KNS --> */ sent ?: /* KNS <-- */ upload.sent, answered, before, after, answerIsFull),
             )
         }
     }
@@ -1895,6 +2165,25 @@ internal suspend fun favoriteRestoreWanted(
 }
 
 // KNS -->
+/** The categories as the user sees them: two devices can number the same order differently. */
+private fun List<BackupCategory>.shape() = sortedBy { it.order }.map {
+    listOf(it.uid, it.name, it.flags, it.version, it.parentUid)
+}
+
+private fun Backup.settingsDigest(): String {
+    val settings = Backup(
+        backupSources = backupSources,
+        backupPreferences = backupPreferences,
+        backupSourcePreferences = backupSourcePreferences,
+        backupExtensionStores = backupExtensionStores,
+        backupSavedSearches = backupSavedSearches,
+        backupFeeds = backupFeeds,
+    )
+    val bytes = ProtoBuf.encodeToByteArray(Backup.serializer(), settings)
+    if (bytes.isEmpty()) return ""
+    return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
+}
+
 /** The only fields of a remote entry that decide whether it leaves the library. */
 @Serializable
 internal class FavoriteState(

@@ -12,6 +12,10 @@ private const val SYNC_SERVICE = "src/main/java/eu/kanade/tachiyomi/data/sync/se
 private const val SYNC_HTTP = "src/main/java/eu/kanade/tachiyomi/data/sync/service/SyncHttp.kt"
 private const val SYNC_YOMI = "src/main/java/eu/kanade/tachiyomi/data/sync/service/SyncYomiSyncService.kt"
 private const val GOOGLE_DRIVE = "src/main/java/eu/kanade/tachiyomi/data/sync/service/GoogleDriveSyncService.kt"
+// KNS -->
+private const val DRIVE_STORAGE = "src/main/java/eu/kanade/tachiyomi/data/sync/drive/DriveStorage.kt"
+private const val DRIVE_VAULT = "src/main/java/eu/kanade/tachiyomi/data/sync/drive/DriveVault.kt"
+// KNS <--
 private const val WEB_DAV = "src/main/java/eu/kanade/tachiyomi/data/sync/service/WebDavSyncService.kt"
 private const val FORCE_PUSH_STAGING_TEST = "src/test/java/komikun/sync/ForcePushStagingTest.kt"
 
@@ -146,10 +150,13 @@ class SyncMemoryRegressionTest {
         // Only capped previews of error bodies are read.
         assertContains(syncYomi, SYNC_YOMI, "response.peekBody(BODY_LIMIT_BYTES).string()")
 
-        val drive = sourceOf(GOOGLE_DRIVE)
-        assertContains(drive, GOOGLE_DRIVE, "copyInputStreamToFile(inputStream, wireFile, MAX_SYNC_WIRE_BYTES)")
-        assertContains(drive, GOOGLE_DRIVE, "StagedBackup.fromWireFile(")
-        assertContains(drive, GOOGLE_DRIVE, """newStagedFile("drive-remote")""")
+        // KNS --> The download and the staging of it have files of their own
+        val storage = sourceOf(DRIVE_STORAGE)
+        assertContains(storage, DRIVE_STORAGE, "copyInputStreamToFile(inputStream, target, MAX_SYNC_WIRE_BYTES)")
+        val vault = sourceOf(DRIVE_VAULT)
+        assertContains(vault, DRIVE_VAULT, "StagedBackup.fromWireFile(")
+        assertNotContains(vault, DRIVE_VAULT, ".readBytes()")
+        // KNS <--
 
         val webDav = sourceOf(WEB_DAV)
         assertContains(webDav, WEB_DAV, "writeResponseBodyToFile(response, wireFile, MAX_SYNC_WIRE_BYTES)")
@@ -160,7 +167,9 @@ class SyncMemoryRegressionTest {
 
     @Test
     fun `the legacy local-merge services merge staged payloads, never whole lists`() {
-        for (path in listOf(SYNC_YOMI, GOOGLE_DRIVE, WEB_DAV)) {
+        // KNS --> Google Drive merges field by field instead (see DriveSyncTest)
+        for (path in listOf(SYNC_YOMI, WEB_DAV)) {
+            // KNS <--
             val source = sourceOf(path)
             assertContains(source, path, "mergeStagedSyncData(")
             // The whole-list merge is metadata-only now (SyncService.kt); a service calling it here

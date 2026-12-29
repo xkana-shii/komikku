@@ -14,6 +14,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.sync.ItemId
+import eu.kanade.tachiyomi.data.sync.drive.DriveSyncResult
 import eu.kanade.tachiyomi.data.sync.normalizeHitomiIdentity
 import eu.kanade.tachiyomi.data.sync.siblingNameKey
 import komikun.backup.copyForMutation
@@ -47,6 +49,11 @@ internal data class SyncData(
      */
     @Transient
     val stagedBackup: StagedBackup? = null,
+    // KNS -->
+    /** The settings changed here since the last sync, for a merge made on this device. */
+    @Transient
+    val changedSettings: Set<ItemId> = emptySet(),
+    // KNS <--
 )
 // KUN <--
 
@@ -91,6 +98,10 @@ internal data class SyncResult(
      */
     val localEcho: Boolean = false,
     // KUN <--
+    // KNS -->
+    /** Set when this device merged with the Google Drive file itself; the payload then only holds what differs here. */
+    val driveSync: DriveSyncResult? = null,
+    // KNS <--
 )
 // KUN <--
 

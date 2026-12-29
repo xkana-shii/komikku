@@ -162,6 +162,7 @@ internal fun isStageUpdateDue(shownDone: Int, done: Int, total: Int, sinceShownM
 
 /** The parts of a sync, in the order they happen. */
 enum class SyncStage(val title: StringResource, val isPercent: Boolean = false) {
+    BACKING_UP(KMR.strings.sync_stage_backing_up),
     PREPARING(KMR.strings.sync_stage_preparing),
     PACKING(KMR.strings.sync_stage_packing),
     SENDING(KMR.strings.sync_stage_sending, isPercent = true),
@@ -170,5 +171,6 @@ enum class SyncStage(val title: StringResource, val isPercent: Boolean = false) 
     READING(KMR.strings.sync_stage_reading),
     COMPARING(KMR.strings.sync_stage_comparing),
     CHECKING_REMOVED(KMR.strings.sync_stage_checking_removed),
+    REPLACING(KMR.strings.sync_stage_replacing),
 }
 // KNS <--

@@ -231,10 +231,14 @@ class SyncPreferences(
      * Whether the current SyncYomi host both merges for us and lists the client-defined sync items,
      * so an item written here is stored and echoed back instead of dropped.
      */
-    fun syncsItems(): Boolean = mergesOnServer() && serverSupportsItems.get()
+    fun syncsItems(): Boolean = /* KNS --> */ isSyncYomiV2() /* KNS <-- */ && serverSupportsItems.get()
 
     /** Whether the configured server merges an upload for us (SyncYomi protocol v2 on the probed host). */
-    fun mergesOnServer(): Boolean = isSyncYomiV2()
+    // KNS --> The Google Drive file is merged with the same rules, by this device
+    fun mergesOnServer(): Boolean = isSyncYomiV2() || syncsWithGoogleDrive()
+
+    fun syncsWithGoogleDrive(): Boolean = syncService.get() == SyncManager.SyncService.GOOGLE_DRIVE.value
+    // KNS <--
 
     /**
      * The three-state answer behind the removal gate and the stranded-marker sweep: whether a
@@ -248,6 +252,9 @@ class SyncPreferences(
      * anything, so the sweep never has to guess.
      */
     fun historyTombstoneDeliverability(): HistoryTombstoneDeliverability {
+        // KNS --> The Drive file remembers removed reads like SyncYomi does
+        if (syncsWithGoogleDrive() && getSyncSettings().history) return HistoryTombstoneDeliverability.DELIVERABLE
+        // KNS <--
         if (syncService.get() != SyncManager.SyncService.SYNCYOMI.value) {
             return HistoryTombstoneDeliverability.UNDELIVERABLE
         }
@@ -298,7 +305,7 @@ class SyncPreferences(
      */
     fun rememberDeletedCategory(uid: Long) {
         // KUN -->
-        if (uid == 0L || !isSyncYomiV2()) return
+        if (uid == 0L || /* KNS --> */ !mergesOnServer() /* KNS <-- */) return
         synchronized(tombstoneLock) {
             pendingDeletedCategoryUids.set(pendingDeletedCategoryUids.get() + uid.toString())
         }
@@ -322,7 +329,7 @@ class SyncPreferences(
      * never lets it silently claim a time before the deletion.
      */
     fun rememberDeletedSourceCategory(uid: Long, atSeconds: Long? = null) {
-        if (uid == 0L || !isSyncYomiV2() || !getSyncSettings().sourceCategories) return
+        if (uid == 0L || /* KNS --> */ !mergesOnServer() /* KNS <-- */ || !getSyncSettings().sourceCategories) return
         val deletion = PendingSourceCategoryDeletion(uid, atSeconds?.takeIf { it > 0 } ?: Clock.System.now().epochSeconds)
         synchronized(tombstoneLock) {
             val kept = pendingSourceCategoryDeletions().filterNot { it.uid == uid }
@@ -380,7 +387,7 @@ class SyncPreferences(
      * opaque: nothing already queued is rewritten, and unreadable entries are kept as they are.
      */
     internal fun rememberDeletedChapters(deletions: List<PendingChapterDeletion>) {
-        if (deletions.isEmpty() || !isSyncYomiV2()) return
+        if (deletions.isEmpty() || /* KNS --> */ !mergesOnServer() /* KNS <-- */) return
         val expanded = linkedMapOf<String, PendingChapterDeletion>()
         deletions.forEach { deletion ->
             chapterDeletionKeys(deletion.key).forEach { key ->
@@ -616,7 +623,7 @@ class SyncPreferences(
      * record manga tombstones either; they would delete rows it never uploaded.
      */
     internal fun rememberDeletedManga(deletions: Collection<PendingMangaDeletion>) {
-        if (deletions.isEmpty() || !isSyncYomiV2() || !getSyncSettings().libraryEntries) return
+        if (deletions.isEmpty() || /* KNS --> */ !mergesOnServer() /* KNS <-- */ || !getSyncSettings().libraryEntries) return
         val expanded = linkedMapOf<String, PendingMangaDeletion>()
         deletions.forEach { deletion ->
             mangaDeletionKeys(deletion.key).forEach { key ->
@@ -879,8 +886,74 @@ class SyncPreferences(
             pendingDeletedSourceCategoryUids.set(emptySet())
             pendingDeletedChapterKeys.set(emptySet())
             pendingDeletedMangaKeys.set(emptySet())
+            // KNS -->
+            pendingUnlinkedTrackerKeys.set(emptySet())
+            // KNS <--
         }
     }
+
+    // KNS -->
+    /** Trackers unlinked here, as `<source>|<manga url>\u001f<tracker id>`, until the Google Drive file has them. */
+    private val pendingUnlinkedTrackerKeys = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_drive_pending_unlinked_trackers"),
+        emptySet(),
+    )
+
+    fun pendingUnlinkedTrackers(): Set<String> = pendingUnlinkedTrackerKeys.get()
+
+    fun rememberUnlinkedTracker(key: String) {
+        if (!syncsWithGoogleDrive() || !getSyncSettings().tracking) return
+        synchronized(tombstoneLock) { pendingUnlinkedTrackerKeys.set(pendingUnlinkedTrackerKeys.get() + key) }
+    }
+
+    fun forgetUnlinkedTrackers(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        synchronized(tombstoneLock) { pendingUnlinkedTrackerKeys.set(pendingUnlinkedTrackerKeys.get() - keys.toSet()) }
+    }
+
+    /** The number of the Google Drive upload this device last applied; 0 before its first sync with the Drive file. */
+    val driveSeq = preferenceStore.getLong(Preference.appStateKey("sync_drive_seq"), 0L)
+
+    /** Epoch seconds of the start of the last sync the Drive file has everything of. */
+    val drivePushedAt = preferenceStore.getLong(Preference.appStateKey("sync_drive_pushed_at"), 0L)
+
+    /** Which restored copy this device's library descends from; blank until one has been restored. */
+    val driveGeneration = preferenceStore.getString(Preference.appStateKey("sync_drive_generation"), "")
+
+    /** A copy another device restored, which waits for the user to let it replace this library. */
+    val drivePendingGeneration = preferenceStore.getString(Preference.appStateKey("sync_drive_pending_generation"), "")
+
+    /** The name of the device that restored it. */
+    val driveRestoredBy = preferenceStore.getString(Preference.appStateKey("sync_drive_restored_by"), "")
+
+    /** The restored copy the user agreed to; kept until it has fully replaced this library. */
+    val driveApprovedGeneration = preferenceStore.getString(
+        Preference.appStateKey("sync_drive_approved_generation"),
+        "",
+    )
+
+    /** The older copy the user asked to restore on the next sync. */
+    val driveCopyToRestore = preferenceStore.getString(Preference.appStateKey("sync_drive_copy_to_restore"), "")
+
+    /** A digest of the settings last received, so ones this device can't hold aren't applied on every sync. */
+    val driveAppliedSettings = preferenceStore.getString(Preference.appStateKey("sync_drive_applied_settings"), "")
+
+    /** Saved searches, feeds and extension stores held after the last sync, as `<kind>\u001f<key>`. */
+    val driveRows = preferenceStore.getStringSet(Preference.appStateKey("sync_drive_rows"), emptySet())
+
+    /** The Drive file last synced with. Another one, after a purge or with another account, starts over. */
+    val driveFileId = preferenceStore.getString(Preference.appStateKey("sync_drive_file_id"), "")
+
+    /** Starts over with the Drive file, as a device that never synced with it. */
+    fun forgetDriveState() {
+        listOf(driveSeq, drivePushedAt, driveGeneration, drivePendingGeneration, driveApprovedGeneration)
+            .forEach { it.delete() }
+        listOf(driveCopyToRestore, driveAppliedSettings, driveRows, driveFileId).forEach { it.delete() }
+    }
+
+    /** Makes a backup file of the library before every sync. */
+    val backupBeforeSync = preferenceStore.getBoolean("sync_backup_before", true)
+    // KNS <--
 
     /** The server the queued tombstones belong to. */
     fun syncServer(): SyncServer = SyncServer(syncService.get(), clientHost.get(), clientAPIKey.get())

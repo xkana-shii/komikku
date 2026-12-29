@@ -14,6 +14,28 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- Backup before every sync (SyncYomi, Google Drive and WebDAV): the library is saved to a normal `.tachibk` file named
+  `<app id>_presync_<date>` in the automatic backups folder before a sync changes anything. The last 10 are kept, plus
+  the newest of each of the last 7 days. The sync doesn't run when the backup can't be saved. Settings → Data and
+  storage → Back up before syncing turns it off. With Google Drive a copy also goes to a "Komikku backups" folder in the
+  user's Drive whenever the sync changes the synced library.
+- Google Drive sync has SyncYomi's protections, with the merge done on the device:
+  - Removed entries, chapters, reads, categories, source categories, trackers, saved searches, feeds and extension
+    stores stay removed on every device. Only a newer change brings one back, something merely missing from an upload is
+    never treated as removed, and a device clock that is ahead counts as now.
+  - Entries, chapters, categories, history and trackers are merged one by one by version, then by time. For settings,
+    only one changed on this device since its last sync replaces the value in Drive.
+  - Details written by another version of the app that this one doesn't know are kept.
+  - The file in Drive is checked again right before it is written, and merged again if another device changed it.
+    Downloads and uploads are checked against Drive's checksum. A damaged or oversized file stops the sync instead of
+    being overwritten, and a failed file listing is no longer taken for an empty Drive.
+  - The last 10 older copies are kept in Drive, at most one every 15 minutes. Settings → Data and storage → Older
+    copies, devices and log can download one as a backup file or restore it. Restoring replaces the library in Drive and
+    on this device. Other devices stop syncing until the user agrees to replace theirs too, or to merge instead.
+  - The same screen lists the devices that sync and what each sync changed.
+  - A device that is out of step with the file, such as after a purge, sends everything again.
+  - Pinned sources can be synced through Google Drive.
+
 - The app comes back where it was left after Android or the phone's battery manager closes it in the background: the
   open screen, a source's listing with its search, filters and loaded entries, global search results, search queries in
   the library, history, sources, extensions and source feeds, and the reader's chapter and page. A copy of the place is

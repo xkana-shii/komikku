@@ -88,7 +88,13 @@ class BackupCreator(
         fun create(isAutoBackup: Boolean): BackupCreator
     }
 
-    suspend fun backup(uri: Uri, options: BackupOptions): String {
+    suspend fun backup(
+        uri: Uri,
+        options: BackupOptions,
+        // KNS -->
+        announce: Boolean = true,
+        // KNS <--
+    ): String {
         var file: UniFile? = null
         try {
             file = if (isAutoBackup) {
@@ -161,7 +167,7 @@ class BackupCreator(
             }
 
             // KNS -->
-            webhookNotifier.notify(WebhookEvent.BACKUP_CREATED)
+            if (announce) webhookNotifier.notify(WebhookEvent.BACKUP_CREATED)
             // KNS <--
             return fileUri.toString()
         } catch (e: Exception) {

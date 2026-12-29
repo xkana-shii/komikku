@@ -10,51 +10,79 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeToken
 import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse
-import com.google.api.client.http.InputStreamContent
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
-import com.google.api.services.drive.model.File
+import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.sync.SyncPreferences
-import komikun.sync.MAX_SYNC_WIRE_BYTES
-import komikun.sync.StagedBackup
-import kotlinx.coroutines.launch
+import eu.kanade.tachiyomi.data.backup.models.BackupDeletedItem
+import eu.kanade.tachiyomi.data.sync.ITEM_KIND_SOURCE_CATEGORY
+import eu.kanade.tachiyomi.data.sync.SyncNotifier
+import eu.kanade.tachiyomi.data.sync.SyncStage
+import eu.kanade.tachiyomi.data.sync.TOMBSTONE_CATEGORY
+import eu.kanade.tachiyomi.data.sync.TOMBSTONE_CHAPTER
+import eu.kanade.tachiyomi.data.sync.TOMBSTONE_HISTORY
+import eu.kanade.tachiyomi.data.sync.TOMBSTONE_MANGA
+import eu.kanade.tachiyomi.data.sync.drive.DriveBusyException
+import eu.kanade.tachiyomi.data.sync.drive.DriveDamagedException
+import eu.kanade.tachiyomi.data.sync.drive.DriveFile
+import eu.kanade.tachiyomi.data.sync.drive.DriveSync
+import eu.kanade.tachiyomi.data.sync.drive.DriveSyncRequest
+import eu.kanade.tachiyomi.data.sync.drive.DriveVault
+import eu.kanade.tachiyomi.data.sync.drive.GoogleDriveStorage
+import eu.kanade.tachiyomi.data.sync.drive.TOMBSTONE_TRACKING
+import eu.kanade.tachiyomi.data.sync.drive.categoryKey
+import eu.kanade.tachiyomi.data.sync.drive.deletedDriveRows
+import eu.kanade.tachiyomi.data.sync.drive.driveRowsOf
+import eu.kanade.tachiyomi.data.sync.drive.generation
+import eu.kanade.tachiyomi.data.sync.drive.restoredBy
+import eu.kanade.tachiyomi.data.sync.drive.seq
+import eu.kanade.tachiyomi.data.sync.fingerprintsFor
+import eu.kanade.tachiyomi.data.sync.settingsCoverage
+import eu.kanade.tachiyomi.data.sync.sourceCategoryItemKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import logcat.logcat
 import mihon.app.di.appGraph
-import okio.buffer
-import okio.sink
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.history.repository.HistoryRepository
+import tachiyomi.domain.history.repository.PendingHistoryDeletion
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import java.io.IOException
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
 
-// KUN -->
-// internal so the internal StagedBackup can appear in these signatures
-internal class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: SyncPreferences) : SyncService(
-    context,
-    json,
-    syncPreferences,
-) {
-// KUN <--
-    constructor(context: Context) : this(
-        context,
-        Json {
-            encodeDefaults = true
-            ignoreUnknownKeys = true
-        },
-        context.appGraph.syncPreferences,
-    )
+// KNS -->
+/** What has to happen to this device's library before it can sync with Google Drive again. */
+internal sealed interface DriveReplacement {
+    /** The user picked an older copy to go back to, on every device. */
+    class RestoreCopy(val copyId: String) : DriveReplacement
+
+    /** Another device restored an older copy, and the user agreed to use it here too. */
+    class UseRestored(val file: DriveFile) : DriveReplacement
+}
+
+/**
+ * Syncs through a file in the user's Google Drive. There is no server, so this device merges with the rules SyncYomi's
+ * server has (see [DriveSync]), and the checks around the file live in [DriveVault].
+ */
+internal class GoogleDriveSyncService(
+    context: Context,
+    json: Json,
+    syncPreferences: SyncPreferences,
+    private val googleDriveService: GoogleDriveService = GoogleDriveService(context, syncPreferences),
+    private val historyRepository: HistoryRepository = context.appGraph.historyRepository,
+    private val notifier: SyncNotifier? = null,
+) : SyncService(context, json, syncPreferences) {
+    constructor(context: Context) : this(context, Json, context.appGraph.syncPreferences)
 
     enum class DeleteSyncDataStatus {
         NOT_INITIALIZED,
@@ -63,263 +91,173 @@ internal class GoogleDriveSyncService(context: Context, json: Json, syncPreferen
         ERROR,
     }
 
-    private val appName = context.stringResource(MR.strings.app_name)
-
-    private val remoteFileName = "${appName}_sync.proto.gz"
-
-    private val googleDriveService = GoogleDriveService(context, syncPreferences)
-
-    // KUN -->
-    // Metro DI: the shared ProtoBuf singleton replaces the old `Injekt.get()` default.
     private val protoBuf: ProtoBuf = ProtoBuf
-    // KUN <--
+    private val mainName = "${context.stringResource(MR.strings.app_name)}_sync.proto.gz"
+
+    /** Set by [needsFullSync] when the library has to be replaced instead of synced. */
+    var replacement: DriveReplacement? = null
+        private set
+
+    /** The backup made before this sync, to also keep in the user's Drive. */
+    var backup: UniFile? = null
+
+    suspend fun openVault(): DriveVault {
+        googleDriveService.refreshToken()
+        val drive = googleDriveService.driveService
+            ?: error(context.stringResource(SYMR.strings.google_drive_not_signed_in))
+        return DriveVault(GoogleDriveStorage(drive), mainName, protoBuf, ::newStagedFile)
+    }
+
+    /**
+     * Finds out where this device stands with the Drive file before the library is read for the upload. It always
+     * uploads everything it holds.
+     */
+    override suspend fun needsFullSync(): Boolean {
+        val main = openVault().main()
+        val generation = main?.generation.orEmpty()
+        val knownFile = syncPreferences.driveFileId.get()
+        if (main == null || (knownFile.isNotEmpty() && main.id != knownFile) || main.seq < syncPreferences.driveSeq.get()) {
+            logcat(LogPriority.INFO) { "Out of step with the Google Drive file, starting over with it" }
+            syncPreferences.driveSeq.set(0)
+            syncPreferences.drivePushedAt.set(0)
+            syncPreferences.driveAppliedSettings.delete()
+            if (knownFile.isNotEmpty()) syncPreferences.resetSyncedItems()
+        }
+
+        val copy = syncPreferences.driveCopyToRestore.get()
+        if (copy.isNotEmpty()) {
+            replacement = DriveReplacement.RestoreCopy(copy)
+            return true
+        }
+        if (main == null || generation == syncPreferences.driveGeneration.get()) return true
+        when {
+            generation.isNotEmpty() && generation == syncPreferences.driveApprovedGeneration.get() ->
+                replacement = DriveReplacement.UseRestored(main)
+            // Nothing here could bring back what the restore undid
+            syncPreferences.lastSyncTimestamp.get() == 0L || generation.isEmpty() ->
+                syncPreferences.driveGeneration.set(generation)
+            else -> {
+                syncPreferences.driveRestoredBy.set(main.restoredBy)
+                syncPreferences.drivePendingGeneration.set(generation)
+                error(context.stringResource(KMR.strings.sync_drive_replace_needed))
+            }
+        }
+        return true
+    }
 
     override suspend fun doSync(
         syncData: SyncData,
         full: Boolean,
         itemsMode: Boolean,
-        // KUN -->
         knownFields: String?,
-        // KUN <--
     ): SyncResult {
-        beforeSync()
-
         try {
-            val remoteSData = pullSyncData()
+            val local = stagedPayloadOf(syncData)
+            val options = syncPreferences.getSyncSettings()
+            notifier?.showStage(SyncStage.DOWNLOADING)
+            val vault = openVault()
 
-            if (remoteSData != null) {
-                // Get local unique device ID
-                val localDeviceId = syncPreferences.uniqueDeviceID()
-                val lastSyncDeviceId = remoteSData.deviceId
-
-                // Log the device IDs
-                logcat(LogPriority.DEBUG, "SyncService") {
-                    "Local device ID: $localDeviceId, Last sync device ID: $lastSyncDeviceId"
+            val history = pendingHistory()
+            val mangas = syncPreferences.pendingMangaDeletions()
+            val chapters = syncPreferences.pendingChapterDeletions()
+            val categories = syncPreferences.pendingDeletedCategoryUids.get()
+            val sourceCategories = syncPreferences.pendingSourceCategoryDeletions()
+            val trackers = syncPreferences.pendingUnlinkedTrackers()
+            val pending = buildList {
+                mangas.mapTo(this) { BackupDeletedItem(TOMBSTONE_MANGA, it.key, at = it.atSeconds ?: 0) }
+                chapters.mapTo(this) { BackupDeletedItem(TOMBSTONE_CHAPTER, it.key, at = it.atSeconds ?: 0) }
+                historyTombstones(history)
+                    .mapTo(this) { BackupDeletedItem(TOMBSTONE_HISTORY, it.key, at = it.removedAtSeconds ?: 0) }
+                categories.mapNotNull { it.toLongOrNull() }
+                    .mapTo(this) { BackupDeletedItem(TOMBSTONE_CATEGORY, categoryKey(it)) }
+                sourceCategories.mapTo(this) {
+                    BackupDeletedItem(ITEM_KIND_SOURCE_CATEGORY, sourceCategoryItemKey(it.uid), at = it.atSeconds ?: 0)
                 }
-
-                // check if the last sync was done by the same device if so overwrite the remote data with the local data
-                // SY -->
-                // KUN -->
-                // Always merge so selective sync options or missing local entities do not overwrite
-                // remote data. Streaming-shaped: neither side's library is held in memory, the
-                // merged payload is staged and pushed as raw bytes.
-                try {
-                    val mergedSyncData = mergeStagedSyncData(syncData, remoteSData, newStagedFile("drive-merged"))
-                    val mergedStaged = mergedSyncData.stagedBackup
-                    try {
-                        pushSyncData(mergedSyncData)
-                    } catch (e: Throwable) {
-                        // The push failed: the merged payload was created for this run and is not
-                        // a result, so close it instead of leaking the temp file. Throwable, not
-                        // Exception: an OutOfMemoryError must not leak it either.
-                        mergedStaged?.close()
-                        throw e
-                    }
-                    return SyncResult(
-                        backup = null,
-                        changed = true,
-                        protocolV2 = false,
-                        stagedBackup = mergedStaged,
-                    )
-                } finally {
-                    // The pulled remote payload is spent once the merge has read it.
-                    remoteSData.stagedBackup?.close()
-                }
-                // KUN <--
-                // SY <--
+                trackers.mapTo(this) { BackupDeletedItem(TOMBSTONE_TRACKING, it) }
+                addAll(deletedDriveRows(syncPreferences.driveRows.get(), driveRowsOf(local.metadata, protoBuf), options))
             }
 
-            // KUN -->
-            // No remote payload: push the local one back and echo it, so the caller can skip the
-            // restore — nothing arrived from the remote to apply.
-            val localStaged = syncData.stagedBackup
-            val localSyncData = SyncData(
-                deviceId = syncData.deviceId,
-                stagedBackup = localStaged ?: stagedPayloadOf(syncData),
+            val result = DriveSync(
+                vault = vault,
+                protoBuf = protoBuf,
+                newFile = ::newStagedFile,
+                onMerge = { notifier?.showStage(SyncStage.READING) },
+                beforeUpload = {
+                    saveVisibleBackup(vault)
+                    notifier?.showStage(SyncStage.SENDING)
+                },
+            ).run(
+                DriveSyncRequest(
+                    local = local,
+                    options = options,
+                    changedSettings = syncData.changedSettings,
+                    syncedSettings = syncPreferences.syncedSettings()
+                        .fingerprintsFor(options.settingsCoverage())
+                        .orEmpty(),
+                    pending = pending,
+                    lastSeq = syncPreferences.driveSeq.get(),
+                    compareAll = syncPreferences.driveSeq.get() == 0L || syncPreferences.fullSyncRequested.get(),
+                    deviceId = syncData.deviceId,
+                    generation = syncPreferences.driveGeneration.get(),
+                ),
             )
-            try {
-                pushSyncData(localSyncData)
-            } catch (e: Throwable) {
-                // The push failed: close the payload this run staged — but never the caller's own.
-                // Throwable, not Exception: an OutOfMemoryError must not leak the temp file either.
-                if (localStaged == null) localSyncData.stagedBackup?.close()
-                throw e
-            }
+
+            // The Drive file has them now. One queued while this ran stays for the next sync.
+            syncPreferences.forgetDeletedManga(mangas.map { it.key })
+            syncPreferences.forgetDeletedChapters(chapters.map { it.key })
+            syncPreferences.forgetUnlinkedTrackers(trackers)
+            history.map { it.id }.chunked(HISTORY_BATCH).forEach { historyRepository.clearPendingHistoryDeletion(it) }
+
             return SyncResult(
                 backup = null,
-                changed = false,
-                protocolV2 = false,
-                stagedBackup = localSyncData.stagedBackup,
-                localEcho = true,
+                changed = true,
+                protocolV2 = true,
+                pendingDeletedCategories = categories,
+                pendingDeletedSourceCategories = sourceCategories.mapTo(HashSet()) { it.uid.toString() },
+                stagedBackup = result.answer,
+                driveSync = result,
             )
-            // KUN <--
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, "SyncService") { "Error syncing: ${e.message}" }
-            // KUN -->
-            // The failure travels with the result for the worker's classification. Drive's download
-            // path wraps its cause in a generic exception, but the classification inspects the
-            // cause chain, so a wrapped connectivity failure is still told from a final one.
-            return SyncResult(null, changed = false, protocolV2 = false, failure = e)
-            // KUN <--
+            logcat(LogPriority.ERROR, throwable = e) { "Google Drive sync failed" }
+            return SyncResult(null, changed = false, protocolV2 = true, failure = e.withUserMessage(context))
         }
     }
 
-    private suspend fun beforeSync() {
-        googleDriveService.refreshToken()
+    private suspend fun pendingHistory(): List<PendingHistoryDeletion> = buildList {
+        while (true) {
+            val rows = historyRepository.getPendingHistoryDeletions(HISTORY_BATCH, lastOrNull()?.id ?: 0)
+            if (rows.isEmpty()) break
+            addAll(rows)
+        }
     }
 
-    private fun pullSyncData(): SyncData? {
-        val drive = googleDriveService.driveService
-            ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
-
-        val fileList = getAppDataFileList(drive)
-        if (fileList.isEmpty()) {
-            logcat(LogPriority.INFO) { "No files found in app data" }
-            return null
-        }
-
-        val gdriveFileId = fileList[0].id
-        logcat(LogPriority.DEBUG) { "Google Drive File ID: $gdriveFileId" }
-
+    /** The backup on the device is the one that counts, so failing to copy it doesn't stop the sync. */
+    private fun saveVisibleBackup(vault: DriveVault) {
+        val file = backup ?: return
+        val content = newStagedFile("drive-backup")
         try {
-            // KUN -->
-            // Stream the download to a temp file under the cap and stage it from there (gzip or
-            // plain): the payload is never read into memory whole.
-            val wireFile = newStagedFile("drive-pull")
-            try {
-                drive.files().get(gdriveFileId).executeMediaAsInputStream().use { inputStream ->
-                    copyInputStreamToFile(inputStream, wireFile, MAX_SYNC_WIRE_BYTES)
-                }
-                val remoteFile = newStagedFile("drive-remote")
-                val staged = try {
-                    StagedBackup.fromWireFile(wireFile, remoteFile, protoBuf)
-                } catch (e: Throwable) {
-                    // A failed staging leaves the fresh destination behind: remove it.
-                    remoteFile.delete()
-                    throw e
-                }
-                val deviceId = fileList[0].appProperties["deviceId"] ?: ""
-                return SyncData(deviceId = deviceId, stagedBackup = staged)
-            } finally {
-                // fromWireFile deletes the wire file on success; every other path owns it.
-                wireFile.delete()
-            }
-            // KUN <--
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e) { "Error downloading file" }
-            throw Exception("Failed to download sync data: ${e.message}", e)
-        }
-    }
-
-    private suspend fun pushSyncData(syncData: SyncData) {
-        val drive = googleDriveService.driveService
-            ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
-
-        val fileList = getAppDataFileList(drive)
-        // KUN -->
-        val staged = syncData.stagedBackup ?: return
-
-        // SY -->
-        // KUN -->
-        // The staged file streams as the upload body; its raw bytes are exactly this body's
-        // encoding. An empty payload (no entries, no metadata) is refused like before.
-        val body = BackupRequestBody(staged, protoBuf, gzip = true)
-        if (body.isEmpty) {
-            throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
-        }
-        // KUN <--
-        // SY <--
-        // KUN <--
-
-        PipedOutputStream().use { pos ->
-            PipedInputStream(pos).use { pis ->
-                withIOContext {
-                    launch {
-                        // SY -->
-                        pos.sink().buffer().use { body.writeTo(it) }
-                        // SY <--
-                    }
-
-                    val mediaContent = InputStreamContent("application/octet-stream", pis)
-
-                    if (fileList.isNotEmpty()) {
-                        val fileId = fileList[0].id
-                        val fileMetadata = File().apply {
-                            name = remoteFileName
-                            mimeType = "application/octet-stream"
-                            appProperties = mapOf("deviceId" to syncData.deviceId)
-                        }
-                        drive.files().update(fileId, fileMetadata, mediaContent).execute()
-                        logcat(LogPriority.DEBUG) {
-                            "Updated existing sync data file in Google Drive with file ID: $fileId"
-                        }
-                    } else {
-                        val fileMetadata = File().apply {
-                            name = remoteFileName
-                            mimeType = "application/octet-stream"
-                            parents = listOf("appDataFolder")
-                            appProperties = mapOf("deviceId" to syncData.deviceId)
-                        }
-                        val uploadedFile = drive.files().create(fileMetadata, mediaContent)
-                            .setFields("id")
-                            .execute()
-                        logcat(LogPriority.DEBUG) {
-                            "Created new sync data file in Google Drive with file ID: ${uploadedFile.id}"
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun getAppDataFileList(drive: Drive): MutableList<File> {
-        try {
-            // Search for the existing file by name in the appData folder
-            // KUN -->
-            val query = "name = '$remoteFileName' and trashed = false"
-            // KUN <--
-            val fileList = drive.files()
-                .list()
-                .setSpaces("appDataFolder")
-                .setQ(query)
-                .setFields("files(id, name, createdTime, appProperties)")
-                .execute()
-                .files
-            logcat { "AppData folder file list: $fileList" }
-
-            return fileList
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e) { "Error no sync data found in appData folder" }
-            return mutableListOf()
+            notifier?.showStage(SyncStage.BACKING_UP)
+            file.openInputStream().use { input -> content.outputStream().use { input.copyTo(it) } }
+            vault.saveBackup(file.name.orEmpty(), content)
+        } catch (e: IOException) {
+            logcat(LogPriority.WARN, throwable = e) { "Failed to save the backup to Google Drive" }
+        } finally {
+            content.delete()
         }
     }
 
     suspend fun deleteSyncDataFromGoogleDrive(): DeleteSyncDataStatus {
-        val drive = googleDriveService.driveService
-
-        if (drive == null) {
+        if (googleDriveService.driveService == null) {
             logcat(LogPriority.ERROR) { "Google Drive service not initialized" }
             return DeleteSyncDataStatus.NOT_INITIALIZED
         }
-        googleDriveService.refreshToken()
-
         return withIOContext {
             try {
-                val appDataFileList = getAppDataFileList(drive)
-
-                if (appDataFileList.isEmpty()) {
-                    this@GoogleDriveSyncService
-                        .logcat(LogPriority.DEBUG) { "No sync data file found in appData folder of Google Drive" }
-                    DeleteSyncDataStatus.NO_FILES
-                } else {
-                    for (file in appDataFileList) {
-                        drive.files().delete(file.id).execute()
-                        this@GoogleDriveSyncService.logcat(
-                            LogPriority.DEBUG,
-                        ) { "Deleted sync data file in appData folder of Google Drive with file ID: ${file.id}" }
-                    }
-                    DeleteSyncDataStatus.SUCCESS
-                }
+                if (openVault().purge()) DeleteSyncDataStatus.SUCCESS else DeleteSyncDataStatus.NO_FILES
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 this@GoogleDriveSyncService.logcat(LogPriority.ERROR, throwable = e) {
                     "Error occurred while interacting with Google Drive"
@@ -328,7 +266,19 @@ internal class GoogleDriveSyncService(context: Context, json: Json, syncPreferen
             }
         }
     }
+
+    private companion object {
+        const val HISTORY_BATCH = 500
+    }
 }
+
+/** The failures with something for the user to do say so in their own words. */
+internal fun Exception.withUserMessage(context: Context): Exception = when (this) {
+    is DriveDamagedException -> IOException(context.stringResource(KMR.strings.sync_drive_damaged), this)
+    is DriveBusyException -> IOException(context.stringResource(KMR.strings.sync_drive_busy), this)
+    else -> this
+}
+// KNS <--
 
 @Inject
 @SingleIn(AppScope::class)

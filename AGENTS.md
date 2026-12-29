@@ -351,6 +351,7 @@ guarded by `BackupProtoNumberTest`:
   carry each other's tachiyomix chapter details.
 - `BackupManga.includedLanguages` = `20000` (Mihon's `128` for it is in an unmerged PR).
 - `BackupManga.customAltTitles` = `20001`, `BackupManga.customScore` = `20002` (0 to 100).
+- `BackupDeletedItem.version` = `20900`: the version a deleted item had, only written in the Google Drive file.
 - New KNS fields use `20000-20999` (same per-model hundreds as the komi-kun block), never `10000-10999`.
 
 Rules:
@@ -467,6 +468,13 @@ before installation. Preview APKs are validated against `app.komikku.kns.beta`.
 - `MainActivity.kt` – Navigation 3 host
 - `docs/reader/` – reader architecture (Komi-kun's inventory and steps, `kns-pr81-preservation.md`)
 - `app/src/main/java/komikun/sync/` – disk-backed staged backups that sync streams the library through (Komi-kun #131)
+- `app/src/main/java/eu/kanade/tachiyomi/data/sync/drive/` – Google Drive sync (KNS). This device does what SyncYomi's
+  server does: `DriveMerge` merges the library into the Drive file field by field (unknown fields stay) with SyncYomi's
+  rules, `DriveTombstones` holds the deletions (`Backup.deletions`), `DriveVault` guards the file (md5, sequence number,
+  older copies, log) and `DriveSync` merges again when it changed meanwhile. The answer only lists what differs here
+  (`SyncResult.driveSync`), so nothing may be deleted for missing from it. A restored copy gives the file a new
+  `generation`, which other devices adopt through `SyncManager.replaceLibrary` once the user agrees
+- `app/src/main/java/eu/kanade/tachiyomi/data/sync/PreSyncBackup.kt` – the backup file saved before every sync (KNS)
 - `docs/sync/large-library-progress.md` – current SyncYomi large-library findings, measured limits, and remaining work
 - `scripts/test-syncyomi-v174.ps1` – disposable official-server wire-test runner (requires Docker)
 - `app/src/main/java/mihon/app/di/AppGraph.kt` / `AppBindings.kt` – the DI graph and its bindings

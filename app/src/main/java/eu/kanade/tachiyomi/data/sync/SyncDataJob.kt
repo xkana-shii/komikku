@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.sync.drive.DriveLibrary
 import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
@@ -105,6 +106,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     @Inject private lateinit var chapterActions: SyncChapterActions
     // KUN <--
 
+    // KNS -->
+    @Inject private lateinit var preSyncBackup: PreSyncBackup
+
+    @Inject private lateinit var driveLibrary: DriveLibrary
+    // KNS <--
+
     @Inject private lateinit var backupCreatorFactory: BackupCreator.Factory
 
     @Inject private lateinit var mangaRestorer: MangaRestorer
@@ -159,6 +166,10 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                     pendingTombstones = pendingTombstones,
                     chapterActions = chapterActions,
                     // KUN <--
+                    // KNS -->
+                    preSyncBackup = preSyncBackup,
+                    driveLibrary = driveLibrary,
+                    // KNS <--
                     backupCreatorFactory = backupCreatorFactory,
                     notifier = notifier,
                     restorer = mangaRestorer,

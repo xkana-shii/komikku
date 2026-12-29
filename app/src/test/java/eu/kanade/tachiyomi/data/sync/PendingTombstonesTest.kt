@@ -51,7 +51,7 @@ class PendingTombstonesTest {
 
     @Test
     fun `history queued for a server that cannot receive it is dropped`() = runTest {
-        pendingTombstones(syncPreferences(syncService = 2)).dropHistoryNoServerCanReceive()
+        pendingTombstones(syncPreferences(syncService = 3)).dropHistoryNoServerCanReceive()
 
         coVerify(exactly = 1) { historyRepository.clearAllPendingHistoryDeletions() }
     }

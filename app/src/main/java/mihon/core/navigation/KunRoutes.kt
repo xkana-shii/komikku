@@ -119,3 +119,9 @@ data object SavedSearchesRoute : NavKey
 @Serializable
 data class TitleFilterPatternsRoute(val sourceId: Long? = null) : NavKey
 // KUN <--
+
+// KNS -->
+/** The older copies, devices and sync log of Google Drive sync. */
+@Serializable
+data object DriveHistoryRoute : NavKey
+// KNS <--

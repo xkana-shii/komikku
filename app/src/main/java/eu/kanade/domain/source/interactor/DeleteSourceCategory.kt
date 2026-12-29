@@ -27,7 +27,9 @@ class DeleteSourceCategory(
         // not leave the row gone on this device while a peer keeps it.
         withContext(NonCancellable) {
             repository.delete(deleted.id)
-            if (syncPreferences.syncsItems()) syncPreferences.rememberDeletedSourceCategory(deleted.uid)
+            if (syncPreferences.syncsItems() /* KNS --> */ || syncPreferences.syncsWithGoogleDrive() /* KNS <-- */) {
+                syncPreferences.rememberDeletedSourceCategory(deleted.uid)
+            }
         }
         // KUN <--
     }

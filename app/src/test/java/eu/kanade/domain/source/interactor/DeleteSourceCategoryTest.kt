@@ -61,7 +61,9 @@ class DeleteSourceCategoryTest {
 
     @Test
     fun `nothing is queued for another sync service`() = runTest {
-        listOf(0, 2).forEach { service ->
+        // KNS --> 2 is Google Drive, which is told as well
+        listOf(0, 3).forEach { service ->
+            // KNS <--
             val preferences = preferences(syncService = service)
 
             DeleteSourceCategory(repository, preferences).await("Reading")
@@ -69,6 +71,17 @@ class DeleteSourceCategoryTest {
             assertEquals(emptySet<String>(), preferences.pendingSourceCategoryUids())
         }
     }
+
+    // KNS -->
+    @Test
+    fun `a deleted source category is queued for Google Drive`() = runTest {
+        val preferences = preferences(syncService = 2, items = false)
+
+        DeleteSourceCategory(repository, preferences).await("Reading")
+
+        assertEquals(setOf("12"), preferences.pendingSourceCategoryUids())
+    }
+    // KNS <--
 
     @Test
     fun `an unknown category deletes and queues nothing`() = runTest {

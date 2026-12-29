@@ -201,7 +201,7 @@ class SyncPreferencesTest {
         )
         assertEquals(
             emptyList<PendingMangaDeletion>(),
-            syncPreferences(syncService = 2).also { it.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500))) }
+            syncPreferences(syncService = 3).also { it.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500))) }
                 .pendingMangaDeletions(),
         )
         assertEquals(
@@ -267,7 +267,9 @@ class SyncPreferencesTest {
             syncPreferences(syncService = 1, history = false).historyTombstoneDeliverability(),
         )
         // another service (or none) owns the server's rows now
-        listOf(0, 2, 3).forEach { service ->
+        // KNS --> Google Drive keeps them like a v2 host
+        listOf(0, 3).forEach { service ->
+            // KNS <--
             assertEquals(
                 HistoryTombstoneDeliverability.UNDELIVERABLE,
                 syncPreferences(syncService = service).historyTombstoneDeliverability(),
@@ -279,6 +281,23 @@ class SyncPreferencesTest {
             syncPreferences(syncService = 1, serverSupportsV2 = false).historyTombstoneDeliverability(),
         )
     }
+
+    // KNS -->
+    @Test
+    fun `Google Drive is told what was removed, as far as it is synced`() {
+        val prefs = syncPreferences(syncService = 2)
+        prefs.rememberDeletedManga(listOf(PendingMangaDeletion("1|/a", 500)))
+        prefs.rememberUnlinkedTracker("1|/a\u001f7")
+
+        assertEquals(listOf(PendingMangaDeletion("1|/a", 500)), prefs.pendingMangaDeletions())
+        assertEquals(setOf("1|/a\u001f7"), prefs.pendingUnlinkedTrackers())
+        assertEquals(HistoryTombstoneDeliverability.DELIVERABLE, prefs.historyTombstoneDeliverability())
+        assertEquals(
+            HistoryTombstoneDeliverability.UNDELIVERABLE,
+            syncPreferences(syncService = 2, history = false).historyTombstoneDeliverability(),
+        )
+    }
+    // KNS <--
 
     @Test
     fun `an unprobed host is the third answer, not a refusal`() {

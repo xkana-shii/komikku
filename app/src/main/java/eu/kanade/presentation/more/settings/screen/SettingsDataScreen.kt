@@ -72,6 +72,7 @@ import kotlinx.serialization.Serializable
 import logcat.LogPriority
 import mihon.app.di.appGraph
 import mihon.core.navigation.CreateBackupRoute
+import mihon.core.navigation.DriveHistoryRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.RestoreBackupRoute
 import mihon.core.navigation.StorageRoute
@@ -611,7 +612,11 @@ data object SettingsDataScreen : SearchableSettings {
                             // preference may not have been written yet when this runs. Staying on
                             // SyncYomi (a host change included) clears nothing — the next sync
                             // probes the new host before it decides.
-                            if (it != SyncManager.SyncService.SYNCYOMI.value) {
+                            // KNS --> Google Drive remembers removed reads too
+                            if (it != SyncManager.SyncService.SYNCYOMI.value &&
+                                it != SyncManager.SyncService.GOOGLE_DRIVE.value
+                            ) {
+                                // KNS <--
                                 context.appGraph.historyRepository.clearAllPendingHistoryDeletions()
                             }
                             // KUN <--
@@ -691,9 +696,16 @@ data object SettingsDataScreen : SearchableSettings {
                 preference = syncPreferences.syncPinnedSources,
                 title = stringResource(KMR.strings.pref_sync_pinned_sources),
                 subtitle = stringResource(KMR.strings.pref_sync_pinned_sources_summary),
-                visible = syncSettings.appSettings && syncPreferences.isSyncYomiV2(),
+                visible = syncSettings.appSettings && /* KNS --> */ syncPreferences.mergesOnServer(), /* KNS <-- */
             ),
             // KUN <--
+            // KNS -->
+            Preference.PreferenceItem.SwitchPreference(
+                preference = syncPreferences.backupBeforeSync,
+                title = stringResource(KMR.strings.pref_sync_backup_before),
+                subtitle = stringResource(KMR.strings.pref_sync_backup_before_summary),
+            ),
+            // KNS <--
             // KMK -->
             Preference.PreferenceItem.SwitchPreference(
                 preference = syncPreferences.showSyncingProgressBanner,
@@ -707,6 +719,10 @@ data object SettingsDataScreen : SearchableSettings {
     private fun getGoogleDrivePreferences(): List<Preference> {
         val context = LocalContext.current
         val googleDriveSync = context.appGraph.googleDriveService
+        // KNS -->
+        val navigator = LocalNavigator.current
+        val pendingGeneration by context.appGraph.syncPreferences.drivePendingGeneration.collectAsState()
+        // KNS <--
         return listOf(
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(SYMR.strings.pref_google_drive_sign_in),
@@ -714,6 +730,19 @@ data object SettingsDataScreen : SearchableSettings {
                     context.startActivityOrToast(googleDriveSync.getSignInIntent())
                 },
             ),
+            // KNS -->
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(KMR.strings.pref_drive_history),
+                subtitle = stringResource(
+                    if (pendingGeneration.isEmpty()) {
+                        KMR.strings.pref_drive_history_summary
+                    } else {
+                        KMR.strings.sync_drive_replace_needed
+                    },
+                ),
+                onClick = { navigator.push(DriveHistoryRoute) },
+            ),
+            // KNS <--
             getGoogleDrivePurge(),
         )
     }
