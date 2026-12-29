@@ -24,9 +24,7 @@ import eu.kanade.tachiyomi.data.track.model.autofillTags
 import eu.kanade.tachiyomi.data.track.model.hasAutofillData
 import eu.kanade.tachiyomi.data.track.model.mergeAutofillAltTitles
 import eu.kanade.tachiyomi.data.track.model.mergeAutofillTags
-import eu.kanade.tachiyomi.data.track.model.scoreFromText
 import eu.kanade.tachiyomi.data.track.model.scoreOutOf10
-import eu.kanade.tachiyomi.data.track.model.scoreToText
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeList
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALMangaMetadata
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.toAutofillMetadata
@@ -389,12 +387,7 @@ class MetadataAutofillTest {
     }
 
     @Test
-    fun `scores are read and shown out of 10`() {
-        scoreFromText("8.7") shouldBe 87
-        scoreFromText(" 8,7 ") shouldBe 87
-        scoreFromText("10") shouldBe 100
-        listOf("", "11", "-1", "NaN", "good").forEach { scoreFromText(it) shouldBe null }
-        (0..100).forEach { scoreFromText(scoreToText(it)) shouldBe it }
+    fun `scores are read out of 10`() {
         scoreOutOf10(8.73) shouldBe 87
         listOf(null, 0.0, -1.0).forEach { scoreOutOf10(it) shouldBe null }
 
