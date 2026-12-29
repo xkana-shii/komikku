@@ -13,7 +13,7 @@ class MangaBakaTitleTest {
     private fun title(language: String, native: Boolean = false, primary: Boolean = true, title: String = language) =
         MangaBakaItemTitle(language, if (native) listOf("native") else emptyList(), title, primary)
 
-    private fun best(type: String?, vararg titles: MangaBakaItemTitle) = MangaBakaItem(
+    private fun best(type: String?, vararg titles: MangaBakaItemTitle, language: String? = null) = MangaBakaItem(
         id = 1,
         cover = MangaBakaCover(x250 = MangaBakaScaledCover(null)),
         authors = null,
@@ -21,6 +21,7 @@ class MangaBakaTitleTest {
         description = null,
         published = MangaBakaPublishData(null),
         type = type,
+        originalLanguage = language,
         rating = null,
         titles = titles.toList(),
     ).chooseBestTitle()
@@ -50,6 +51,14 @@ class MangaBakaTitleTest {
         best("other", title("ja-Latn"), title("th", native = true), title("th-Latn", native = true)) shouldBe "th-Latn"
         best("manhwa", title("ja-Latn"), title("ko", native = true)) shouldBe "ko"
         best("manhua", title("ja"), title("zh-Hant", native = true)) shouldBe "zh-Hant"
+    }
+
+    @Test
+    fun `the listed original language wins over native titles and the type`() {
+        val titles = arrayOf(title("ja", native = true), title("ja-Latn", native = true), title("ko-Latn"))
+        best("manga", *titles, language = "ko") shouldBe "ko-Latn"
+        best("manga", *titles, language = "") shouldBe "ja-Latn"
+        best("manhua", title("ja-Latn"), title("zh-Hant"), language = "zh-Hant") shouldBe "zh-Hant"
     }
 
     @Test

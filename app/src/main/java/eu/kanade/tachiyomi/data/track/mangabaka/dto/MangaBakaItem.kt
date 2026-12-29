@@ -35,6 +35,8 @@ data class MangaBakaItem(
     // KNS --> optional: metadata autofill must not fail on a series without a status or type
     val status: String? = null,
     val type: String? = null,
+    @SerialName("original_language")
+    val originalLanguage: String? = null,
     // KNS <--
     val rating: Double?,
     val titles: List<MangaBakaItemTitle>?,
@@ -90,15 +92,19 @@ data class MangaBakaItem(
 
     // KNS -->
     private fun titlePriorities(): List<String> {
-        val original = originalLanguage() ?: return TITLE_PRIORITIES
+        val original = findOriginalLanguage() ?: return TITLE_PRIORITIES
         // Covers variants such as zh-Hant, which come after the plain code
         val own = titles.orEmpty().map { it.language }.filter { it.substringBefore('-') == original }.sorted()
         val (romanized, written) = own.partition { it.endsWith("-$ROMANIZED") }
         return (listOf("en") + romanized + written + TITLE_PRIORITIES).distinct()
     }
 
-    /** The language of the title marked as native. The type decides when several are, or none is. */
-    private fun originalLanguage(): String? {
+    /**
+     * The original language MangaBaka lists. A series without one goes by the title marked as native, and by its type
+     * when several are, or none is.
+     */
+    private fun findOriginalLanguage(): String? {
+        originalLanguage?.substringBefore('-')?.lowercase()?.takeIf { it.isNotBlank() }?.let { return it }
         val byType = ORIGINAL_LANGUAGES[type?.lowercase()]
         val native = titles.orEmpty().filter { "native" in it.traits }.map { it.language }
         val written = native.filterNot { it.endsWith("-$ROMANIZED") }.ifEmpty { native }.map { it.substringBefore('-') }
