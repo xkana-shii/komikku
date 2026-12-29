@@ -173,6 +173,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- MangaBaka titles follow the series' original language: English, then the romanized title, then the original one. A
+  Korean or Chinese series without an English title no longer shows its Japanese title.
 - The sync notification no longer freezes on "Preparing your library": a download of unknown size posted an update for every chunk, which Android dropped and which slowed it down. Packing the upload and reading the server's answer now show as stages too.
 - A large library's sync no longer spends many minutes after the server has answered: checking for removed entries now reads only the favorite state, not every entry's chapters.
 - High Quality reader: holding the page with two fingers and dragging no longer pulls it away from the screen edges or sideways. It moves only as far as its zoom allows, as with one finger.

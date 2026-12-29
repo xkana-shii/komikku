@@ -7,6 +7,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 private val TITLE_PRIORITIES = listOf("en", "ja-Latn", "ja", "ko-Latn", "ko", "zh-Latn", "zh")
+// KNS -->
+private const val ROMANIZED = "Latn"
+private val ORIGINAL_LANGUAGES = mapOf("manga" to "ja", "manhwa" to "ko", "manhua" to "zh")
+
+// KNS <--
 private val COMPLETED_STATUSES = setOf("completed", "cancelled")
 
 @Serializable
@@ -62,7 +67,9 @@ data class MangaBakaItem(
     fun chooseBestTitle(): String {
         // based on https://mangabaka.org/pages/announcements/15-titles-v2#finding-the-title-you-want
         // extended with zh-Latn and zh
-        val bestTitlePerLanguage = TITLE_PRIORITIES.associateWith { lang ->
+        // KNS --> after English, the romanized and then the written title in the series' own language
+        val priorities = titlePriorities()
+        val bestTitlePerLanguage = priorities.associateWith { lang ->
             titles?.filter { it.language == lang }
                 ?.minByOrNull {
                     when {
@@ -74,11 +81,30 @@ data class MangaBakaItem(
                 }
         }
 
-        return TITLE_PRIORITIES
+        return priorities
+            // KNS <--
             .firstNotNullOfOrNull { bestTitlePerLanguage[it]?.title }
             ?: titles?.firstOrNull()?.title
             ?: "ID: $id - Could not find name! (report on the MangaBaka Discord)"
     }
+
+    // KNS -->
+    private fun titlePriorities(): List<String> {
+        val original = originalLanguage() ?: return TITLE_PRIORITIES
+        // Covers variants such as zh-Hant, which come after the plain code
+        val own = titles.orEmpty().map { it.language }.filter { it.substringBefore('-') == original }.sorted()
+        val (romanized, written) = own.partition { it.endsWith("-$ROMANIZED") }
+        return (listOf("en") + romanized + written + TITLE_PRIORITIES).distinct()
+    }
+
+    /** The language of the title marked as native. The type decides when several are, or none is. */
+    private fun originalLanguage(): String? {
+        val byType = ORIGINAL_LANGUAGES[type?.lowercase()]
+        val native = titles.orEmpty().filter { "native" in it.traits }.map { it.language }
+        val written = native.filterNot { it.endsWith("-$ROMANIZED") }.ifEmpty { native }.map { it.substringBefore('-') }
+        return if (byType in written) byType else written.firstOrNull() ?: byType
+    }
+    // KNS <--
 
     // KNS --> the finished series' chapter count (0 while it is still releasing), from the lenient count readers above
     val finishedChapterCount: Long
