@@ -51,6 +51,11 @@ dependencies {
     api(libs.preferencektx)
     implementation(libs.androidx.webkit)
 
+    // KMK -->
+    // WebViewProxy gets the Application and NetworkHelper from it
+    implementation(libs.injekt)
+    // KMK <--
+
     implementation(libs.jsoup)
 
     // Sort

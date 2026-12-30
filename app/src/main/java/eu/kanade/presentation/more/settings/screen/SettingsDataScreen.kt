@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
@@ -64,6 +65,7 @@ import eu.kanade.tachiyomi.util.system.launchOrToast
 import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
+import exh.log.xLogE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -459,21 +461,35 @@ data object SettingsDataScreen : SearchableSettings {
         }
 
         val saveFileLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.CreateDocument("text/csv"),
+            // KMK -->
+            contract = CreateCsvDocument,
+            // KMK <--
         ) { uri ->
             uri?.let {
                 scope.launch {
-                    LibraryExporter.exportToCsv(
-                        context = context,
-                        uri = it,
-                        favorites = favorites,
-                        options = exportOptions,
-                        onExportComplete = {
-                            scope.launch(Dispatchers.Main) {
-                                context.toast(MR.strings.library_exported)
-                            }
-                        },
-                    )
+                    // KMK -->
+                    try {
+                        // KMK <--
+                        LibraryExporter.exportToCsv(
+                            context = context,
+                            uri = it,
+                            favorites = favorites,
+                            options = exportOptions,
+                            onExportComplete = {
+                                scope.launch(Dispatchers.Main) {
+                                    context.toast(MR.strings.library_exported)
+                                }
+                            },
+                        )
+                        // KMK -->
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // The storage can be full, or its provider can refuse to replace the file
+                        xLogE("Couldn't export the library", e)
+                        context.toast(KMR.strings.library_export_failed)
+                    }
+                    // KMK <--
                 }
             }
         }
@@ -500,6 +516,18 @@ data object SettingsDataScreen : SearchableSettings {
         )
     }
 
+    // KMK -->
+    /**
+     * The file picker only lets a file be replaced when its type is one that was asked for, and Android gives a .csv
+     * file the older "text/comma-separated-values": without it, an earlier export is greyed out.
+     */
+    private object CreateCsvDocument : ActivityResultContracts.CreateDocument("text/csv") {
+        override fun createIntent(context: Context, input: String): Intent =
+            super.createIntent(context, input)
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/csv", "text/comma-separated-values"))
+    }
+
+    // KMK <--
     @Composable
     private fun ColumnSelectionDialog(
         options: ExportOptions,

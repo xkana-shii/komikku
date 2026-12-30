@@ -36,6 +36,10 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.io.IOException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 @AssistedInject
 class NewUpdateViewModel(
@@ -202,7 +206,7 @@ class NewUpdateViewModel(
             var savedProgress = 0
 
             // Keep track of the last update sent to avoid updating the state too often.
-            var lastTick = 0L
+            var lastTick: TimeMark? = null
 
             override fun update(bytesRead: Long, contentLength: Long, done: Boolean) {
                 // A response without a length (e.g. a resumed one that lost its total) has no
@@ -210,10 +214,10 @@ class NewUpdateViewModel(
                 if (contentLength <= 0L) return
 
                 val progress = (100 * (bytesRead.toFloat() / contentLength)).toInt()
-                val currentTime = System.currentTimeMillis()
-                if (progress != savedProgress && currentTime - 200 > lastTick) {
+                val sinceLastTick = lastTick?.elapsedNow() ?: Duration.INFINITE
+                if (progress != savedProgress && sinceLastTick > 200.milliseconds) {
                     savedProgress = progress
-                    lastTick = currentTime
+                    lastTick = TimeSource.Monotonic.markNow()
                     state.update { it.copy(downloadProgress = progress) }
                 }
             }

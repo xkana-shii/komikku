@@ -725,7 +725,7 @@ class MigrationTest {
                 ).await()
 
                 Database.Schema.migrate(driver, 78L, Database.Schema.version).await()
-                Database.Schema.version shouldBe 82L
+                Database.Schema.version shouldBe 84L
 
                 driver.viewExists("libraryView") shouldBe true
                 driver.viewExists("nonLibraryView") shouldBe true
@@ -884,6 +884,50 @@ class MigrationTest {
         }
     }
     // KUN <--
+
+    // KNS -->
+    @Test
+    fun `reading dates and the next update become days without marking entries as changed`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                // Noon and midnight here, whatever the time zone of the computer
+                val zone = java.time.ZoneId.systemDefault()
+                val day = java.time.LocalDate.of(2024, 6, 1)
+                val noon = day.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+                val midnight = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                listOf(
+                    "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
+                        "user_reader_flags, user_chapter_flags, state_cover_last_modified, last_modified_at, version, " +
+                        "state_chapter_next_update, remote_trackers, remote_stats) VALUES " +
+                        "(1, 1, '/a', 'A', 0, 0, 0, 0, 0, 5, 7, $midnight, '{}', '{}')," +
+                        "(2, 1, '/b', 'B', 0, 0, 0, 0, 0, 5, 7, NULL, '{}', '{}')",
+                    "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, title, " +
+                        "last_chapter_read, total_chapters, status, score, start_date, finish_date) VALUES " +
+                        "(1, 1, 1, 1, 'u', 'A', 1, 2, 1, 0, $noon, NULL), " +
+                        "(2, 1, 3, 1, 'u', 'A', 1, 2, 1, 0, $noon, $noon)",
+                    "UPDATE manga SET version = 7, last_modified_at = 5",
+                ).forEach { driver.execute(null, it, 0).await() }
+                val triggers = "SELECT count(*) FROM sqlite_master WHERE type = 'trigger'"
+                val before = driver.scalarLong(triggers)
+
+                Database.Schema.migrate(driver, 82L, Database.Schema.version).await()
+
+                driver.scalarString("SELECT start_date FROM manga_track WHERE id = 1") shouldBe "2024-06-01"
+                driver.scalarString("SELECT finish_date FROM manga_track WHERE id = 1") shouldBe null
+                val moment = java.time.Instant.ofEpochMilli(noon).toString().removeSuffix("Z") + ".000Z"
+                driver.scalarString("SELECT start_date FROM manga_track WHERE id = 2") shouldBe moment
+                driver.scalarLong("SELECT state_chapter_next_update FROM manga WHERE id = 1") shouldBe day.toEpochDay()
+                driver.scalarLong("SELECT state_chapter_next_update FROM manga WHERE id = 2") shouldBe null
+                driver.scalarLong("SELECT count(*) FROM manga WHERE version = 7 AND last_modified_at = 5") shouldBe 2L
+                driver.scalarLong(triggers) shouldBe before
+            } finally {
+                driver.close()
+            }
+        }
+    }
+    // KNS <--
 
     // KUN -->
     private fun SqlDriver.columnNames(table: String): List<String> = executeQuery(

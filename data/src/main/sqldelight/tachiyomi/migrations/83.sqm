@@ -1,0 +1,23 @@
+-- The next expected update is a day, so it doesn't change with the time zone. It was stored as its midnight.
+-- KUN -->
+-- Temporarily drop update_last_modified_at_mangas so rewriting the stored format does not stamp
+-- every manga row as locally modified (which would trigger a full sync upload).
+DROP TRIGGER IF EXISTS update_last_modified_at_mangas;
+-- KUN <--
+
+UPDATE manga
+SET state_chapter_next_update =
+    CAST(strftime('%s', state_chapter_next_update / 1000, 'unixepoch', 'localtime') AS INTEGER) / 86400
+WHERE state_chapter_next_update IS NOT NULL;
+
+-- KUN -->
+CREATE TRIGGER update_last_modified_at_mangas
+AFTER UPDATE ON manga
+FOR EACH ROW
+WHEN new.is_syncing = 0 AND old.is_syncing = 0 AND new.last_modified_at IS old.last_modified_at
+BEGIN
+  UPDATE manga
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE id = new.id;
+END;
+-- KUN <--

@@ -69,7 +69,7 @@ data class Chapter(
         // KNS <--
         const val NAN = "nan"
 
-        val numberPattern = Regex("""-?\d+(?:\.\d+)?[a-z]?""")
+        val numberPattern = Regex("""-?[0-9]+(?:\.[0-9]+)?[a-z]?""")
 
         fun create() = Chapter(
             id = -1,

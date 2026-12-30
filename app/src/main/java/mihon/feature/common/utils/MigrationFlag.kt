@@ -12,7 +12,9 @@ fun MigrationFlag.getLabel(): StringResource {
         // KMK -->
         MigrationFlag.TRACK -> MR.strings.track
         // KMK <--
-        MigrationFlag.CUSTOM_COVER -> MR.strings.custom_cover
+        // SY -->
+        MigrationFlag.CUSTOM_MANGA_INFO -> SYMR.strings.custom_manga_info
+        // SY <--
         MigrationFlag.NOTES -> MR.strings.action_notes
         MigrationFlag.REMOVE_DOWNLOAD -> MR.strings.delete_downloaded
         // KMK -->

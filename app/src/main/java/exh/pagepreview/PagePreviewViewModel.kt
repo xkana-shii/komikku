@@ -15,6 +15,7 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.manga.interactor.GetPagePreviews
 import eu.kanade.domain.manga.model.PagePreview
 import eu.kanade.tachiyomi.source.Source
+import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
@@ -34,6 +36,7 @@ class PagePreviewViewModel(
     private val getPagePreviews: GetPagePreviews,
     private val getManga: GetManga,
     private val getChaptersByMangaId: GetChaptersByMangaId,
+    private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
     private val sourceManager: SourceManager,
 ) : ViewModel() {
 
@@ -54,7 +57,11 @@ class PagePreviewViewModel(
     init {
         viewModelScope.launchIO {
             val manga = getManga.await(mangaId)!!
-            val chapters = getChaptersByMangaId.await(mangaId)
+            val chapters = if (manga.source == MERGED_SOURCE_ID) {
+                getMergedChaptersByMangaId.await(mangaId)
+            } else {
+                getChaptersByMangaId.await(mangaId)
+            }
             if (chapters.isEmpty()) {
                 state.update {
                     PagePreviewState.Error(Exception("No chapters found"))

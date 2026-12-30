@@ -154,7 +154,6 @@
     <string name="creating_backup">Oppretter sikkerhetskopi</string>
     <string name="pref_clear_chapter_cache">Tøm kapittelhurtigbuffer</string>
     <string name="used_cache">Brukt: %1$s</string>
-    <string name="cache_deleted">Hurtigbuffer tømt. %1$d filer slettet</string>
     <string name="cache_delete_error">Feil oppstod under opprensing</string>
     <string name="pref_clear_cookies">Tøm informasjonskapsler</string>
     <string name="cookies_cleared">Informasjonskapsler slettet</string>
@@ -364,7 +363,6 @@
     <string name="pref_show_reading_mode_summary">Sniktitt av nåværende modus når leseren åpnes</string>
     <string name="channel_errors">Feil</string>
     <string name="channel_complete">Fullført</string>
-    <string name="notification_chapters_single_and_more">Kapittel %1$s og %2$d til</string>
     <string name="channel_progress">Framdrift</string>
     <string name="pref_remove_bookmarked_chapters">Tillat sletting av bokmerkede kapitler</string>
     <string name="pref_category_delete_chapters">Slett kapitler</string>
@@ -523,7 +521,6 @@
     <string name="pref_update_only_started">Hopp over oppføringer som ikke er påbegynt</string>
     <string name="pref_landscape_zoom">Zoom automatisk inn for brede bilder</string>
     <string name="pref_navigate_pan">Panorer brede bilder</string>
-    <string name="clear_database_source_item_count">%1$d ikke-bibliotek oppføringer i databasen</string>
     <string name="action_move_to_top_all_for_series">Flytt serien til toppen</string>
     <string name="extension_api_error">Klarte ikke å hente tilgjengelige utvidelser</string>
     <string name="rotation_reverse_portrait">Omvendt portrett</string>
@@ -716,6 +713,9 @@
     <string name="ext_revoke_trust">Fjern tilliten til ukjente utvidelser</string>
     <string name="label_upcoming">Kommende</string>
     <string name="action_add_anyway">Legg til likevel</string>
+    <string name="cache_deleted">Hurtigbuffer tømt. %1$d filer slettet</string>
+    <string name="notification_chapters_single_and_more">Kapittel %1$s og %2$d til</string>
+    <string name="clear_database_source_item_count">%1$d ikke-bibliotek oppføringer i databasen</string>
     <string name="action_filter_empty">Fjern filter</string>
     <string name="action_undo">Angre</string>
     <string name="action_open_log">Åpne logg</string>

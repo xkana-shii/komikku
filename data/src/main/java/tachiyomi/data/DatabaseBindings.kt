@@ -49,7 +49,7 @@ object DatabaseBindings {
                 // KNS <--
                 // SY <--
                 state_chapter_last_updateAdapter = InstantColumnAdapter,
-                state_chapter_next_updateAdapter = InstantColumnAdapter,
+                state_chapter_next_updateAdapter = LocalDateColumnAdapter,
                 state_cover_last_modifiedAdapter = InstantColumnAdapter,
                 // KNS -->
                 user_blacklisted_chaptersAdapter = StringListColumnAdapter,
@@ -68,8 +68,8 @@ object DatabaseBindings {
                 state_date_fetchAdapter = InstantColumnAdapter,
             ),
             manga_trackAdapter = Manga_track.Adapter(
-                start_dateAdapter = InstantColumnAdapter,
-                finish_dateAdapter = InstantColumnAdapter,
+                start_dateAdapter = TrackDateColumnAdapter,
+                finish_dateAdapter = TrackDateColumnAdapter,
             ),
         )
     }

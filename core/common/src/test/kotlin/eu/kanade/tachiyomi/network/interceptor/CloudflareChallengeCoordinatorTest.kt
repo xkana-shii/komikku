@@ -225,27 +225,6 @@ class ChallengeQueueTest {
     }
 }
 
-class HostFailureLogTest {
-
-    @Test
-    fun `a failure after a request started waiting is shared with it`() {
-        val log = HostFailureLog()
-        val waitingSince = System.nanoTime()
-        log.failedSince("a.test", waitingSince) shouldBe false
-        log.record("a.test")
-        log.failedSince("a.test", waitingSince) shouldBe true
-        log.failedSince("b.test", waitingSince) shouldBe false
-    }
-
-    @Test
-    fun `an older failure does not block a later request`() {
-        val log = HostFailureLog()
-        log.record("a.test")
-        Thread.sleep(2)
-        log.failedSince("a.test", System.nanoTime()) shouldBe false
-    }
-}
-
 class CloudflareHostOwnershipTest {
 
     @Test

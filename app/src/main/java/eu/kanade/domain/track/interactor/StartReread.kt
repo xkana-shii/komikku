@@ -55,7 +55,7 @@ class StartReread(
                 current.copy(
                     status = service.getRereadingStatus(),
                     lastChapterRead = progress,
-                    startDate = current.startDate ?: Clock.System.now(),
+                    startDate = current.startDate ?: service.toTrackDate(Clock.System.now()),
                 ),
             )
         }

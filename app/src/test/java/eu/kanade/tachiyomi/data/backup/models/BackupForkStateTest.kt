@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup.models
 
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
@@ -15,10 +16,10 @@ import tachiyomi.domain.chapter.service.chapterUrlBlacklistKey
 class BackupForkStateTest {
 
     @Test
-    fun `next update round trips through field 113`() {
-        val current = BackupManga(source = 1, url = "/m", nextUpdate = 1_000)
+    fun `next update round trips through field 128`() {
+        val current = BackupManga(source = 1, url = "/m", nextUpdate = LocalDate(2026, 12, 21))
         val bytes = ProtoBuf.encodeToByteArray(current)
-        ProtoBuf.decodeFromByteArray<BackupManga>(bytes).getMangaImpl().nextUpdate?.toEpochMilliseconds() shouldBe 1_000L
+        ProtoBuf.decodeFromByteArray<BackupManga>(bytes).getMangaImpl().nextUpdate shouldBe LocalDate(2026, 12, 21)
     }
 
     @Test

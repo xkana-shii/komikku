@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.net.toUri
+import ca.mpreg.imagedecoder.ImageDecoder
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.asObservableSuccess
 import eu.kanade.tachiyomi.network.await
@@ -88,6 +89,7 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import rx.Observable
+import tachiyomi.core.common.util.lang.runAsObservable
 import tachiyomi.core.common.util.lang.withIOContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -447,33 +449,21 @@ class EHentai(
         }
     }
 
+    override suspend fun getPageList(chapter: SChapter): List<Page> {
+        val urls = mutableListOf<String>()
+        var nextUrl: String? = baseUrl + chapter.url
+        while (nextUrl != null) {
+            val document = client.newCall(chapterPageRequest(nextUrl)).awaitSuccess().asJsoup()
+            urls += parseChapterPage(document)
+            nextUrl = nextPageUrl(document)
+        }
+        return urls.mapIndexed { index, url -> Page(index, url) }
+    }
+
     @Deprecated("Use the suspend API instead", replaceWith = ReplaceWith("getPageList"))
     override fun fetchPageList(
         chapter: SChapter,
-    ): Observable<List<Page>> = fetchChapterPage(chapter, baseUrl + chapter.url)
-        .map {
-            it.mapIndexed { i, s ->
-                Page(i, s)
-            }
-        }!!
-
-    private fun fetchChapterPage(
-        chapter: SChapter,
-        np: String,
-        pastUrls: List<String> = emptyList(),
-    ): Observable<List<String>> {
-        val urls = ArrayList(pastUrls)
-        return chapterPageCall(np).flatMap {
-            val jsoup = it.asJsoup()
-            urls += parseChapterPage(jsoup)
-            val nextUrl = nextPageUrl(jsoup)
-            if (nextUrl != null) {
-                fetchChapterPage(chapter, nextUrl, urls)
-            } else {
-                Observable.just(urls)
-            }
-        }
-    }
+    ): Observable<List<Page>> = runAsObservable { getPageList(chapter) }
 
     private fun parseChapterPage(response: Element) = with(response) {
         select(".gdtm a").map {
@@ -485,9 +475,6 @@ class EHentai(
         ).sortedBy(Pair<Int, String>::first).map { it.second }
     }
 
-    private fun chapterPageCall(np: String): Observable<Response> {
-        return client.newCall(chapterPageRequest(np)).asObservableSuccess()
-    }
     private fun chapterPageRequest(np: String): Request {
         return exGet(url = np, additionalHeaders = headers)
     }
@@ -847,6 +834,11 @@ class EHentai(
             }
             val doc = response2.asJsoup()
 
+            // Invalid cookies answer with an empty body, which would parse as zero favorites and wipe the sync checkpoint
+            if (doc.selectFirst(".fp") == null) {
+                throw NotLoggedInException()
+            }
+
             // Parse favorites
             val parsed = extendedGenericMangaParse(doc)
             result += parsed.first
@@ -1144,6 +1136,8 @@ class EHentai(
 
     class GalleryNotFoundException(cause: Throwable) : RuntimeException("Gallery not found!", cause)
 
+    class NotLoggedInException : RuntimeException("Not logged in — the ExHentai cookies are invalid or expired")
+
     // === URL IMPORT STUFF
 
     override val matchingHosts: List<String> = if (exh) {
@@ -1374,8 +1368,18 @@ class EHentai(
                 if (!response.isSuccessful) {
                     return response
                 }
-                val bitmap = BitmapFactory.decodeStream(response.body.byteStream())
-                    ?: throw IOException("Null bitmap($thumbnailPreview)")
+                val bitmap = try {
+                    response.body.use { body ->
+                        ImageDecoder.open(body.byteStream()).use {
+                            it.decodeToBitmap()
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is IOException) throw e
+
+                    throw IOException(e)
+                }
+
                 synchronized(decodedSheets) { decodedSheets[thumbnailPreview.imageUrl] = bitmap }
                 return response.newBuilder().body(cropToJpegBody(bitmap, thumbnailPreview)).build()
             }

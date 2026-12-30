@@ -11,14 +11,18 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.track.interactor.DeleteTrack
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.i18n.MR
 import kotlin.time.Instant
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
@@ -43,6 +47,10 @@ class UpdateTracksTest {
             every { isLoggedIn } returns true
             every { supportsReadingDates } returns true
             every { getCompletionStatus() } returns 2
+            every { getRereadingStatus() } returns -1
+            every { toTrackDate(any()) } answers {
+                TrackDate.Day(firstArg<Instant>().toLocalDateTime(TimeZone.currentSystemDefault()).date)
+            }
             every { getStatusList() } returns listOf(1, 2)
             every { getStatus(1) } returns MR.strings.reading
             every { getStatus(2) } returns MR.strings.completed
@@ -85,7 +93,7 @@ class UpdateTracksTest {
     fun `progress reaches every tracker and the returned records are saved`() = runTest {
         services.forEach { service ->
             coEvery { service.update(any(), any()) } answers {
-                firstArg<DbTrack>().toDomainTrack()!!.copy(startDate = Instant.fromEpochMilliseconds(500)).toDbTrack()
+                firstArg<DbTrack>().toDomainTrack()!!.copy(startDate = TrackDate.Day(LocalDate(1970, 1, 1))).toDbTrack()
             }
         }
         subject.await(10, UpdateTracks.Change.Progress(8)).updatedTrackerIds shouldBe setOf(1L, 2L, 3L)
@@ -141,17 +149,17 @@ class UpdateTracksTest {
         }
 
         every { services[2].supportsReadingDates } returns false
-        subject.await(10, UpdateTracks.Change.Date(start = true, millis = 500)).skippedTrackerIds shouldBe setOf(3L)
+        subject.await(10, UpdateTracks.Change.Date(start = true, date = LocalDate(1970, 1, 1))).skippedTrackerIds shouldBe setOf(3L)
         services.take(2).forEach { service ->
-            coVerify { service.update(match { it.started_reading_date == 500L }, false) }
+            coVerify { service.update(match { it.started_reading_date == TrackDate.Day(LocalDate(1970, 1, 1)) }, false) }
         }
 
         services.forEach { service ->
             coEvery { service.refresh(any()) } answers {
-                firstArg<DbTrack>().also { it.finished_reading_date = 400 }
+                firstArg<DbTrack>().also { it.finished_reading_date = TrackDate.Day(LocalDate(1969, 12, 31)) }
             }
         }
-        subject.await(10, UpdateTracks.Change.Date(start = true, millis = 500)).failedTrackerIds shouldBe setOf(1L, 2L)
+        subject.await(10, UpdateTracks.Change.Date(start = true, date = LocalDate(1970, 1, 1))).failedTrackerIds shouldBe setOf(1L, 2L)
     }
 
     @Test

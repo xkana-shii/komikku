@@ -3,12 +3,13 @@ package eu.kanade.presentation.track
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.ui.manga.track.TrackItem
-import eu.kanade.tachiyomi.util.lang.toJavaLocalDate
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.i18n.MR
 import java.time.format.DateTimeFormatter
 import kotlin.time.Instant
@@ -46,7 +47,7 @@ class TrackerSheetPresentationTest {
             status = 1,
             score = score,
             remoteUrl = "",
-            startDate = Instant.fromEpochMilliseconds(86_400_000),
+            startDate = TrackDate.Day(LocalDate(1970, 1, 2)),
             finishDate = null,
             private = false,
         ),
@@ -71,7 +72,7 @@ class TrackerSheetPresentationTest {
         second.supportsScore shouldBe true
         second.score shouldBe "5.0"
         second.chapters shouldBe "8/100"
-        second.startDate shouldBe format.format(two.track!!.startDate!!.toJavaLocalDate())
+        second.startDate shouldBe "02.01.1970"
         second.finishDate shouldBe null
         second.mismatchedIds shouldBe setOf(1L)
     }

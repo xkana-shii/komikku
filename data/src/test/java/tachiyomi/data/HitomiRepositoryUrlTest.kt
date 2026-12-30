@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -561,7 +562,7 @@ class HitomiRepositoryUrlTest {
                 promoted.chapterFlags shouldBe 5L
                 promoted.userTitle shouldBe "Edited"
                 promoted.lastUpdate shouldBe Instant.fromEpochMilliseconds(111)
-                promoted.nextUpdate shouldBe Instant.fromEpochMilliseconds(222)
+                promoted.nextUpdate shouldBe LocalDate.fromEpochDays(222)
                 promoted.coverLastModified shouldBe Instant.fromEpochMilliseconds(333)
                 promoted.fetchInterval shouldBe 9
                 // Library rows keep their own remote details, as the normal insert-network path does.

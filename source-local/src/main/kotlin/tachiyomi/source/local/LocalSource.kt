@@ -20,7 +20,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
@@ -53,6 +53,7 @@ import tachiyomi.source.local.io.LocalSourceFileSystem
 import tachiyomi.source.local.metadata.fillMetadata
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -112,7 +113,7 @@ class LocalSource(
         Dispatchers.IO,
     ) {
         val lastModifiedLimit = if (filters === LatestFilters) {
-            System.currentTimeMillis() - LATEST_THRESHOLD
+            (Clock.System.now() - LATEST_THRESHOLD).toEpochMilliseconds()
         } else {
             0L
         }
@@ -348,32 +349,22 @@ class LocalSource(
 
     // KMK -->
     /**
-     * Replaces the .noxml in [mangaDir] with one listing [unreadable], empty when there are none.
+     * Writes a .noxml listing [unreadable] to [mangaDir], empty when there are none, over the one already there.
      *
-     * Rewriting it in place isn't safe: some storage providers don't truncate a file opened for writing. So it is
-     * deleted and created again, under a lock and looked up again first, so two refreshes of one entry can't leave a
-     * second copy (".noxml (1)") behind.
+     * Under a lock, so two refreshes of one entry can't both create it and leave a second copy (".noxml (1)") behind.
      */
     private fun writeNoXmlFile(mangaDir: UniFile, unreadable: List<String>) {
         synchronized(noXmlLock) {
-            mangaDir.findFile(".noxml")?.let { existing ->
-                if (!existing.delete()) {
-                    logcat(LogPriority.WARN) { "Couldn't replace ${existing.uri}" }
-                    return
-                }
-            }
             val file = mangaDir.createFile(".noxml") ?: return
-            if (unreadable.isNotEmpty()) {
-                // An empty .noxml left by a failed write would stop every later refresh from checking them
-                file.deleteOnFailure {
-                    file.openOutputStream().use { it.write(unreadable.joinToString("\n").toByteArray()) }
-                }
+            // An empty .noxml left by a failed write would stop every later refresh from checking them
+            file.deleteOnFailure {
+                file.openOutputStream().use { it.write(unreadable.joinToString("\n").toByteArray()) }
             }
         }
     }
 
     /**
-     * Runs [write] on this new file, and deletes the file if [write] fails: a later refresh would take a partly
+     * Runs [write] on this file, and deletes the file if [write] fails: a later refresh would take a partly
      * written ComicInfo or .noxml for a whole one.
      */
     private inline fun UniFile.deleteOnFailure(write: () -> Unit) {
@@ -485,10 +476,12 @@ class LocalSource(
 
         comicInfo.title?.let { chapter.name = it.value }
         comicInfo.number?.value?.let { chapter.number = it.trim() }
-        comicInfo.volume?.value?.let { chapter.volume = it.trim() }
+        (comicInfo.exactVolume?.value ?: comicInfo.volume?.value)?.let { chapter.volume = it.trim() }
         comicInfo.languageISO?.value?.trim()?.takeIf { it.isNotEmpty() }?.let { chapter.language = it }
         comicInfo.translator?.let { chapter.scanlators = it.toScanlators() }
-        comicInfo.note?.value?.trim()?.takeIf { it.isNotEmpty() }?.let { chapter.note = it }
+        comicInfo.chapterStats?.let { chapter.stats = SChapter.Stats(it.views, it.likes) }
+        comicInfo.note?.let { chapter.note = it.value }
+        comicInfo.chapterThumbnail?.let { chapter.thumbnail = SChapter.Thumbnail(it.url, it.aspectRatio) }
 
         // only bother with partial dates if the year is not null, abandon date parsing otherwise
         val year = comicInfo.year?.value?.takeIf { it > 0 }?.toString()?.padStart(4, '0') ?: return
@@ -496,7 +489,7 @@ class LocalSource(
         val day = (comicInfo.day?.value?.coerceIn(1, 31) ?: 1).toString().padStart(2, '0')
 
         val dateInstant = try {
-            LocalDate.parse("$year-$month-$day").atStartOfDayIn(TimeZone.currentSystemDefault())
+            LocalDate.parse("$year-$month-$day").atStartOfDayIn(TimeZoneContext.System.currentTimeZone())
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             null
@@ -524,7 +517,7 @@ class LocalSource(
                         val format = Format.valueOf(chapterFile)
                         if (format is Format.Epub) {
                             format.file.epubReader(context).use { epub ->
-                                epub.fillMetadata(manga, this)
+                                epub.fillMetadata(manga, this, TimeZoneContext.System.currentTimeZone())
                             }
                         } else {
                             getComicInfoForChapter(chapterFile) { stream, /* SY --> */ _ /* SY <-- */ ->
@@ -622,7 +615,7 @@ class LocalSource(
         const val COMIC_INFO_ARCHIVE = "ComicInfo.cbm"
         // SY <--
 
-        private val LATEST_THRESHOLD = 7.days.inWholeMilliseconds
+        private val LATEST_THRESHOLD = 7.days
     }
 }
 

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 class RefreshTracksTest {
@@ -60,8 +61,8 @@ class RefreshTracksTest {
             "status" to { it.copy(status = 2L) },
             "title" to { it.copy(title = "Other Title") },
             "totalChapters" to { it.copy(totalChapters = 25L) },
-            "startDate" to { it.copy(startDate = Instant.fromEpochMilliseconds(3_000L)) },
-            "finishDate" to { it.copy(finishDate = Instant.fromEpochMilliseconds(4_000L)) },
+            "startDate" to { it.copy(startDate = TrackDate.Moment(Instant.fromEpochMilliseconds(3_000L))) },
+            "finishDate" to { it.copy(finishDate = TrackDate.Moment(Instant.fromEpochMilliseconds(4_000L))) },
             "private" to { it.copy(private = true) },
             "remoteUrl" to { it.copy(remoteUrl = "https://example.test/track/21") },
             "libraryId" to { it.copy(libraryId = 31L) },
@@ -149,8 +150,8 @@ class RefreshTracksTest {
         status = 1L,
         score = 5.0,
         remoteUrl = "https://example.test/track/20",
-        startDate = Instant.fromEpochMilliseconds(1_000L),
-        finishDate = Instant.fromEpochMilliseconds(2_000L),
+        startDate = TrackDate.Moment(Instant.fromEpochMilliseconds(1_000L)),
+        finishDate = TrackDate.Moment(Instant.fromEpochMilliseconds(2_000L)),
         private = false,
     )
 

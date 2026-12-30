@@ -55,6 +55,7 @@ class MigrateMangaUseCaseTest {
         getTracks = mockk<GetTracks>(relaxed = true),
         upsertTrack = mockk<UpsertTrack>(relaxed = true),
         coverCache = mockk<CoverCache>(relaxed = true),
+        setMangaUserInfo = mockk(relaxed = true),
         updateMangaFromRemote = updateMangaFromRemote,
         getHistory = mockk<GetHistory>(relaxed = true),
         upsertHistory = mockk<UpsertHistory>(relaxed = true),

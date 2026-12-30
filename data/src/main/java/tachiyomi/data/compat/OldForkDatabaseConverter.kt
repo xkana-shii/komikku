@@ -272,6 +272,15 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
             "SELECT json_group_array(item) FROM split WHERE item != '') END",
         column,
     )
+
+    /** As in 82.sqm: a day, or the exact time on Kitsu (3) and Hikka (10). The old fork stored milliseconds, 0 for none. */
+    private fun trackDate(column: String) = mapped(
+        "CASE WHEN tracker_id IN (3, 10) " +
+            "THEN strftime('%Y-%m-%dT%H:%M:%fZ', nullif($column, 0) / 1000.0, 'unixepoch') " +
+            "ELSE date(nullif($column, 0) / 1000, 'unixepoch', 'localtime') END",
+        column,
+        "tracker_id",
+    )
     // KNS <--
 
     /**
@@ -293,6 +302,12 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
             "remote_extra_info" to mapped("'[]'"),
             "remote_trackers" to mapped("'{}'"),
             "remote_stats" to mapped("'{}'"),
+            // As in 83.sqm: the day of the next update, which was stored as its midnight
+            "state_chapter_next_update" to mapped(
+                "CAST(strftime('%s', nullif(state_chapter_next_update, 0) / 1000, 'unixepoch', 'localtime') " +
+                    "AS INTEGER) / 86400",
+                "state_chapter_next_update",
+            ),
             // KNS <--
             // Old fork: user_favorite_at was the favorite-change time and state_date_added the date
             // added. Here user_favorite_at is the date added (0 = unknown, as in Komi-kun's 49.sqm)
@@ -345,6 +360,12 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
         "category" to mapOf(
             "is_syncing" to mapped("0"),
         ),
+        // KNS -->
+        "manga_track" to mapOf(
+            "start_date" to trackDate("start_date"),
+            "finish_date" to trackDate("finish_date"),
+        ),
+        // KNS <--
     )
 
     private fun String.quoted(): String = "\"" + replace("\"", "\"\"") + "\""

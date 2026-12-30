@@ -239,7 +239,6 @@
     <string name="pref_remove_after_marked_as_read">Ааҕыллыбыт диэн суруллубутун кэннэ</string>
     <string name="requires_app_restart">Уларыйыы киирэрин гына эбилиги хос холбоо</string>
     <string name="cache_delete_error">Кээс сотторуутугар сыыһааһын буолла</string>
-    <string name="cache_deleted">Кээс ыраастанна. %1$d билэ сотторуллубут этэ</string>
     <string name="used_cache">Туттуллубут: %1$s</string>
     <string name="pref_clear_chapter_cache">Түһүмэх кээһин ыраастааһын</string>
     <string name="label_data">Билим</string>
@@ -380,6 +379,7 @@
     <string name="action_display_show_number_of_items">Мал төһө элбэҕин көрдөр</string>
     <string name="action_sort_chapter_fetch_date">Кэлэр күнэ</string>
     <string name="action_filter_tracked">Суолун көрө сылдьабыт</string>
+    <string name="cache_deleted">Кээс ыраастанна. %1$d билэ сотторуллубут этэ</string>
     <string name="action_filter_empty">Биилтирэни ылыы</string>
     <string name="update_1hour">биир чаас аайы</string>
     <string name="update_3hour">үс чаас аайы</string>

@@ -10,7 +10,6 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.DeletableTracker
-import eu.kanade.tachiyomi.data.track.ReadingDates
 import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.mangabaka.dto.MangaBakaOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
@@ -21,6 +20,7 @@ import tachiyomi.domain.manga.model.MangaTracker
 import tachiyomi.domain.manga.model.SequelPrequelEntry
 import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
+import kotlin.time.Clock
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
@@ -121,11 +121,14 @@ class MangaBaka(
             track.status != getRereadingStatus()
         ) {
             track.status = getReadingStatus()
+            if (track.started_reading_date == null) track.started_reading_date = toTrackDate(Clock.System.now())
         }
         track.last_chapter_read = chapterNumber.toDouble()
         if (hasReachedEnd(track)) {
             track.status = getCompletionStatus()
-            track.finished_reading_date = ReadingDates.finished(track.finished_reading_date, System.currentTimeMillis())
+            if (track.finished_reading_date == null) {
+                track.finished_reading_date = toTrackDate(Clock.System.now())
+            }
         }
         updateRemote(track)
         return track
@@ -139,18 +142,13 @@ class MangaBaka(
         if (track.status != COMPLETED && didReadChapter) {
             // KNS --> only a series MangaBaka lists as completed is finished by its last chapter
             if (hasReachedEnd(track)) {
-                // KNS <--
                 track.status = COMPLETED
-                // KNS --> completing (also a reread) keeps an existing finish date
-                track.finished_reading_date = ReadingDates.finished(track.finished_reading_date, System.currentTimeMillis())
+                if (track.finished_reading_date == null) {
+                    track.finished_reading_date = toTrackDate(Clock.System.now())
+                }
                 // KNS <--
             } else if (track.status != REREADING) {
                 track.status = READING
-                if (track.last_chapter_read == 1.0) {
-                    // KNS --> reading chapter 1 again keeps an existing start date
-                    track.started_reading_date = ReadingDates.started(track.started_reading_date, System.currentTimeMillis())
-                    // KNS <--
-                }
             }
         }
 

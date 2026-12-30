@@ -5,15 +5,18 @@ import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import komikun.hitomi.HitomiIdentity
 import komikun.hitomi.canonicalizeHitomiBackupManga
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.track.model.TrackDate
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Type
+import kotlin.time.Instant
 
 /**
  * The backup model copy helpers are hand-maintained field lists. A field added to a model but not
@@ -139,6 +142,13 @@ class BackupCopiesTest {
                     cls.isEnum -> cls.enumConstants?.lastOrNull()
                         ?: error("enum $cls has no constants ($path)")
                     cls == Any::class.java -> "sample:$path"
+                    cls == TrackDate::class.java -> if (uniqueInt(path) % 2 == 0) {
+                        TrackDate.Day(LocalDate.fromEpochDays(uniqueInt(path) % 20_000))
+                    } else {
+                        TrackDate.Moment(Instant.fromEpochMilliseconds(uniqueInt(path).toLong() * 1000L))
+                    }
+                    cls == LocalDate::class.java -> LocalDate.fromEpochDays(uniqueInt(path) % 20_000)
+                    cls == Instant::class.java -> Instant.fromEpochMilliseconds(uniqueInt(path).toLong() * 1000L)
                     depth > 6 -> error("recursive model type $cls at $path")
                     else -> instantiate(cls, path, depth)
                 }

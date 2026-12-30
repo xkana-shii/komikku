@@ -45,6 +45,9 @@ class GetPagePreviewsTest {
         val getPagePreviews = GetPagePreviews(
             pagePreviewCache = mockk { every { getPageListFromCache(any(), any(), any()) } throws IOException("not cached") },
             getChaptersByMangaId = mockk { coEvery { await(any(), any()) } returns emptyList() },
+            getMergedChaptersByMangaId = mockk { coEvery { await(any(), any()) } returns emptyList() },
+            getManga = mockk { coEvery { await(any()) } returns null },
+            sourceManager = mockk(relaxed = true),
         )
 
         getPagePreviews.await(Manga.create().copy(id = 1L), source, page = 1)

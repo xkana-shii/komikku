@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 import nl.adaptivity.xmlutil.serialization.XmlElement
 import nl.adaptivity.xmlutil.serialization.XmlSerialName
 import nl.adaptivity.xmlutil.serialization.XmlValue
-import java.util.Locale
 import kotlin.math.roundToInt
 
 const val COMIC_INFO_FILE = "ComicInfo.xml"
@@ -16,32 +15,22 @@ fun SManga.getComicInfo() = ComicInfo(
     writer = author?.let { ComicInfo.Writer(it) },
     penciller = artist?.let { ComicInfo.Penciller(it) },
     genre = genres.joinToString().ifEmpty { null }?.let { ComicInfo.Genre(it) },
-    publishingStatus = ComicInfo.PublishingStatusTachiyomi(
-        ComicInfoPublishingStatus.toComicInfoValue(status.toLong()),
-    ),
-    title = null,
-    number = null,
-    volume = null,
-    web = null,
     languageISO = language?.let { ComicInfo.LanguageISO(it) },
     manga = readingMode?.toComicInfoManga(),
     ageRating = contentRating?.toComicInfoAgeRating(),
     communityRating = rating?.toComicInfoCommunityRating(),
-    alternativeTitles = altTitles.toComicInfoAlternativeTitles(),
-    localizedSeries = null,
-    note = null,
-    translator = null,
-    inker = null,
-    colorist = null,
-    letterer = null,
-    coverArtist = null,
-    tags = null,
-    year = null,
-    month = null,
-    day = null,
-    categories = null,
-    source = null,
-    padding = null,
+    publishingStatus = ComicInfo.PublishingStatusTachiyomi(
+        ComicInfoPublishingStatus.toComicInfoValue(status.toLong()),
+    ),
+    banner = banner?.let { ComicInfo.BannerMihon(it) },
+    alternativeTitles = altTitles.map { ComicInfo.AlternativeTitleMihon(it) },
+    originalLanguage = originalLanguage?.let { ComicInfo.OriginalLanguageMihon(it) },
+    rating = rating?.let { ComicInfo.RatingMihon(it.score, it.votes) },
+    stats = stats.takeIf { it != SManga.Stats() }?.let { ComicInfo.StatsMihon(it.views, it.likes, it.followers) },
+    readingMode = readingMode?.let { ComicInfo.ReadingModeMihon(it.name) },
+    links = externalLinks.map { ComicInfo.LinkMihon(it.label, it.language, it.url) },
+    extraInfo = extraInfo.map { ComicInfo.ExtraInfoMihon(it.label, it.value) },
+    trackers = trackers.map { (tracker, id) -> ComicInfo.TrackerMihon(tracker.name, id) },
 )
 
 fun SManga.copyFromComicInfo(comicInfo: ComicInfo) {
@@ -75,31 +64,42 @@ fun SManga.copyFromComicInfo(comicInfo: ComicInfo) {
         ?.let { artist = it }
 
     comicInfo.languageISO?.value?.trim()?.takeIf { it.isNotEmpty() }?.let { language = it }
-    comicInfo.manga?.toReadingMode()?.let { readingMode = it }
     comicInfo.ageRating?.toContentRating()?.let { contentRating = it }
-    comicInfo.communityRating?.toRating()?.let { rating = it }
+    (SManga.ReadingMode.entries.find { it.name == comicInfo.readingMode?.value } ?: comicInfo.manga?.toReadingMode())
+        ?.let { readingMode = it }
+    (comicInfo.rating?.let { SManga.Rating(it.score, it.votes) } ?: comicInfo.communityRating?.toRating())
+        ?.let { rating = it }
 
-    listOfNotNull(comicInfo.localizedSeries?.value)
-        .plus(comicInfo.alternativeTitles?.value?.lines().orEmpty())
+    banner = comicInfo.banner?.value
+    // KNS --> other programs' localized series, and the titles in one element, as this app wrote them at first
+    altTitles = comicInfo.alternativeTitles.map { it.value }
+        .plus(comicInfo.oldAlternativeTitles?.value?.lines().orEmpty())
+        .plus(comicInfo.localizedSeries?.value.orEmpty())
         .map { it.trim() }
         .filter { it.isNotEmpty() && it != title }
         .distinct()
-        .takeIf { it.isNotEmpty() }
-        ?.let { altTitles = it }
+    // KNS <--
+    originalLanguage = comicInfo.originalLanguage?.value
+    comicInfo.stats?.let { stats = SManga.Stats(it.views, it.likes, it.followers) }
+    externalLinks = comicInfo.links.map { SManga.ExternalLink(it.label, it.url, it.language) }
+    extraInfo = comicInfo.extraInfo.map { SManga.ExtraInfo(it.label, it.value) }
+    trackers = comicInfo.trackers
+        .mapNotNull { saved -> SManga.Tracker.entries.find { it.name == saved.name }?.let { it to saved.id } }
+        .toMap()
 
     status = ComicInfoPublishingStatus.toSMangaValue(comicInfo.publishingStatus?.value)
 }
 
 /** Only right to left has a value of its own; "Yes" says the entry is manga without telling its direction. */
-fun ComicInfo.Manga.toReadingMode(): SManga.ReadingMode? =
+private fun ComicInfo.Manga.toReadingMode(): SManga.ReadingMode? =
     SManga.ReadingMode.RightToLeft.takeIf { value == COMIC_INFO_MANGA_RIGHT_TO_LEFT }
 
-fun SManga.ReadingMode.toComicInfoManga(): ComicInfo.Manga? =
+private fun SManga.ReadingMode.toComicInfoManga(): ComicInfo.Manga? =
     ComicInfo.Manga(COMIC_INFO_MANGA_RIGHT_TO_LEFT).takeIf { this == SManga.ReadingMode.RightToLeft }
 
 private const val COMIC_INFO_MANGA_RIGHT_TO_LEFT = "YesAndRightToLeft"
 
-fun SManga.ContentRating.toComicInfoAgeRating(): ComicInfo.AgeRating = ComicInfo.AgeRating(
+private fun SManga.ContentRating.toComicInfoAgeRating(): ComicInfo.AgeRating = ComicInfo.AgeRating(
     when (this) {
         SManga.ContentRating.Everyone -> "Everyone"
         SManga.ContentRating.Teen -> "Teen"
@@ -108,7 +108,7 @@ fun SManga.ContentRating.toComicInfoAgeRating(): ComicInfo.AgeRating = ComicInfo
     },
 )
 
-fun ComicInfo.AgeRating.toContentRating(): SManga.ContentRating? = when (value.trim()) {
+private fun ComicInfo.AgeRating.toContentRating(): SManga.ContentRating? = when (value.trim()) {
     "Early Childhood", "Everyone", "Everyone 10+", "G", "Kids to Adults", "PG" -> SManga.ContentRating.Everyone
     "Teen" -> SManga.ContentRating.Teen
     "M", "MA15+", "Mature 17+" -> SManga.ContentRating.Mature
@@ -116,55 +116,70 @@ fun ComicInfo.AgeRating.toContentRating(): SManga.ContentRating? = when (value.t
     else -> null
 }
 
-/** ComicInfo rates from 0 to 5, sources from 0 to 100. */
-fun SManga.Rating.toComicInfoCommunityRating(): ComicInfo.CommunityRating =
-    ComicInfo.CommunityRating(String.format(Locale.ROOT, "%.1f", score / 20.0))
+// From 0.0 to 5.0 with one decimal, the exact score is in RatingMihon
+private fun SManga.Rating.toComicInfoCommunityRating(): ComicInfo.CommunityRating =
+    ComicInfo.CommunityRating(((score / 2.0).roundToInt() / 10.0).toString())
 
-fun ComicInfo.CommunityRating.toRating(): SManga.Rating? = value.trim().toDoubleOrNull()
-    ?.takeIf { it in 0.0..5.0 }
-    ?.let { SManga.Rating((it * 20).roundToInt()) }
-
-fun List<String>.toComicInfoAlternativeTitles(): ComicInfo.AlternativeTitlesMihon? =
-    takeIf { it.isNotEmpty() }?.let { ComicInfo.AlternativeTitlesMihon(it.joinToString("\n")) }
+private fun ComicInfo.CommunityRating.toRating(): SManga.Rating? =
+    value.trim().toDoubleOrNull()?.takeIf { it in 0.0..5.0 }?.let { SManga.Rating((it * 20).roundToInt()) }
 
 fun ComicInfo.Translator.toScanlators(): List<String> =
     value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
-// https://anansi-project.github.io/docs/comicinfo/schemas/v2.0
+// https://github.com/anansi-project/comicinfo/blob/main/drafts/v2.1/ComicInfo.xsd
+// The schema is a sequence, so its elements have to stay in this order
 @Suppress("UNUSED")
 @Serializable
 @XmlSerialName("ComicInfo", "", "")
 data class ComicInfo(
-    val title: Title?,
-    val series: Series?,
-    val number: Number?,
-    val volume: Volume?,
-    val summary: Summary?,
-    val writer: Writer?,
-    val penciller: Penciller?,
-    val inker: Inker?,
-    val colorist: Colorist?,
-    val letterer: Letterer?,
-    val coverArtist: CoverArtist?,
-    val translator: Translator?,
-    val genre: Genre?,
-    val tags: Tags?,
-    val web: Web?,
-    val languageISO: LanguageISO?,
-    val manga: Manga?,
-    val ageRating: AgeRating?,
-    val communityRating: CommunityRating?,
-    val localizedSeries: LocalizedSeries?,
-    val year: Year?,
-    val month: Month?,
-    val day: Day?,
-    val publishingStatus: PublishingStatusTachiyomi?,
-    val categories: CategoriesTachiyomi?,
-    val source: SourceMihon?,
-    val alternativeTitles: AlternativeTitlesMihon?,
-    val note: NoteMihon?,
+    val title: Title? = null,
+    val series: Series? = null,
+    val number: Number? = null,
+    val volume: Volume? = null,
+    val summary: Summary? = null,
+    val notes: Notes? = null,
+    val year: Year? = null,
+    val month: Month? = null,
+    val day: Day? = null,
+    val writer: Writer? = null,
+    val penciller: Penciller? = null,
+    val inker: Inker? = null,
+    val colorist: Colorist? = null,
+    val letterer: Letterer? = null,
+    val coverArtist: CoverArtist? = null,
+    val translator: Translator? = null,
+    val genre: Genre? = null,
+    val tags: Tags? = null,
+    val web: Web? = null,
+    val pageCount: PageCount? = null,
+    val languageISO: LanguageISO? = null,
+    val manga: Manga? = null,
+    val seriesGroup: SeriesGroup? = null,
+    val ageRating: AgeRating? = null,
+    val communityRating: CommunityRating? = null,
+    val publishingStatus: PublishingStatusTachiyomi? = null,
+    val categories: CategoriesTachiyomi? = null,
+    val source: SourceMihon? = null,
+    val exactVolume: VolumeMihon? = null,
+    val note: NoteMihon? = null,
+    val chapterThumbnail: ChapterThumbnailMihon? = null,
+    val chapterStats: ChapterStatsMihon? = null,
+    val cover: CoverMihon? = null,
+    val banner: BannerMihon? = null,
+    val alternativeTitles: List<AlternativeTitleMihon> = emptyList(),
+    val originalLanguage: OriginalLanguageMihon? = null,
+    val rating: RatingMihon? = null,
+    val stats: StatsMihon? = null,
+    val readingMode: ReadingModeMihon? = null,
+    val links: List<LinkMihon> = emptyList(),
+    val extraInfo: List<ExtraInfoMihon> = emptyList(),
+    val trackers: List<TrackerMihon> = emptyList(),
+    // KNS --> only read
+    val localizedSeries: LocalizedSeries? = null,
+    val oldAlternativeTitles: AlternativeTitlesMihon? = null,
+    // KNS <--
     // SY -->
-    val padding: PaddingTachiyomiSY?,
+    val padding: PaddingTachiyomiSY? = null,
     // SY <--
 ) {
     @XmlElement(false)
@@ -195,6 +210,10 @@ data class ComicInfo(
     @Serializable
     @XmlSerialName("Summary", "", "")
     data class Summary(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("Notes", "", "")
+    data class Notes(@XmlValue(true) val value: String = "")
 
     @Serializable
     @XmlSerialName("Writer", "", "")
@@ -237,25 +256,24 @@ data class ComicInfo(
     data class Web(@XmlValue(true) val value: String = "")
 
     @Serializable
+    @XmlSerialName("PageCount", "", "")
+    data class PageCount(@XmlValue(true) val value: Int = 0)
+
+    @Serializable
     @XmlSerialName("LanguageISO", "", "")
     data class LanguageISO(@XmlValue(true) val value: String = "")
 
     @Serializable
-    @XmlSerialName("Manga", "", "")
-    data class Manga(@XmlValue(true) val value: String = "")
+    @XmlSerialName("SeriesGroup", "", "")
+    data class SeriesGroup(@XmlValue(true) val value: String = "")
 
     @Serializable
     @XmlSerialName("AgeRating", "", "")
     data class AgeRating(@XmlValue(true) val value: String = "")
 
-    // A decimal in the spec, read as text so a malformed value doesn't fail the whole file
     @Serializable
-    @XmlSerialName("CommunityRating", "", "")
-    data class CommunityRating(@XmlValue(true) val value: String = "")
-
-    @Serializable
-    @XmlSerialName("LocalizedSeries", "", "")
-    data class LocalizedSeries(@XmlValue(true) val value: String = "")
+    @XmlSerialName("Manga", "", "")
+    data class Manga(@XmlValue(true) val value: String = "")
 
     @Serializable
     @XmlSerialName("Year", "", "")
@@ -268,6 +286,11 @@ data class ComicInfo(
     @Serializable
     @XmlSerialName("Day", "", "")
     data class Day(@XmlValue(true) val value: Int = -1)
+
+    // A decimal in the spec, read as text so a malformed one doesn't fail the whole file
+    @Serializable
+    @XmlSerialName("CommunityRating", "", "")
+    data class CommunityRating(@XmlValue(true) val value: String = "")
 
     // The spec doesn't have a good field for this
     @Serializable
@@ -282,21 +305,102 @@ data class ComicInfo(
     @XmlSerialName("SourceMihon", "http://www.w3.org/2001/XMLSchema", "mh")
     data class SourceMihon(@XmlValue(true) val value: String = "")
 
-    /** One title a line. */
+    // KNS -->
+    @Serializable
+    @XmlSerialName("LocalizedSeries", "", "")
+    data class LocalizedSeries(@XmlValue(true) val value: String = "")
+
     @Serializable
     @XmlSerialName("AlternativeTitlesMihon", "http://www.w3.org/2001/XMLSchema", "mh")
     data class AlternativeTitlesMihon(@XmlValue(true) val value: String = "")
-
-    // Taggers write their own text to the spec's Notes, which would show as the chapter's note
-    @Serializable
-    @XmlSerialName("NoteMihon", "http://www.w3.org/2001/XMLSchema", "mh")
-    data class NoteMihon(@XmlValue(true) val value: String = "")
+    // KNS <--
 
     // SY -->
     @Serializable
     @XmlSerialName("PaddingTachiyomiSY", "http://www.w3.org/2001/XMLSchema", "tysy")
     data class PaddingTachiyomiSY(@XmlValue(true) val value: String = "")
     // SY <--
+
+    @Serializable
+    @XmlSerialName("VolumeMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class VolumeMihon(@XmlValue(true) val value: String = "")
+
+    // Notes is "usually used to store information about the application that created the ComicInfo.xml file"
+    // https://anansi-project.github.io/docs/comicinfo/documentation#notes
+    @Serializable
+    @XmlSerialName("NoteMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class NoteMihon(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("ChapterThumbnailMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class ChapterThumbnailMihon(
+        @XmlElement(false) val aspectRatio: Double = 1.0,
+        @XmlValue(true) val url: String = "",
+    )
+
+    @Serializable
+    @XmlSerialName("ChapterStatsMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class ChapterStatsMihon(
+        @XmlElement(false) val views: Long? = null,
+        @XmlElement(false) val likes: Long? = null,
+    )
+
+    @Serializable
+    @XmlSerialName("CoverMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class CoverMihon(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("BannerMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class BannerMihon(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("AlternativeTitleMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class AlternativeTitleMihon(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("OriginalLanguageMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class OriginalLanguageMihon(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("RatingMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class RatingMihon(
+        @XmlValue(true) val score: Int,
+        @XmlElement(false) val votes: Int? = null,
+    )
+
+    @Serializable
+    @XmlSerialName("StatsMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class StatsMihon(
+        @XmlElement(false) val views: Long? = null,
+        @XmlElement(false) val likes: Long? = null,
+        @XmlElement(false) val followers: Long? = null,
+    )
+
+    @Serializable
+    @XmlSerialName("ReadingModeMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class ReadingModeMihon(@XmlValue(true) val value: String = "")
+
+    @Serializable
+    @XmlSerialName("LinkMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class LinkMihon(
+        @XmlElement(false) val label: String = "",
+        @XmlElement(false) val language: String? = null,
+        @XmlValue(true) val url: String = "",
+    )
+
+    @Serializable
+    @XmlSerialName("ExtraInfoMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class ExtraInfoMihon(
+        @XmlElement(false) val label: String = "",
+        @XmlValue(true) val value: String = "",
+    )
+
+    @Serializable
+    @XmlSerialName("TrackerMihon", "http://www.w3.org/2001/XMLSchema", "mh")
+    data class TrackerMihon(
+        @XmlElement(false) val name: String = "",
+        @XmlValue(true) val id: String = "",
+    )
 }
 
 enum class ComicInfoPublishingStatus(

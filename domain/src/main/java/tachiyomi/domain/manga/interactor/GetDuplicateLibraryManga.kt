@@ -33,7 +33,8 @@ class GetDuplicateLibraryManga(
 
         val trackMatches = buildSet {
             addAll(mangaRepository.getTrackDuplicateMangaIds(manga.id))
-            if (manga.trackers.isNotEmpty()) addAll(mangaRepository.getSourceTrackerDuplicateMangaIds(manga.id))
+            // Also without ids from its own source, as an entry the user tracks matches the ids other sources list
+            addAll(mangaRepository.getSourceTrackerDuplicateMangaIds(manga.id))
         }
         val candidates = library?.candidates
             ?: mangaRepository.getDuplicateCandidateKeys(manga.id).map { DuplicateMatcher.Candidate(it) }

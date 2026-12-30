@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,6 +46,12 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/**
+ * Whether the [AdaptiveSheet] around the content has opened. Don't animate the content's size before that, as every
+ * size change restarts the opening animation of [ModalBottomSheet] and holds the sheet back.
+ */
+val LocalSheetOpened = compositionLocalOf { true }
 
 @Composable
 fun AdaptiveSheet(

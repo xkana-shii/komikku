@@ -6,12 +6,12 @@ import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.TimeZoneContext
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.math.abs
-import kotlin.time.Instant
 
 // KNS -->
 /**
@@ -143,9 +143,12 @@ internal object PreferredTrackerReconciler {
         // Dates: the same day, so a service that stores another time of day does not differ forever. An absent
         // date on the preferred tracker is a removal, as it reads reading dates itself.
         if (source.supportsReadingDates && destination.supportsReadingDates) {
-            val start = if (sameDay(sourceTrack.startDate, edited.startDate)) edited.startDate else sourceTrack.startDate
-            val finish = if (sameDay(sourceTrack.finishDate, edited.finishDate)) edited.finishDate else sourceTrack.finishDate
-            val ordered = start == null || finish == null || start <= finish
+            val zone = TimeZoneContext.System.currentTimeZone()
+            fun dateFor(from: TrackDate?, own: TrackDate?): TrackDate? =
+                if (sameDay(from, own, zone)) own else from?.let { destination.toTrackDate(it.toInstant(zone)) }
+            val start = dateFor(sourceTrack.startDate, edited.startDate)
+            val finish = dateFor(sourceTrack.finishDate, edited.finishDate)
+            val ordered = start == null || finish == null || start.toLocalDate(zone) <= finish.toLocalDate(zone)
             if (ordered && (start != edited.startDate || finish != edited.finishDate)) {
                 edited = edited.copy(startDate = start, finishDate = finish)
             }
@@ -154,9 +157,12 @@ internal object PreferredTrackerReconciler {
         return edited.takeIf { it != destinationTrack }
     }
 
-    internal fun sameDay(a: Instant?, b: Instant?, zone: TimeZone = TimeZone.currentSystemDefault()): Boolean {
-        if (a == null || b == null) return a == b
-        return a.toLocalDateTime(zone).date == b.toLocalDateTime(zone).date
+    internal fun sameDay(
+        a: TrackDate?,
+        b: TrackDate?,
+        zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
+    ): Boolean {
+        return a?.toLocalDate(zone) == b?.toLocalDate(zone)
     }
 }
 // KNS <--

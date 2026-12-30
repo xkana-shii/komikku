@@ -15,6 +15,7 @@ import komikun.hitomi.HitomiUrl
 import komikun.hitomi.coalesceRestoredMangas
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.datetime.TimeZoneContext
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
@@ -1003,8 +1004,9 @@ class RestoreRepositoryImpl(
                 } else {
                     track.status
                 }
-                val mergedStartDate = listOfNotNull(track.startDate, dbTrack.startDate).minOrNull()
-                val mergedFinishDate = listOfNotNull(track.finishDate, dbTrack.finishDate).maxOrNull()
+                val tz = TimeZoneContext.System.currentTimeZone()
+                val mergedStartDate = listOfNotNull(track.startDate, dbTrack.startDate).minByOrNull { it.toInstant(tz) }
+                val mergedFinishDate = listOfNotNull(track.finishDate, dbTrack.finishDate).maxByOrNull { it.toInstant(tz) }
                 val mergedTotalChapters = max(track.totalChapters, dbTrack.totalChapters)
                 val mergedPrivate = track.private || dbTrack.private
 

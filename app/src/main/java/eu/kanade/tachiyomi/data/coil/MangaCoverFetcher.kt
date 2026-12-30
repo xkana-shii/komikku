@@ -20,8 +20,10 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher.Companion.USE_CUSTOM_COVE
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.util.system.isOnline
 import exh.log.xLogW
+import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -584,7 +586,9 @@ class MangaCoverFetcher(
                 options = options,
                 customCoverFileLazy = lazy { coverCache.getCustomCoverFile(data.id) },
                 diskCacheKeyLazy = lazy { imageLoader.components.key(data, options)!! },
-                getSource = { sourceManager.get(data.source) as? HttpSource },
+                // SY -->
+                getSource = { resolveCoverSource(sourceManager, data.source, data.id) },
+                // SY <--
                 callFactoryLazy = callFactoryLazy,
                 imageLoader = imageLoader,
                 uiPreferences = uiPreferences,
@@ -622,7 +626,9 @@ class MangaCoverFetcher(
                 options = options,
                 customCoverFileLazy = lazy { coverCache.getCustomCoverFile(data.mangaId) },
                 diskCacheKeyLazy = lazy { imageLoader.components.key(data, options)!! },
-                getSource = { sourceManager.get(data.sourceId) as? HttpSource },
+                // SY -->
+                getSource = { resolveCoverSource(sourceManager, data.sourceId, data.mangaId) },
+                // SY <--
                 callFactoryLazy = callFactoryLazy,
                 imageLoader = imageLoader,
                 uiPreferences = uiPreferences,
@@ -691,7 +697,6 @@ class MangaCoverFetcher(
         // KMK <--
     }
 }
-
 // KUN -->
 private val RECOVERABLE_HTTP_CODES = setOf(403, 404, 410)
 
@@ -713,3 +718,18 @@ internal fun Throwable.isRecoverableCoverFailure(): Boolean {
 // KUN <--
 
 data class SourceImage(val sourceId: Long, val url: String)
+
+// SY -->
+private suspend fun resolveCoverSource(
+    sourceManager: SourceManager,
+    sourceId: Long,
+    mangaId: Long,
+): HttpSource? {
+    val source = sourceManager.get(sourceId) as? HttpSource
+    return if (sourceId == MERGED_SOURCE_ID && source is MergedSource) {
+        source.coverSource(mangaId) ?: source
+    } else {
+        source
+    }
+}
+// SY <--

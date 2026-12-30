@@ -105,6 +105,15 @@ class MergedSource(private val context: Context) : HttpSource() {
         }
     }
 
+    suspend fun coverSource(mangaId: Long): HttpSource? {
+        val entries = getMergedEntriesById.await(mangaId)
+        if (entries.isEmpty()) return null
+        val infoMangaId = getMergeSettings.await(mangaId)?.infoMangaId
+        val entry = entries.firstOrNull { it.mangaId == infoMangaId } ?: entries.first()
+        val entryManga = getManga.await(entry.mangaId)
+        return sourceManager.getOrStub(entryManga?.source ?: -1) as? HttpSource
+    }
+
     suspend fun fetchChaptersAndSync(manga: Manga, downloadChapters: Boolean = true): List<Chapter> {
         val mangaEntries = getMergedEntriesById.await(manga.id)
         require(mangaEntries.isNotEmpty()) {

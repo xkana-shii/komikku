@@ -4,17 +4,21 @@ import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.tachiyomi.data.track.DeletableTracker
+import eu.kanade.tachiyomi.data.track.ReadingDates
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.mdlist.MdList
 import exh.md.utils.FollowStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.atStartOfDayIn
 import tachiyomi.domain.track.interactor.DeleteTrack
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.i18n.MR
 import kotlin.math.abs
-import kotlin.time.Instant
+import kotlin.time.Clock
 
 // KNS -->
 /**
@@ -44,8 +48,8 @@ class UpdateTracks(
         /** [status] is a status of [sourceId]. */
         data class Status(val sourceId: Long, val status: Long) : Change
 
-        /** Epoch milliseconds; 0 removes the date. */
-        data class Date(val start: Boolean, val millis: Long) : Change
+        /** A `null` [date] removes it. */
+        data class Date(val start: Boolean, val date: LocalDate?) : Change
     }
 
     data class Result(
@@ -71,7 +75,8 @@ class UpdateTracks(
             val edited = when (change) {
                 is Change.Progress -> {
                     require(change.chapter >= 0)
-                    current.copy(lastChapterRead = change.chapter.toDouble())
+                    ReadingDates.afterReading(service, current, change.chapter.toDouble(), Clock.System.now())
+                        .copy(lastChapterRead = change.chapter.toDouble())
                 }
                 is Change.Score -> {
                     val source = requireNotNull(manager.get(change.sourceId))
@@ -94,16 +99,17 @@ class UpdateTracks(
                     )
                 }
                 is Change.Date -> {
-                    require(change.millis >= 0)
-                    val date = change.millis.takeIf { it > 0 }?.let(Instant::fromEpochMilliseconds)
-                    val start = current.startDate
-                    val finish = current.finishDate
+                    val zone = TimeZoneContext.System.currentTimeZone()
+                    val date = change.date
+                    val trackDate = date?.let { service.toTrackDate(it.atStartOfDayIn(zone)) }
+                    val start = current.startDate?.toLocalDate(zone)
+                    val finish = current.finishDate?.toLocalDate(zone)
                     if (change.start) {
                         if (date != null && finish != null && date > finish) throw InvalidDate()
-                        current.copy(startDate = date)
+                        current.copy(startDate = trackDate)
                     } else {
                         if (date != null && start != null && date < start) throw InvalidDate()
-                        current.copy(finishDate = date)
+                        current.copy(finishDate = trackDate)
                     }
                 }
             }

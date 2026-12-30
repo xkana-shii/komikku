@@ -29,10 +29,11 @@ class SyncKnownFieldsTest {
                 "chapters" to 16, "categories" to 17, "tracking" to 18, "favorite" to 100,
                 "chapterFlags" to 101, "viewer_flags" to 103, "history" to 104, "updateStrategy" to 105,
                 "lastModifiedAt" to 106, "favoriteModifiedAt" to 107, "excludedScanlators" to 108,
-                "version" to 109, "notes" to 110, "initialized" to 111, "memo" to 112, "nextUpdate" to 113,
+                "version" to 109, "notes" to 110, "initialized" to 111, "memo" to 112,
                 "altTitles" to 114, "banner" to 115, "language" to 116, "contentRating" to 117, "score" to 118,
                 "readingMode" to 119, "votes" to 120, "originalLanguage" to 121, "externalLinks" to 122,
                 "trackers" to 123, "views" to 124, "likes" to 125, "followers" to 126, "extraInfo" to 127,
+                "nextUpdate" to 128,
                 "mergedEntries" to 600, "flatMetadata" to 601, "customStatus" to 602,
                 "customThumbnailUrl" to 603, "scanlatorPriority" to 614,
                 "blacklistedChapters" to 615, "scanlatorRangeRules" to 616,
@@ -48,8 +49,8 @@ class SyncKnownFieldsTest {
     @Test
     fun `with every option on the header lists every field the upload writes`() {
         assertEquals(
-            "manga=1,2,3,4,5,6,7,8,9,13,14,16,17,18,100,101,103,104,105,106,107,108,109,110,111,112,113," +
-                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,600,602,603,614,615,616,618,620,800,801,802,804,805," +
+            "manga=1,2,3,4,5,6,7,8,9,13,14,16,17,18,100,101,103,104,105,106,107,108,109,110,111,112," +
+                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,600,602,603,614,615,616,618,620,800,801,802,804,805," +
                 "10000,10001,10002,20000,20001,20002",
             knownFieldsHeader(SyncSettings(), manga),
         )
@@ -76,8 +77,8 @@ class SyncKnownFieldsTest {
     @Test
     fun `categories turned off leave field 17 out of the header`() {
         assertEquals(
-            "manga=1,2,3,4,5,6,7,8,9,13,14,16,18,100,101,103,104,105,106,107,108,109,110,111,112,113," +
-                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,600,602,603,614,615,616,618,620,800,801,802,804,805," +
+            "manga=1,2,3,4,5,6,7,8,9,13,14,16,18,100,101,103,104,105,106,107,108,109,110,111,112," +
+                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,600,602,603,614,615,616,618,620,800,801,802,804,805," +
                 "10000,10001,10002,20000,20001,20002",
             knownFieldsHeader(SyncSettings(categories = false), manga),
         )
@@ -86,8 +87,8 @@ class SyncKnownFieldsTest {
     @Test
     fun `tracking and custom info turned off leave their fields out`() {
         assertEquals(
-            "manga=1,2,3,4,5,6,7,8,9,13,14,16,17,100,101,103,104,105,106,107,108,109,110,111,112,113," +
-                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,600,614,615,616,618,620,10000,10001,10002,20000",
+            "manga=1,2,3,4,5,6,7,8,9,13,14,16,17,100,101,103,104,105,106,107,108,109,110,111,112," +
+                "114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,600,614,615,616,618,620,10000,10001,10002,20000",
             knownFieldsHeader(SyncSettings(tracking = false, customInfo = false), manga),
         )
     }

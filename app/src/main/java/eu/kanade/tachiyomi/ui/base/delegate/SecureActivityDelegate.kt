@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -55,7 +56,8 @@ interface SecureActivityDelegate {
                 if (requireUnlock) return
                 // Save app close time if lock is delayed
                 if (preferences.lockAppAfter.get() > 0) {
-                    preferences.lastAppClosed.set(System.currentTimeMillis())
+                    // Time since boot, which counts sleep and can't be set back like the clock
+                    preferences.lastAppClosed.set(SystemClock.elapsedRealtime())
                 }
             }
         }
@@ -105,7 +107,8 @@ interface SecureActivityDelegate {
                     /* SY <-- */ when (val lockDelay = preferences.lockAppAfter.get()) {
                         -1 -> false // Never
                         0 -> true // Always
-                        else -> lastClosedPref.get() + lockDelay * 60_000 <= System.currentTimeMillis()
+                        else -> !lastClosedPref.isSet() ||
+                            lastClosedPref.get() + lockDelay * 60_000 <= SystemClock.elapsedRealtime()
                     }
             }
 

@@ -21,7 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
-import kotlinx.datetime.TimeZone
+import eu.kanade.tachiyomi.util.lang.toLocalDate
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.domain.manga.interactor.FetchInterval
@@ -34,7 +36,6 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.absoluteValue
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 @Composable
 fun DeleteChaptersDialog(
@@ -127,7 +128,7 @@ fun ClearMangaDialog(
 @Composable
 fun SetIntervalDialog(
     interval: Int,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     onDismissRequest: () -> Unit,
     onValueChanged: ((Int) -> Unit)? = null,
 ) {
@@ -135,8 +136,9 @@ fun SetIntervalDialog(
 
     val nextUpdateDays = remember(nextUpdate) {
         return@remember if (nextUpdate != null) {
-            val now = Clock.System.now()
-            now.daysUntil(nextUpdate, TimeZone.currentSystemDefault()).coerceAtLeast(0)
+            val timeZone = TimeZoneContext.System.currentTimeZone()
+            val today = Clock.System.now().toLocalDate(timeZone)
+            today.daysUntil(nextUpdate).coerceAtLeast(0)
         } else {
             null
         }

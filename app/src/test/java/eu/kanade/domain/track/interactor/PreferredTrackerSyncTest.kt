@@ -10,12 +10,16 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.i18n.MR
 import kotlin.time.Instant
 
@@ -30,7 +34,7 @@ class PreferredTrackerSyncTest {
     private val subject = PreferredTrackerSync(getTracks, manager, upsert, preferences, delayed)
 
     private val day = 86_400_000L
-    private fun date(days: Long) = Instant.fromEpochMilliseconds(days * day + day / 2)
+    private fun date(days: Long): TrackDate = TrackDate.Moment(Instant.fromEpochMilliseconds(days * day + day / 2))
 
     /** A tracker with its own score scale: [step] 1 is a 10-point scale, 10 a 100-point one. */
     private fun tracker(
@@ -46,6 +50,8 @@ class PreferredTrackerSyncTest {
         every { this@mockk.id } returns id
         every { isLoggedIn } returns true
         every { supportsReadingDates } returns dates
+        every { keepsTimeOfReadingDates } returns false
+        every { toTrackDate(any()) } answers { TrackDate.Day(LocalDate.fromEpochDays(firstArg<Instant>().toEpochMilliseconds() / day)) }
         every { getStatusList() } returns statuses.keys.toList()
         every { getStatus(any()) } answers { statuses[firstArg()] }
         every { getCompletionStatus() } returns 2
@@ -61,8 +67,8 @@ class PreferredTrackerSyncTest {
         progress: Double = 5.0,
         status: Long = 1,
         score: Double = 0.0,
-        start: Instant? = null,
-        finish: Instant? = null,
+        start: TrackDate? = null,
+        finish: TrackDate? = null,
     ) = Track(
         id = trackerId, mangaId = 10, trackerId = trackerId, remoteId = trackerId, libraryId = null, title = "T",
         lastChapterRead = progress, totalChapters = 29, status = status, score = score, remoteUrl = "",
@@ -226,14 +232,14 @@ class PreferredTrackerSyncTest {
 
         subject.run(10)
 
-        coVerify { other.update(match { it.started_reading_date == date(10).toEpochMilliseconds() && it.finished_reading_date == 0L }, false) }
+        coVerify { other.update(match { it.started_reading_date == TrackDate.Day(LocalDate(1970, 1, 11)) && it.finished_reading_date == null }, false) }
     }
 
     @Test
     fun `a date with another time of the same day is not a difference`() = runTest {
         val preferred = tracker(1)
         val other = tracker(2)
-        val sameDay = Instant.fromEpochMilliseconds(date(10).toEpochMilliseconds() + 60_000)
+        val sameDay = TrackDate.Moment(date(10).toInstant(TimeZone.UTC) + 1.minutes)
         link(1, preferred to track(1, start = date(10)), other to track(2, start = sameDay))
 
         subject.run(10)!!.written shouldBe emptySet()

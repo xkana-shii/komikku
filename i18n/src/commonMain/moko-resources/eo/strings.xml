@@ -202,7 +202,6 @@
     <string name="update_check_no_new_updates">Sen novaj ĝisdatigoj disponeblaj</string>
     <string name="update_check_confirm">Elŝuti</string>
     <string name="notification_chapters_multiple">Ĉapitroj %1$s</string>
-    <string name="notification_chapters_single_and_more">Ĉapitro %1$s kaj %2$d pli</string>
     <string name="notification_chapters_single">Ĉapitro %1$s</string>
     <string name="notification_new_chapters">Novaj ĉapitroj trovitaj</string>
     <string name="copy">Kopii</string>
@@ -286,7 +285,6 @@
     <string name="clear_database_completed">Elementoj forigitaj</string>
     <string name="pref_clear_database">Viŝi datumbazon</string>
     <string name="cache_delete_error">Eraro okazis dum viŝado</string>
-    <string name="cache_deleted">Kaŝmemoro viŝita, %1$d dosieroj forigitaj</string>
     <string name="used_cache">Uzata: %1$s</string>
     <string name="pref_clear_chapter_cache">Viŝi ĉapitran kaŝmemoron</string>
     <string name="label_data">Datumoj</string>
@@ -636,7 +634,6 @@
     <string name="pref_invalidate_download_cache">Reindeksi elŝutojn</string>
     <string name="download_cache_invalidated">Rekreado de indekso de elŝutoj</string>
     <string name="pref_clear_database_summary">Forigi historion de elementoj ne konservitaj en biblioteko</string>
-    <string name="clear_database_source_item_count">%1$d nebibliotekaj elementoj en datumbazo</string>
     <string name="database_clean">Nenio por viŝi</string>
     <string name="pref_invalidate_download_cache_summary">Devigu apon rekontroli elŝutitajn ĉapitrojn</string>
     <string name="webview_data_deleted">Datumoj de WebView viŝitaj</string>
@@ -908,7 +905,14 @@
     <string name="follow_language">Laŭ lingvo</string>
     <string name="time_24_hours">24-hora</string>
     <string name="time_12_hours">12-hora</string>
+    <string name="action_start_auto_scroll">Komenci aŭtomatan rulumon</string>
+    <string name="action_auto_scroll_faster">Pli rapide</string>
+    <string name="action_auto_scroll_slower">Malpli rapide</string>
     <string name="ext_confirm_uninstall">Ĉu malinstali ĉi tiun etendaĵon?</string>
+    <string name="pref_auto_scroll">Aŭtomata rulumo</string>
+    <string name="pref_auto_scroll_controls">Montri regilojn en la legila menuo</string>
+    <string name="pref_auto_scroll_controls_summary">Igi la paĝojn rulumiĝi aŭ turniĝi, ĝis vi tuŝos la ekranon</string>
+    <string name="pref_read_with_volume_keys_summary">Turni paĝojn aŭ rulumi ilin; en longa strio tuŝadu iun por rulumadi</string>
     <string name="pref_image_filters">Bildaj filtriloj</string>
     <string name="pref_tile_filters">Kahelaj filtriloj</string>
     <string name="pref_disable_double_tap_gestures">Malŝalti gestojn de duobla tuŝeto</string>
@@ -916,6 +920,11 @@
     <string name="image_filter_invalid">Ne eblis aldoni ombrigilon</string>
     <string name="pref_redact_sensitive_headers">Cenzuri konfidencajn kapojn</string>
     <string name="pref_redact_sensitive_headers_summary">Tio cenzuras certajn konfidencajn valorojn en la protokolo. Tenu ĝin ŝaltita por via sekureco, kiam vi kunigas protokolojn kun aliuloj.</string>
+    <string name="no_app_found">Neniu apo trovita por malfermi ĉi tion</string>
+    <string name="ext_unsupported">Nesubtenata etendaĵo</string>
+    <string name="notification_chapters_single_and_more">Ĉapitro %1$s kaj %2$d pli</string>
+    <string name="cache_deleted">Kaŝmemoro viŝita, %1$d dosieroj forigitaj</string>
+    <string name="clear_database_source_item_count">%1$d nebibliotekaj elementoj en datumbazo</string>
     <string name="action_filter_empty">Forigi filtrilon</string>
     <string name="action_undo">Malfari</string>
     <string name="manga_added_library">Aldonita al biblioteko</string>

@@ -172,15 +172,16 @@ class BackupProtoNumberTest {
         val FORK_BLOCK = 10000..10999
 
         /**
-         * Upstream numbers no current model uses: `102` is the legacy history model, kept as a
-         * commented-out `// retired:` line in `BackupManga`. (`15` was retired as a manga field but
-         * is now Mihon's `BackupChapter.number`.)
+         * Upstream numbers no current model uses: `113` is the retired `Long` `nextUpdate` field,
+         * kept as a commented-out line in `BackupManga`. (`15` was retired as a manga field but is
+         * now Mihon's `BackupChapter.number`; `102` was retired as a manga history field and is now
+         * Mihon's `BackupTracking.finishDate`.)
          */
-        val RETIRED_UPSTREAM_NUMBERS: Set<Int> = setOf(102)
+        val RETIRED_UPSTREAM_NUMBERS: Set<Int> = setOf(113)
 
         /**
          * Every upstream number the current models use (AGENTS.md "Upstream ownership"): Mihon
-         * `1-25` and `100-127`, TachiyomiSY `600-603`, Komikku `610`, the J2K-via-SY `800-805` block
+         * `1-25` and `100-128`, TachiyomiSY `600-603`, Komikku `610`, the J2K-via-SY `800-805` block
          * (`803` is skipped — an earlier build used a duplicate, and no model uses it) and Komikku
          * `900`, minus [RETIRED_UPSTREAM_NUMBERS]. Open upstream claims (`604`, `611`, `650`, `806`,
          * `807`, `901`) are deliberately absent: no model uses them, so a field carrying one is a
@@ -188,7 +189,7 @@ class BackupProtoNumberTest {
          */
         val UPSTREAM_NUMBERS: Set<Int> =
             // KNS --> BackupChapter 19-25 are written at 10100-10111 here (AGENTS.md), so only 1-18 stay in use
-            ((1..18).toSet() + (100..127) + (600..603) + setOf(610, 800, 801, 802, 804, 805, 900)) -
+            ((1..18).toSet() + (100..128) + (600..603) + setOf(610, 800, 801, 802, 804, 805, 900)) -
                 // KNS <--
                 RETIRED_UPSTREAM_NUMBERS
 

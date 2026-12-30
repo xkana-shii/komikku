@@ -145,7 +145,8 @@ import tachiyomi.source.local.isLocal
 import kotlin.getValue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Presenter used by the activity to perform background operations.
@@ -340,7 +341,7 @@ class ReaderViewModel(
     /**
      * The time the chapter was started reading
      */
-    private var chapterReadStartTime: Instant? = null
+    private var chapterReadStartTime: TimeMark? = null
 
     // Serializes the progress writes, which outlive the reader, so they are applied in order
     private val progressWrites = Mutex()
@@ -559,7 +560,7 @@ class ReaderViewModel(
                 val manga = getManga.await(mangaId) ?: error("Requested manga of id $mangaId not found")
                 // SY -->
                 val source = sourceManager.getOrStub(manga.source)
-                incognitoMode = getIncognitoState.await(manga.source)
+                incognitoMode = getIncognitoState.await(manga.source, manga.id)
                 val metadataSource = source.getMainSource<MetadataSource<*, *>>()
                 val metadata = metadataSource?.let { manga.memo.syMetadata()?.raiseMetadata(it.metaClass) }
                 val mergedManga = if (source is MergedSource) {
@@ -1106,7 +1107,7 @@ class ReaderViewModel(
     }
 
     fun restartReadTimer() {
-        chapterReadStartTime = Clock.System.now()
+        chapterReadStartTime = TimeSource.Monotonic.markNow()
     }
 
     /**
@@ -1127,7 +1128,7 @@ class ReaderViewModel(
 
             val chapterId = readerChapter.chapter.id
             val endTime = Clock.System.now()
-            val sessionReadDuration = chapterReadStartTime?.let { (endTime - it).inWholeMilliseconds } ?: 0
+            val sessionReadDuration = chapterReadStartTime?.elapsedNow()?.inWholeMilliseconds ?: 0
             chapterReadStartTime = null
 
             upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))

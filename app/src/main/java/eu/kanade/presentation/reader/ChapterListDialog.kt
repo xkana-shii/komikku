@@ -27,7 +27,7 @@ import exh.metadata.MetadataUtil
 import exh.source.isEhBasedManga
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.app.di.appGraph
 import tachiyomi.domain.chapter.model.Chapter
@@ -115,7 +115,7 @@ fun ChapterListDialog(
                                 MetadataUtil.EX_DATE_FORMAT
                                     .format(ZonedDateTime.ofInstant(it.toJavaInstant(), ZoneId.systemDefault()))
                             } else {
-                                it.toLocalDateTime(TimeZone.currentSystemDefault())
+                                it.toLocalDateTime(TimeZoneContext.System.currentTimeZone())
                                     .date
                                     .toRelativeString(context, dateRelativeTime, dateFormat)
                             }

@@ -2,7 +2,8 @@ package eu.kanade.presentation.track
 
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.ui.manga.track.TrackItem
-import eu.kanade.tachiyomi.util.lang.toJavaLocalDate
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.toJavaLocalDate
 import tachiyomi.domain.track.service.TrackerProgressSync
 import tachiyomi.i18n.MR
 import java.time.format.DateTimeFormatter
@@ -70,9 +71,9 @@ internal class TrackerSheetPresentation(
     /** Scores without their own star (10-point and 100-point ones) get the star icon. */
     val appendScoreStar = score != null && '★' !in score
     val startDate = primary?.track?.startDate?.takeIf { supportsReadingDates }
-        ?.let { dateFormat.format(it.toJavaLocalDate()) }
+        ?.let { dateFormat.format(it.toLocalDate(TimeZoneContext.System.currentTimeZone()).toJavaLocalDate()) }
     val finishDate = primary?.track?.finishDate?.takeIf { supportsReadingDates }
-        ?.let { dateFormat.format(it.toJavaLocalDate()) }
+        ?.let { dateFormat.format(it.toLocalDate(TimeZoneContext.System.currentTimeZone()).toJavaLocalDate()) }
     val chapters = primary?.track?.let { track ->
         val read = track.lastChapterRead.toInt()
         if (track.totalChapters > 0) "$read/${track.totalChapters}" else "$read"

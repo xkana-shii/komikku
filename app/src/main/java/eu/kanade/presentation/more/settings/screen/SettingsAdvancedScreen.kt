@@ -772,6 +772,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                         DataSaver.NONE to stringResource(MR.strings.disabled),
                         DataSaver.BANDWIDTH_HERO to stringResource(SYMR.strings.bandwidth_hero),
                         DataSaver.WSRV_NL to stringResource(SYMR.strings.wsrv),
+                        DataSaver.IMAGOR to stringResource(SYMR.strings.imagor),
                     ),
                     title = stringResource(SYMR.strings.data_saver),
                     subtitle = stringResource(SYMR.strings.data_saver_summary),
@@ -781,6 +782,12 @@ data object SettingsAdvancedScreen : SearchableSettings {
                     title = stringResource(SYMR.strings.bandwidth_data_saver_server),
                     subtitle = stringResource(SYMR.strings.data_saver_server_summary),
                     visible = dataSaver == DataSaver.BANDWIDTH_HERO,
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = sourcePreferences.dataSaverImagorServer,
+                    title = stringResource(SYMR.strings.imagor_data_saver_server),
+                    subtitle = stringResource(SYMR.strings.data_saver_imagor_server_summary),
+                    visible = dataSaver == DataSaver.IMAGOR,
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = sourcePreferences.dataSaverDownloader,
@@ -800,6 +807,15 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.ListPreference(
                     preference = sourcePreferences.dataSaverImageQuality,
                     entries = listOf(
+                        "1%",
+                        "2%",
+                        "3%",
+                        "4%",
+                        "5%",
+                        "6%",
+                        "7%",
+                        "8%",
+                        "9%",
                         "10%",
                         "20%",
                         "40%",
@@ -830,7 +846,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = sourcePreferences.dataSaverColorBW,
                     title = stringResource(SYMR.strings.data_saver_color_bw),
-                    visible = dataSaver == DataSaver.BANDWIDTH_HERO,
+                    visible = dataSaver != DataSaver.NONE,
                 ),
             ),
         )

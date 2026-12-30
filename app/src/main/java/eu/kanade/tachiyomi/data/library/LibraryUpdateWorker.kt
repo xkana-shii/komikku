@@ -65,7 +65,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -123,7 +124,6 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 @OptIn(ExperimentalAtomicApi::class)
 class LibraryUpdateWorker(private val context: Context, workerParams: WorkerParameters) :
@@ -417,11 +417,8 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions.get()
         val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
-        val timeZone = TimeZone.currentSystemDefault()
-        val fetchWindowUpperBound = fetchInterval.getWindow(
-            Clock.System.now().toLocalDateTime(timeZone).date,
-            timeZone,
-        ).endInclusive
+        val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
+        val fetchWindowUpperBound = fetchInterval.getWindow(today).endInclusive
 
         // KNS --> scheduled runs follow category update intervals; manual refreshes do not
         val isScheduledRun = tags.contains(WORK_NAME_AUTO)
@@ -543,8 +540,8 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val mdlistLogged = mdList.isLoggedIn
         // SY <--
 
-        val timeZone = TimeZone.currentSystemDefault()
-        val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+        val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
+        val fetchWindow = fetchInterval.getWindow(today)
         val updateDetails = libraryPreferences.autoUpdateMetadata.get()
 
         coroutineScope {
@@ -702,7 +699,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
     private suspend fun updateManga(
         manga: Manga,
         updateDetails: Boolean,
-        fetchWindow: ClosedRange<Instant>,
+        fetchWindow: ClosedRange<LocalDate>,
     ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 

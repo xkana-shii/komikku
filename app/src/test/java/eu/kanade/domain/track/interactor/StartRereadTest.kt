@@ -10,6 +10,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.ChapterRecognition
@@ -17,6 +18,7 @@ import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
 import kotlin.time.Instant
+import tachiyomi.domain.track.model.TrackDate
 
 // KNS -->
 class StartRereadTest {
@@ -80,8 +82,8 @@ class StartRereadTest {
         every { manager.get(1) } returns first
         every { manager.get(2) } returns second
         every { manager.get(3) } returns third
-        val jan10 = Instant.parse("2024-01-10T00:00:00Z")
-        val jan20 = Instant.parse("2024-01-20T00:00:00Z")
+        val jan10 = TrackDate.Day(LocalDate(2024, 1, 10))
+        val jan20 = TrackDate.Day(LocalDate(2024, 1, 20))
         coEvery { getTracks.await(10) } returns listOf(
             // Example A: both dates; Example B: neither; only a finish date.
             track(trackerId = 1, status = 2).copy(startDate = jan10, finishDate = jan20),

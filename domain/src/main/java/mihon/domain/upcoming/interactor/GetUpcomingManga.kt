@@ -3,7 +3,7 @@ package mihon.domain.upcoming.interactor
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import kotlinx.coroutines.flow.Flow
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -56,8 +56,8 @@ class GetUpcomingManga(
         }
 
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions.get()
-        val timeZone = TimeZone.currentSystemDefault()
-        val today = Clock.System.now().toLocalDateTime(timeZone).date.atStartOfDayIn(timeZone)
+        val timeZone = TimeZoneContext.System.currentTimeZone()
+        val today = Clock.System.now().toLocalDateTime(timeZone).date
 
         return listToUpdate
             .distinctBy { it.manga.id }

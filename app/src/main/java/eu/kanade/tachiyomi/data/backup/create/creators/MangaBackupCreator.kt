@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.datetime.TimeZoneContext
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toEpochMillisOrZero
 import tachiyomi.domain.category.repository.CategoryRepository
@@ -138,7 +139,10 @@ class MangaBackupCreator(
             }
 
             if (options.tracking) {
-                mangaObject.tracking = tracksByMangaId[manga.id].orEmpty().map { it.toBackupTracking() }
+                val timeZone = TimeZoneContext.System.currentTimeZone()
+                mangaObject.tracking = tracksByMangaId[manga.id]
+                    .orEmpty()
+                    .map { it.toBackupTracking(timeZone) }
             }
 
             if (options.history) {
@@ -201,7 +205,7 @@ private fun Manga.toBackupManga(/* SY --> */includeCustomInfo: Boolean/* SY <-- 
         notes = this.notes,
         initialized = this.initialized,
         memo = this.memo.toByteArray(),
-        nextUpdate = this.nextUpdate.toEpochMillisOrZero(),
+        nextUpdate = this.nextUpdate,
         // SY -->
     ).also { backupManga ->
         if (includeCustomInfo) {

@@ -13,7 +13,7 @@ import exh.source.MERGED_SOURCE_ID
 import komikun.hitomi.HitomiIdentity
 import komikun.hitomi.HitomiUrl
 import komikun.hitomi.coalesceHitomiBackupMangas
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.backup.model.RestoredManga
@@ -42,9 +42,9 @@ class MangaRestorer(
     /** Epoch seconds of the upload snapshot; local chapters older than it absent from the response are pruned. */
     var removeMissingChaptersBefore: Long? = null
     // KUN <--
-    private val timeZone = TimeZone.currentSystemDefault()
+    private val timeZone = TimeZoneContext.System.currentTimeZone()
     private val now = Clock.System.now().toLocalDateTime(timeZone)
-    private val currentFetchWindow = fetchInterval.getWindow(now.date, timeZone)
+    private val currentFetchWindow = fetchInterval.getWindow(now.date)
 
     /**
      * Returns whether an entry was already in the database at the time of this call.
@@ -166,7 +166,7 @@ class MangaRestorer(
                     val history = it.getHistoryImpl()
                     RestoredHistory(it.url, history.readAt, history.readDuration)
                 },
-                tracks = backupManga.tracking.map { it.getTrackImpl() },
+                tracks = backupManga.tracking.map { it.getTrackImpl(timeZone) },
                 excludedScanlators = backupManga.excludedScanlators,
                 includedLanguages = backupManga.includedLanguages,
                 // SY -->

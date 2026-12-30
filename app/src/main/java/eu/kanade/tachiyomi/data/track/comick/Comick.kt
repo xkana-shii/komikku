@@ -10,7 +10,6 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.DeletableTracker
-import eu.kanade.tachiyomi.data.track.ReadingDates
 import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.comick.dto.ComickOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
@@ -19,7 +18,6 @@ import kotlinx.serialization.json.Json
 import tachiyomi.domain.manga.model.MangaTracker
 import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
-import kotlin.time.Clock
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
@@ -74,14 +72,6 @@ class Comick(
     ): Track {
         if (track.status != COMPLETED && track.status != READING && didReadChapter) {
             track.status = READING
-            // KNS --> reading chapter 1 again keeps an existing start date
-            if (track.last_chapter_read == 1.0) {
-                track.started_reading_date = ReadingDates.started(
-                    track.started_reading_date,
-                    Clock.System.now().toEpochMilliseconds(),
-                )
-                // KNS <--
-            }
         }
 
         return api.updateLibManga(track)

@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -42,7 +43,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 class KitsuApi(
@@ -94,6 +94,7 @@ class KitsuApi(
     suspend fun updateLibManga(track: Track): Track {
         val libraryId = track.library_id
         requireNotNull(libraryId) { "Kitsu cannot update track with null library_id" }
+        val timeZone = TimeZoneContext.System.currentTimeZone()
 
         return graphQlClient
             .mutation(
@@ -103,16 +104,8 @@ class KitsuApi(
                     progress = track.last_chapter_read.toInt(),
                     private = track.private,
                     rating = Optional.present(track.score.toInt().takeIf { it > 0 }),
-                    startedAt = Optional.present(
-                        track.started_reading_date
-                            .takeIf { it > 0 }
-                            ?.let { Instant.fromEpochMilliseconds(it) },
-                    ),
-                    finishedAt = Optional.present(
-                        track.finished_reading_date
-                            .takeIf { it > 0 }
-                            ?.let { Instant.fromEpochMilliseconds(it) },
-                    ),
+                    startedAt = Optional.present(track.started_reading_date?.toInstant(timeZone)),
+                    finishedAt = Optional.present(track.finished_reading_date?.toInstant(timeZone)),
                 ),
             )
             .execute()

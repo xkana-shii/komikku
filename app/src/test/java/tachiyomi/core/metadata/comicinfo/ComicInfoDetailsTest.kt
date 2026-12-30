@@ -48,8 +48,15 @@ class ComicInfoDetailsTest {
 
         restored.altTitles shouldBe manga.altTitles
         restored.contentRating shouldBe SManga.ContentRating.Mature
-        // ComicInfo keeps one decimal out of five, 4.2 here
-        restored.rating?.score shouldBe 84
+        restored.rating?.score shouldBe 83
+    }
+
+    @Test
+    fun `other titles this app wrote in one element are still read`() {
+        read(
+            """<ComicInfo xmlns:mh="http://www.w3.org/2001/XMLSchema"><Series>Series</Series>""" +
+                "<mh:AlternativeTitlesMihon>Other, with a comma\n別名</mh:AlternativeTitlesMihon></ComicInfo>",
+        ).altTitles shouldBe listOf("Other, with a comma", "別名")
     }
 
     @Test

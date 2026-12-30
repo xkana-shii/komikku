@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga.track
 
 import android.content.Context
-import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,13 +26,15 @@ import eu.kanade.presentation.track.TrackDateSelector
 import eu.kanade.presentation.track.TrackScoreSelector
 import eu.kanade.presentation.track.TrackStatusSelector
 import eu.kanade.tachiyomi.data.track.TrackerManager
-import eu.kanade.tachiyomi.util.lang.convertEpochMillisZone
+import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.Serializable
 import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
@@ -61,12 +63,6 @@ data class UnifiedTrackEditorRoute(
 
 @Composable
 fun UnifiedTrackEditorScreen(route: UnifiedTrackEditorRoute) {
-    val pastDates = remember {
-        object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= Clock.System.now().toEpochMilliseconds()
-        }
-    }
-
     val navigator = LocalNavigator.current
     val viewModel = assistedMetroViewModel<UnifiedTrackEditorViewModel, UnifiedTrackEditorViewModel.Factory> {
         create(mangaId = route.mangaId)
@@ -110,18 +106,35 @@ fun UnifiedTrackEditorScreen(route: UnifiedTrackEditorRoute) {
         UnifiedTrackField.START_DATE, UnifiedTrackField.END_DATE -> {
             val start = route.field == UnifiedTrackField.START_DATE
             val current = if (start) route.track.startDate else route.track.finishDate
+            val timeZone = remember { TimeZoneContext.System.currentTimeZone() }
+            val selectableDates = remember(route) {
+                TrackSelectableDates(
+                    start = start,
+                    startDate = route.track.startDate?.toLocalDate(timeZone),
+                    finishDate = route.track.finishDate?.toLocalDate(timeZone),
+                    today = Clock.System.now().toLocalDate(timeZone),
+                )
+            }
+            val initialDate = remember(route) {
+                selectableDates.closestTo(current?.toLocalDate(timeZone) ?: Clock.System.now().toLocalDate(timeZone))
+            }
+            val datePickerState = rememberDatePickerState(
+                initialSelectedDateMillis = initialDate.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
+                selectableDates = selectableDates,
+            )
+            val date = datePickerState.selectedDateMillis?.toLocalDate(TimeZone.UTC) ?: initialDate
             TrackDateSelector(
                 title = stringResource(
                     if (start) MR.strings.track_started_reading_date else MR.strings.track_finished_reading_date,
                 ),
-                initialSelectedDateMillis = (current ?: Clock.System.now()).toEpochMilliseconds()
-                    .convertEpochMillisZone(TimeZone.currentSystemDefault(), TimeZone.UTC),
-                selectableDates = pastDates,
-                onConfirm = { utc ->
-                    val local = utc.convertEpochMillisZone(TimeZone.UTC, TimeZone.currentSystemDefault())
-                    apply(UpdateTracks.Change.Date(start, local))
-                },
-                onRemove = { apply(UpdateTracks.Change.Date(start, 0)) }.takeIf { current != null },
+                datePickerState = datePickerState,
+                // The trackers don't all keep the time, so only the day is edited for all of them
+                timePickerState = null,
+                formattedDate = "",
+                formattedTime = "",
+                canConfirm = true,
+                onConfirm = { apply(UpdateTracks.Change.Date(start, date)) },
+                onRemove = { apply(UpdateTracks.Change.Date(start, null)) }.takeIf { current != null },
                 onDismissRequest = navigator::pop,
             )
         }

@@ -19,9 +19,8 @@ import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.network.jsonMime
 import eu.kanade.tachiyomi.network.parseAs
 import kotlinx.coroutines.Dispatchers
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -42,8 +41,8 @@ import okhttp3.Response
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.SequelPrequelEntry
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Instant
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 class AnilistApi(
@@ -337,15 +336,14 @@ class AnilistApi(
     }
     // SY <--
 
-    private fun createFuzzyDate(dateValue: Long): FuzzyDateInput {
+    private fun createFuzzyDate(trackDate: TrackDate?): FuzzyDateInput {
         // all absent/null
-        if (dateValue == 0L) return FuzzyDateInput()
+        val date = trackDate?.toLocalDate(TimeZoneContext.System.currentTimeZone()) ?: return FuzzyDateInput()
 
-        val dateTime = Instant.fromEpochMilliseconds(dateValue).toLocalDateTime(TimeZone.currentSystemDefault())
         return FuzzyDateInput(
-            year = Optional.present(dateTime.year),
-            month = Optional.present(dateTime.month.number),
-            day = Optional.present(dateTime.day),
+            year = Optional.present(date.year),
+            month = Optional.present(date.month.number),
+            day = Optional.present(date.day),
         )
     }
 

@@ -1,5 +1,6 @@
 package tachiyomi.domain.manga.model
 
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import mihon.domain.common.PartialUpdate
 import kotlin.time.Instant
@@ -8,7 +9,7 @@ class MangaUpdate(val id: Long, block: MangaUpdate.() -> Unit) : PartialUpdate()
     var source: Long? by field(null)
     var favorite: Boolean? by field(null)
     var lastUpdate: Instant? by field(null)
-    var nextUpdate: Instant? by field(null)
+    var nextUpdate: LocalDate? by field(null)
     var fetchInterval: Int? by field(null)
     var dateAdded: Instant? by field(null)
     var viewerFlags: Long? by field(null)

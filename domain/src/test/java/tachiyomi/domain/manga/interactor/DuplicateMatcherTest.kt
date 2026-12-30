@@ -70,7 +70,9 @@ class DuplicateMatcherTest {
 
     // ---- interactor
 
-    private val repository = mockk<MangaRepository>()
+    private val repository = mockk<MangaRepository> {
+        coEvery { getSourceTrackerDuplicateMangaIds(any()) } returns emptyList()
+    }
     private val interactor = GetDuplicateLibraryManga(repository)
 
     private fun entry(id: Long, title: String, chapters: Long) =

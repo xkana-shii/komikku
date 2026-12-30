@@ -47,7 +47,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
@@ -196,7 +196,7 @@ class UpdatesViewModel(
             .flatMapLatest {
                 getUpdates.subscribe(
                     // Set date limit for recent chapters
-                    Clock.System.now().minus(3, DateTimeUnit.MONTH, TimeZone.currentSystemDefault()),
+                    Clock.System.now().minus(3, DateTimeUnit.MONTH, TimeZoneContext.System.currentTimeZone()),
                     unread = it.filterUnread.toBooleanOrNull(),
                     started = it.filterStarted.toBooleanOrNull(),
                     bookmarked = it.filterBookmarked.toBooleanOrNull(),
@@ -507,7 +507,7 @@ class UpdatesViewModel(
         // KMK -->
         if (isGroup && !isExpanded) {
             val selectedItemDate = item.update.dateFetch.toLocalDate()
-            val zone = TimeZone.currentSystemDefault()
+            val zone = TimeZoneContext.System.currentTimeZone()
             val dayStart = selectedItemDate.atStartOfDayIn(zone)
             val dayEnd = selectedItemDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
 

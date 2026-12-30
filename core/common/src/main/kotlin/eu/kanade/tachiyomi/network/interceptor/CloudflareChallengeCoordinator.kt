@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.network.interceptor
 import android.webkit.WebView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.util.concurrent.ConcurrentHashMap
 
 // KNS -->
 /**
@@ -79,22 +78,5 @@ object CloudflareChallengeCoordinator {
     }
 
     private const val GRACE_NANOS = 1_500_000_000L
-}
-
-/**
- * Remembers when a host's verification last ended without success, so requests that were waiting on that host fail
- * with it instead of each opening a new dialog right after the user cancelled.
- */
-internal class HostFailureLog {
-    private val last = ConcurrentHashMap<String, Long>()
-
-    fun record(host: String) {
-        last[host] = System.nanoTime()
-    }
-
-    fun failedSince(host: String, sinceNanos: Long): Boolean {
-        val at = last[host] ?: return false
-        return at - sinceNanos >= 0
-    }
 }
 // KNS <--

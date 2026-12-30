@@ -308,7 +308,7 @@ Backup and sync payloads are protobuf (`app/src/main/java/eu/kanade/tachiyomi/da
 
 | Range | Owner |
 |-------|-------|
-| `1-18`, `100-113` | Mihon |
+| `1-25`, `100-128` | Mihon |
 | `600-603` | TachiyomiSY |
 | `610` | Komikku |
 | `800-805` | J2K, via SY (`803` is skipped: earlier builds used a duplicate) |

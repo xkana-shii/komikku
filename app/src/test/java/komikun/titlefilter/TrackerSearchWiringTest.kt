@@ -51,7 +51,7 @@ class TrackerSearchWiringTest {
         source shouldContainSource """rememberTextFieldState\(viewModel\.initialSearchQuery\)"""
         source shouldNotContainSource """rememberTextFieldState\(initialQuery\)"""
         source shouldContainSource
-            """if\s*\(initialQuery\.isNotBlank\(\)\)\s*\{\s*trackingSearch\(initialSearchQuery\)\s*\}"""
+            """if\s*\(initialQuery\.isNotBlank\(\)\)\s*\{[\s\S]*?trackingSearch\(initialSearchQuery,\s*remoteId\.takeUnless\s*\{\s*isTracked\s*\}\)[\s\S]*?\}"""
         source shouldNotContainSource """trackingSearch\(initialQuery\)"""
 
         val search = functionBody(source, "fun trackingSearch(")

@@ -20,6 +20,7 @@ import tachiyomi.domain.backup.model.RestoredManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.toMangaUpdate
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.model.TrackDate
 import kotlin.time.Instant
 
 /**
@@ -89,8 +90,8 @@ class RestoreRepositoryTrackingTest {
                 track.totalChapters shouldBe 50L
                 track.status shouldBe 2L
                 track.score shouldBe 8.0
-                track.startDate shouldBe Instant.fromEpochMilliseconds(1_000)
-                track.finishDate shouldBe Instant.fromEpochMilliseconds(2_000)
+                track.startDate shouldBe TrackDate.Moment(Instant.fromEpochMilliseconds(1_000))
+                track.finishDate shouldBe TrackDate.Moment(Instant.fromEpochMilliseconds(2_000))
                 track.private shouldBe true
 
                 // Restoring the child table must not look like a user edit to delta sync.
@@ -221,7 +222,7 @@ class RestoreRepositoryTrackingTest {
                 track.totalChapters shouldBe 50L
                 track.status shouldBe 2L
                 track.score shouldBe 8.0
-                track.finishDate shouldBe Instant.fromEpochMilliseconds(2_000)
+                track.finishDate shouldBe TrackDate.Moment(Instant.fromEpochMilliseconds(2_000))
                 track.private shouldBe true
             } finally {
                 driver.close()
@@ -389,8 +390,8 @@ class RestoreRepositoryTrackingTest {
         status = status,
         score = score,
         remoteUrl = remoteUrl,
-        startDate = startDate?.let { Instant.fromEpochMilliseconds(it) },
-        finishDate = finishDate?.let { Instant.fromEpochMilliseconds(it) },
+        startDate = startDate?.let { TrackDate.Moment(Instant.fromEpochMilliseconds(it)) },
+        finishDate = finishDate?.let { TrackDate.Moment(Instant.fromEpochMilliseconds(it)) },
         private = private,
     )
 
@@ -452,8 +453,8 @@ class RestoreRepositoryTrackingTest {
                 last_chapter_read, total_chapters, status, score, start_date, finish_date, private
             ) VALUES (
                 $trackerId, 1, $trackerId, $remoteId, '$remoteUrl', ${libraryId ?: "NULL"}, '$title',
-                $lastChapterRead, $totalChapters, $status, $score, ${startDate ?: "NULL"},
-                ${finishDate ?: "NULL"}, ${if (private) 1 else 0}
+                $lastChapterRead, $totalChapters, $status, $score, ${startDate?.let { "'${Instant.fromEpochMilliseconds(it)}'" } ?: "NULL"},
+                ${finishDate?.let { "'${Instant.fromEpochMilliseconds(it)}'" } ?: "NULL"}, ${if (private) 1 else 0}
             )
             """.trimIndent(),
             0,

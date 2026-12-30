@@ -89,6 +89,7 @@ class TrackerSearchFilterBehaviorTest {
             appScope = CoroutineScope(Dispatchers.Unconfined),
             trackerManager = manager,
             titleFilterPreferences = preferences,
+            getManga = mockk(relaxed = true),
         )
 
         viewModel.initialSearchQuery shouldBe "[X] Title"
@@ -139,6 +140,7 @@ class TrackerSearchFilterBehaviorTest {
                 appScope = CoroutineScope(Dispatchers.Unconfined),
                 trackerManager = manager,
                 titleFilterPreferences = preferences,
+                getManga = mockk(relaxed = true),
             )
 
             val withOverride = viewModel("[group] Title (Local)", 42L)

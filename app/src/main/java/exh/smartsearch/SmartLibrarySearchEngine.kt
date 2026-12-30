@@ -7,6 +7,8 @@ class SmartLibrarySearchEngine(
     extraSearchParams: String? = null,
 ) : BaseSmartSearchEngine<LibraryManga>(extraSearchParams, 0.7) {
 
+    override fun getKey(result: LibraryManga) = result.manga.url
+
     override fun getTitles(result: LibraryManga) = listOf(result.manga.ogTitle) + result.manga.altTitles
 
     suspend fun smartSearch(library: List<LibraryManga>, title: String): LibraryManga? =
@@ -19,7 +21,6 @@ class SmartLibrarySearchEngine(
                     // KNS <--
                 }
             },
-            title,
-            altTitles = emptyList(),
+            listOf(title),
         )
 }

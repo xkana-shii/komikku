@@ -97,6 +97,7 @@ class MigrateMangaBookmarkColorTest {
             updateMangaFromRemote = updateMangaFromRemote,
             getHistory = getHistory,
             upsertHistory = mockk<UpsertHistory>(relaxed = true),
+            setMangaUserInfo = mockk(relaxed = true),
         )(current, target, replace = true, presetFlags = flags)
 
         return if (updates.isCaptured) updates.captured.associateBy { it.id } else emptyMap()

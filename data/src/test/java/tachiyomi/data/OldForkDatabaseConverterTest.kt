@@ -6,6 +6,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import tachiyomi.data.category.CategoryRepositoryImpl
@@ -148,7 +149,16 @@ class OldForkDatabaseConverterTest {
             driver.longValue("SELECT count(*) FROM manga_category") shouldBe 2L
             driver.longValue("SELECT last_modified_at FROM manga_category WHERE category_id = 2") shouldBe 77L
             driver.longValue("SELECT count(*) FROM history") shouldBe 1L
-            driver.longValue("SELECT last_chapter_read FROM manga_track WHERE manga_id = 1") shouldBe 12L
+            driver.longValue("SELECT last_chapter_read FROM manga_track WHERE id = 1") shouldBe 12L
+            // KNS --> dates became text (82.sqm), and the next update a day (83.sqm)
+            driver.longValue(
+                "SELECT count(*) FROM manga_track WHERE finish_date IS NULL AND (" +
+                    "(id = 1 AND start_date IS NULL) OR " +
+                    "(id = 2 AND start_date = '2024-06-01T12:00:00.000Z') OR " +
+                    "(id = 3 AND start_date = '2024-06-01'))",
+            ) shouldBe 3L
+            manga.nextUpdate shouldBe LocalDate(2024, 6, 1)
+            // KNS <--
             driver.longValue("SELECT count(*) FROM excluded_scanlator WHERE manga_id = 1") shouldBe 1L
             driver.longValue("SELECT is_syncing FROM manga WHERE id = 1") shouldBe 0L
 
@@ -250,7 +260,12 @@ class OldForkDatabaseConverterTest {
             "INSERT INTO manga_category(manga_id, category_id, state_last_modified_at) VALUES (1, 1, 0), (1, 2, 77)",
             "INSERT INTO history(id, manga_id, chapter_id, read_at, read_duration) VALUES (1, 1, 3, 5000, 60)",
             "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, library_id, title, last_chapter_read, total_chapters, " +
-                "status, score, remote_url, start_date, finish_date) VALUES (1, 1, 2, 42, NULL, 'Manga One', 12, 100, 1, 8.0, 'u', 0, 0)",
+                "status, score, remote_url, start_date, finish_date) VALUES (1, 1, 2, 42, NULL, 'Manga One', 12, 100, 1, 8.0, 'u', 0, 0)," +
+                // KNS --> noon, so the day is the same in every usual time zone
+                "(2, 1, 3, 43, NULL, 'Manga One', 12, 100, 1, 8.0, 'u', 1717243200000, 0)," +
+                "(3, 1, 1, 44, NULL, 'Manga One', 12, 100, 1, 8.0, 'u', 1717243200000, 0)",
+            // KNS <--
+            "UPDATE manga SET state_chapter_next_update = 1717243200000 WHERE id = 1",
             "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, 'Gamma')",
             // KNS --> a merge (id 3) of manga 1 and 2: its self-reference carries the sort mode, manga 2
             // is the info entry, and manga 1 is listed twice (the older row's settings must win)

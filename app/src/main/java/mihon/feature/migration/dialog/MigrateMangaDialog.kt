@@ -26,6 +26,7 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.domain.manga.model.hasCustomCover
+import eu.kanade.domain.manga.model.hasCustomInfo
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -159,7 +160,9 @@ class MigrateDialogViewModel(
                     // KMK -->
                     MigrationFlag.TRACK -> true
                     // KMK <--
-                    MigrationFlag.CUSTOM_COVER -> current.hasCustomCover(coverCache)
+                    // SY -->
+                    MigrationFlag.CUSTOM_MANGA_INFO -> current.hasCustomCover(coverCache) || current.hasCustomInfo()
+                    // SY <--
                     MigrationFlag.NOTES -> current.notes.isNotBlank()
                     MigrationFlag.REMOVE_DOWNLOAD -> downloadManager.getDownloadCount(current) > 0
                     // KMK -->

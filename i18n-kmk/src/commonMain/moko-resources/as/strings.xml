@@ -210,4 +210,10 @@
     <string name="discord_app_description">কমিককু - এটা মাংগা ৰিডাৰ এপ</string>
     <string name="pref_discord_show_progress_summary">বৰ্তমান পঢ়ি থকা অধ্যায় দেখুৱাওক</string>
     <string name="pref_discord_show_timestamp_summary">কাৰ্যকলাপৰ সময় দেখুৱাওক</string>
+    <string name="ext_update_signature_mismatch">→ %1$s আপডেট কৰা নহ’ল: আপডেটটো ইনষ্টল কৰা এক্সটেনশ্যনৰ পৰা পৃথক কী’ৰে স্বাক্ষৰিত</string>
+    <string name="ext_store_signing_key_changed">এক্সটেনশ্যন ৰিপ’জিটৰী %1$s এতিয়া %2$s-লৈ নিৰ্দেশ কৰে, যিটো বেলেগ কী’ৰে স্বাক্ষৰিত। সেয়েহে ইয়াক আপডেট কৰা নহ’ল। নতুন ৰিপ’জিটৰীটো বিশ্বাসযোগ্য বুলি ভাবিলে, %1$s আঁতৰাই পুনৰ যোগ কৰক।</string>
+    <string name="mangadex_session_expired_notification_title">MangaDex-ৰ ছেচনৰ ম্যাদ উকলিল</string>
+    <string name="mangadex_session_expired_notification_text">আপোনাৰ ফ’ল’ আৰু ট্ৰেকিং ছিংক কৰি ৰাখিবলৈ MangaDex-ত পুনৰ লগ ইন কৰক।</string>
+    <string name="mangadex_chapter_unavailable">অনুপলব্ধ</string>
+    <string name="library_export_failed">লাইব্ৰেৰী এক্সপ’ৰ্ট কৰিব পৰা নগ’ল</string>
 </resources>

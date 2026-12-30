@@ -10,7 +10,6 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.DeletableTracker
-import eu.kanade.tachiyomi.data.track.ReadingDates
 import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.hikka.dto.HKOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
@@ -55,6 +54,8 @@ class Hikka(
     private val api by lazy { HikkaApi(id, client, interceptor, json) }
 
     override val supportsReadingDates: Boolean = true
+
+    override val keepsTimeOfReadingDates: Boolean = true
 
     override fun getLogo(): Int = R.drawable.brand_hikka
 
@@ -103,16 +104,8 @@ class Hikka(
             if (didReadChapter) {
                 if (track.last_chapter_read.toLong() == track.total_chapters && track.total_chapters > 0) {
                     track.status = COMPLETED
-                    // KNS --> completing (also a reread) keeps an existing finish date
-                    track.finished_reading_date = ReadingDates.finished(track.finished_reading_date, System.currentTimeMillis())
-                    // KNS <--
                 } else if (track.status != REREADING) {
                     track.status = READING
-                    if (track.last_chapter_read == 1.0) {
-                        // KNS --> reading chapter 1 again keeps an existing start date
-                        track.started_reading_date = ReadingDates.started(track.started_reading_date, System.currentTimeMillis())
-                        // KNS <--
-                    }
                 }
             }
         }
@@ -135,8 +128,8 @@ class Hikka(
         return if (readContent != null) {
             track.score = readContent.score.toDouble()
             track.last_chapter_read = readContent.chapters.toDouble()
-            track.started_reading_date = (readContent.startDate ?: 0L) * 1000
-            track.finished_reading_date = (readContent.endDate ?: 0L) * 1000
+            track.started_reading_date = readContent.startDate.toTrackDate()
+            track.finished_reading_date = readContent.endDate.toTrackDate()
             update(track)
         } else {
             track.status = if (hasReadChapters) READING else PLAN_TO_READ
@@ -165,8 +158,8 @@ class Hikka(
         track.score = readContent.score.toDouble()
         track.last_chapter_read = readContent.chapters.toDouble()
         track.status = toTrackStatus(readContent.status)
-        track.started_reading_date = (readContent.startDate ?: 0L) * 1000
-        track.finished_reading_date = (readContent.endDate ?: 0L) * 1000
+        track.started_reading_date = readContent.startDate.toTrackDate()
+        track.finished_reading_date = readContent.endDate.toTrackDate()
 
         return track
     }

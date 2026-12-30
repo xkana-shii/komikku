@@ -361,12 +361,12 @@ class TitleFilterSearchWiringTest {
             """private\s+val\s+titleFilter\s*:\s*\(sourceId:\s*Long,\s*title:\s*String\)\s*->\s*String\s*=\s*\{\s*_,\s*title\s*->\s*title\s*\}"""
         functionBody(engine, "suspend fun regularSearch(").shouldContainSource(
             """val\s+filteredTitle\s*=\s*titleFilter\(source\.id,\s*title\)[\s\S]*?""" +
-                """regularSearch\(makeSearchAction\(source\),\s*filteredTitle,\s*altTitles\)""",
+                """regularSearch\(makeSearchAction\(source\),\s*listOf\(filteredTitle\)\)""",
         )
         val deep = functionBody(engine, "suspend fun deepSearch(")
         deep.shouldContainSource(
             """val\s+filteredTitle\s*=\s*titleFilter\(source\.id,\s*title\)[\s\S]*?""" +
-                """deepSearch\(makeSearchAction\(source\),\s*filteredTitle,\s*altTitles\)""",
+                """deepSearch\(makeSearchAction\(source\),\s*listOf\(filteredTitle\)\)""",
         )
         (deep.indexOf("titleFilter(source.id, title)") < deep.indexOf("deepSearch(makeSearchAction")) shouldBe true
 

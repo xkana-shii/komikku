@@ -186,6 +186,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
@@ -640,9 +641,9 @@ class MainActivity : BaseActivity() {
             // KNS <--
         }
 
-        val startTime = System.currentTimeMillis()
+        val startTime = TimeSource.Monotonic.markNow()
         splashScreen?.setKeepOnScreenCondition {
-            val elapsed = System.currentTimeMillis() - startTime
+            val elapsed = startTime.elapsedNow()
             elapsed <= SPLASH_MIN_DURATION || (!ready && elapsed <= SPLASH_MAX_DURATION)
         }
         setSplashScreenExitAnimation(splashScreen)
@@ -685,6 +686,19 @@ class MainActivity : BaseActivity() {
     private fun Intent.isPlainLaunch() = action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_LAUNCHER)
     // KNS <--
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Setting the attributes again after the window is added clears
+        // PRIVATE_FLAG_APP_PROGRESS_GENERATION_ALLOWED. Android sets it on every activity window to
+        // tell SystemUI that the app works out back gesture progress from its own touches, so
+        // SystemUI sends none.
+        //
+        // On ColorOS 17 the app can't do that. ColorOS keeps touches at the screen edges for its
+        // own gesture detection, so neither side produces any progress and the predictive back
+        // animation doesn't follow the finger. With the flag gone, SystemUI tracks the finger and
+        // sends the progress itself.
+        window.attributes = window.attributes
+    }
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
         val navigator = navigator ?: return
@@ -1083,8 +1097,8 @@ class MainActivity : BaseActivity() {
 }
 
 // Splash screen
-private const val SPLASH_MIN_DURATION = 500 // ms
-private const val SPLASH_MAX_DURATION = 5000 // ms
+private val SPLASH_MIN_DURATION = 500.milliseconds
+private val SPLASH_MAX_DURATION = 5.seconds
 private const val SPLASH_EXIT_ANIM_DURATION = 400L // ms
 
 // KUN -->

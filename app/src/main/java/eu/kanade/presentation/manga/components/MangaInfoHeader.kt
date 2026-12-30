@@ -75,28 +75,27 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
 import eu.kanade.presentation.components.DropdownMenu
+import eu.kanade.presentation.util.icon
+import eu.kanade.presentation.util.labelRes
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.coil.SourceImage
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import komikun.titlefilter.TitleFilterUi
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.CallMerge
-import mihon.icons.materialsymbols.rounded.AttachMoney
-import mihon.icons.materialsymbols.rounded.Block
 import mihon.icons.materialsymbols.rounded.Check
-import mihon.icons.materialsymbols.rounded.Close
-import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.Favorite
 import mihon.icons.materialsymbols.rounded.HourglassDisabled
 import mihon.icons.materialsymbols.rounded.HourglassEmpty
 import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
 import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Public
-import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.Sync
 import mihon.icons.materialsymbols.rounded.Translate
 import mihon.icons.materialsymbols.rounded.UpdateDisabled
@@ -280,7 +279,7 @@ fun MangaInfoBox(
 fun MangaActionRow(
     favorite: Boolean,
     trackingCount: Int,
-    nextUpdate: Instant?,
+    nextUpdate: LocalDate?,
     isUserIntervalMode: Boolean,
     onAddToLibraryClicked: () -> Unit,
     onWebViewClicked: (() -> Unit)?,
@@ -312,8 +311,9 @@ fun MangaActionRow(
             notSkipCompleted
             // KMK <--
         ) {
-            val now = Clock.System.now()
-            now.daysUntil(nextUpdate, TimeZone.currentSystemDefault()).coerceAtLeast(0)
+            val timeZone = TimeZoneContext.System.currentTimeZone()
+            val today = Clock.System.now().toLocalDate(timeZone)
+            today.daysUntil(nextUpdate).coerceAtLeast(0)
                 // KMK -->
                 .takeIf { selectedInterval != FetchInterval.MANUAL_DISABLE }
                 ?: FetchInterval.MANUAL_DISABLE
@@ -968,17 +968,7 @@ private fun ColumnScope.MangaContentInfo(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = when (status) {
-                MangaStatus.Ongoing -> MaterialSymbols.Rounded.Schedule
-                MangaStatus.Completed -> MaterialSymbols.Rounded.DoneAll
-                MangaStatus.Licensed -> MaterialSymbols.Rounded.AttachMoney
-                MangaStatus.PublishingFinished -> MaterialSymbols.Rounded.Check
-                MangaStatus.Cancelled -> MaterialSymbols.Rounded.Close
-                MangaStatus.OnHiatus -> MaterialSymbols.RoundedFilled.Pause
-                MangaStatus.Dropped -> MaterialSymbols.Rounded.UpdateDisabled
-                MangaStatus.Upcoming -> MaterialSymbols.Rounded.HourglassEmpty
-                else -> MaterialSymbols.Rounded.Block
-            },
+            imageVector = status.icon,
             contentDescription = null,
             modifier = Modifier
                 .padding(end = 4.dp)
@@ -986,17 +976,7 @@ private fun ColumnScope.MangaContentInfo(
         )
         ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
             Text(
-                text = when (status) {
-                    MangaStatus.Ongoing -> stringResource(MR.strings.ongoing)
-                    MangaStatus.Completed -> stringResource(MR.strings.completed)
-                    MangaStatus.Licensed -> stringResource(MR.strings.licensed)
-                    MangaStatus.PublishingFinished -> stringResource(MR.strings.publishing_finished)
-                    MangaStatus.Cancelled -> stringResource(MR.strings.cancelled)
-                    MangaStatus.OnHiatus -> stringResource(MR.strings.on_hiatus)
-                    MangaStatus.Dropped -> stringResource(MR.strings.dropped)
-                    MangaStatus.Upcoming -> stringResource(MR.strings.upcoming)
-                    else -> stringResource(MR.strings.unknown)
-                },
+                text = stringResource(status.labelRes),
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1,
             )

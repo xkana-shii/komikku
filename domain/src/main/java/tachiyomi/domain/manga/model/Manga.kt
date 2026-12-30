@@ -3,6 +3,7 @@ package tachiyomi.domain.manga.model
 import android.annotation.SuppressLint
 import androidx.compose.runtime.Immutable
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -20,7 +21,7 @@ data class Manga(
     val source: Long,
     val favorite: Boolean,
     val lastUpdate: Instant?,
-    val nextUpdate: Instant?,
+    val nextUpdate: LocalDate?,
     val fetchInterval: Int,
     val dateAdded: Instant?,
     val viewerFlags: Long,
@@ -115,7 +116,7 @@ data class Manga(
         get() = userScore?.let { MangaRating(it) } ?: ogRating
     // KNS <--
 
-    val expectedNextUpdate: Instant?
+    val expectedNextUpdate: LocalDate?
         get() = nextUpdate
             /* KMK -->
             Always predict release date even for Completed entries

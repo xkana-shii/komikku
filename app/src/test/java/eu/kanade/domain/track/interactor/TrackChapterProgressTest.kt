@@ -10,12 +10,14 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
 import kotlin.time.Instant
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
+import tachiyomi.domain.track.model.TrackDate
 
 // KNS -->
 class TrackChapterProgressTest {
@@ -27,6 +29,7 @@ class TrackChapterProgressTest {
     // KNS: the sync after the update is covered by PreferredTrackerSyncTest
     private val edits = mockk<UnifiedTrackerEdits>(relaxed = true)
     private val subject = TrackChapter(getTracks, manager, upsert, delayed, edits)
+    private val day = TrackDate.Day(LocalDate(2026, 12, 1))
     private val cached = Track(
         id = 1, mangaId = 2, trackerId = 3, remoteId = 4, libraryId = null, title = "Title",
         lastChapterRead = 1.0, totalChapters = 100, status = 1, score = 0.0, remoteUrl = "",
@@ -37,13 +40,15 @@ class TrackChapterProgressTest {
         coEvery { getTracks.await(2) } returns listOf(cached)
         every { manager.get(3) } returns service
         every { service.isLoggedIn } returns true
+        every { service.supportsReadingDates } returns false
+        every { service.toTrackDate(any()) } returns day
     }
 
     @Test
     fun `progress already further ahead on the service is not rolled back`() = runTest {
         coEvery { service.refresh(any()) } returns cached.copy(lastChapterRead = 12.0).toDbTrack()
         coEvery { service.update(any(), true) } answers {
-            firstArg<DbTrack>().apply { finished_reading_date = 99 }
+            firstArg<DbTrack>().apply { finished_reading_date = day }
         }
 
         subject.await(mockk(), mangaId = 2, chapterNumber = 5.0, setupJobOnFailure = false)
@@ -51,7 +56,7 @@ class TrackChapterProgressTest {
         coVerify { service.update(match { it.last_chapter_read == 12.0 }, true) }
         coVerify {
             upsert.await(
-                match { it.lastChapterRead == 12.0 && it.finishDate == Instant.fromEpochMilliseconds(99) },
+                match { it.lastChapterRead == 12.0 && it.finishDate == day },
             )
         }
     }

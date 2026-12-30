@@ -6,7 +6,6 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
@@ -18,8 +17,6 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import kotlin.math.abs
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 @Inject
@@ -36,11 +33,11 @@ class FetchInterval(
         manga: Manga,
         dateTime: LocalDateTime,
         timeZone: TimeZone,
-        window: ClosedRange<Instant>?,
+        window: ClosedRange<LocalDate>?,
         foundRelease: Boolean = false,
     ): MangaUpdate {
         val today = dateTime.date
-        val currentWindow = window ?: getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+        val currentWindow = window ?: getWindow(Clock.System.now().toLocalDateTime(timeZone).date)
         val schedule = if (manga.fetchInterval < 0) {
             // The check that found a release is the entry's last update
             val lastUpdate = if (foundRelease) today else manga.lastUpdate?.toLocalDateTime(timeZone)?.date
@@ -51,16 +48,14 @@ class FetchInterval(
         }
 
         val expected = manga.nextUpdate
-        val expectedDay = expected?.toLocalDateTime(timeZone)?.date
         // A release on or after the expected day means the next one is counted from it instead
         val isAwaitingRelease = expected != null &&
-            expectedDay != null &&
-            expected in currentWindow.start..currentWindow.endInclusive + 1.milliseconds &&
-            (schedule.lastRelease == null || schedule.lastRelease < expectedDay)
+            expected in currentWindow &&
+            (schedule.lastRelease == null || schedule.lastRelease < expected)
         val nextUpdate = when {
-            foundRelease -> schedule.nextCheckAfterRelease(today).atStartOfDayIn(timeZone)
+            foundRelease -> schedule.nextCheckAfterRelease(today)
             isAwaitingRelease -> expected
-            else -> schedule.nextCheck(today).atStartOfDayIn(timeZone)
+            else -> schedule.nextCheck(today)
         }
 
         return MangaUpdate(manga.id) {
@@ -69,15 +64,14 @@ class FetchInterval(
         }
     }
 
-    fun getWindow(localDateTime: LocalDate, timeZone: TimeZone): ClosedRange<Instant> {
-        val today = localDateTime.atStartOfDayIn(timeZone)
-        return (today - GRACE_PERIOD.days)..(today + GRACE_PERIOD.days)
+    fun getWindow(today: LocalDate): ClosedRange<LocalDate> {
+        return today.minus(GRACE_PERIOD)..today.plus(GRACE_PERIOD)
     }
 
     companion object {
         const val MAX_INTERVAL = 28
 
-        private const val GRACE_PERIOD = 1L
+        private val GRACE_PERIOD = DatePeriod(days = 1)
 
         // KMK -->
         const val MANUAL_DISABLE = 99999 // 274 years in future
