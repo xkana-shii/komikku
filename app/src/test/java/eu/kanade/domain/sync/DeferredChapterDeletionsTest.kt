@@ -55,7 +55,7 @@ class DeferredChapterDeletionsTest {
     }
 
     @Test
-    fun `the queue ends up the same with and without deferring`() = runBlocking {
+    fun `the queue ends up the same with and without deferring`() = runBlocking<Unit> {
         repeat(200) { seed ->
             val start = setOf("garbage", "@5|1|/m1\u001f/c1", "1|/m1\u001f/c1")
             val plain = preferences(start).apply { run(seed) }
@@ -67,7 +67,7 @@ class DeferredChapterDeletionsTest {
     }
 
     @Test
-    fun `a sync during the update sees and settles deletions that are not saved yet`() = runBlocking {
+    fun `a sync during the update sees and settles deletions that are not saved yet`() = runBlocking<Unit> {
         val prefs = preferences()
         prefs.deferLibraryUpdateWrites {
             prefs.rememberDeletedChapters(listOf(PendingChapterDeletion("1|/m\u001f/a", 5)))
@@ -81,7 +81,7 @@ class DeferredChapterDeletionsTest {
     }
 
     @Test
-    fun `a long queue is not read through for every entry`() = runBlocking {
+    fun `a long queue is not read through for every entry`() = runBlocking<Unit> {
         val queue = (0 until 30_000).mapTo(HashSet()) { "@100|1|/manga/some-title-$it\u001f/chapter/$it" }
         fun SyncPreferences.update() = repeat(100) {
             rememberDeletedChapters(listOf(PendingChapterDeletion("2|/m$it\u001f/c", 100)))
