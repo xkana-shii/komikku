@@ -289,6 +289,10 @@ old-fork column maps to it under another name or meaning (`columnSources`); keep
 `sourcePreferences.relatedMangas`). App preference migrations:
 `app/src/main/java/mihon/core/migration/migrations/`.
 
+A change rewrites the whole settings file, so never save one per entry in a long job: wrap the preference in
+`DeferredPreference` and run the job in `deferPreferenceWrites` (library updates use
+`SyncPreferences.deferLibraryUpdateWrites`).
+
 **Images** – Coil 3 (`coil3.*`, `context.imageLoader`), configured in `App.kt`. No Glide/Picasso.
 
 **Logging** – Komi-kun / Komikku / KNS code: `xLogE()` / `xLog()` from `exh.log`. Mihon code:

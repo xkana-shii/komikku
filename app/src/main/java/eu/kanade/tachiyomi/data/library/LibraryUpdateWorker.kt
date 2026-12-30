@@ -191,6 +191,8 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
     @Inject private lateinit var webhookNotifier: WebhookNotifier
 
+    @Inject private lateinit var syncPreferences: SyncPreferences
+
     /** Interval categories this scheduled run updates; their last-run time is saved once it completes. */
     private var dueIntervalCategories: Set<Long> = emptySet()
     // KNS <--
@@ -249,7 +251,11 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 try {
                     when (target) {
                         Target.CHAPTERS -> {
-                            updateChapterList()
+                            // KNS --> Saving these for every entry rewrites the whole settings file each time
+                            syncPreferences.deferLibraryUpdateWrites(libraryPreferences.newUpdatesCount) {
+                                updateChapterList()
+                            }
+                            // KNS <--
                             recordCategoryRuns()
                             webhookNotifier.notify(WebhookEvent.LIBRARY_UPDATE)
                         }

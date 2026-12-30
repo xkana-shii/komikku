@@ -173,6 +173,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Library updates no longer rewrite the settings file for every entry with changed chapters, which kept the processor busy. The
+  new chapter count and the chapter deletions waiting for sync are kept in memory during the update and saved every 30
+  seconds and when it ends or is cancelled. The deletions are also looked up instead of read through for every entry.
+  What is updated, and how many sources at a time, stays the same.
 - MangaBaka titles follow the original language MangaBaka lists: English, then the romanized title, then the original one. A
   Korean or Chinese series without an English title no longer shows its Japanese title.
 - The sync notification no longer freezes on "Preparing your library": a download of unknown size posted an update for every chunk, which Android dropped and which slowed it down. Packing the upload and reading the server's answer now show as stages too.

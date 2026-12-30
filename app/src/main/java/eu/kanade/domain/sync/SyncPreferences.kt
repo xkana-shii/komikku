@@ -24,8 +24,10 @@ import eu.kanade.tachiyomi.data.sync.parsePendingMangaDeletion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import tachiyomi.core.common.preference.DeferredPreference
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.preference.deferPreferenceWrites
 import tachiyomi.domain.history.service.HistoryTombstoneDeliverability
 import java.util.UUID
 import kotlin.time.Clock
@@ -116,9 +118,11 @@ class SyncPreferences(
      * by an older build, which decodes as untimed). Keys stay opaque and are never normalized on
      * read.
      */
-    val pendingDeletedChapterKeys = preferenceStore.getStringSet(
-        Preference.appStateKey("sync_pending_deleted_chapter_keys"),
-        emptySet(),
+    val pendingDeletedChapterKeys = /* KNS --> */ DeferredPreference( /* KNS <-- */
+        preferenceStore.getStringSet(
+            Preference.appStateKey("sync_pending_deleted_chapter_keys"),
+            emptySet(),
+        ),
     )
     /**
      * Manga keys a local hard delete removed, kept until the server acknowledges the tombstone.
@@ -399,21 +403,20 @@ class SyncPreferences(
         val rememberedKeys = expanded.keys
         synchronized(tombstoneLock) {
             val pending = pendingDeletedChapterKeys.get()
-            val kept = pending.filterNot { encoded ->
-                // An unreadable entry is kept as it is: filterNot drops only an entry the predicate
-                // says to remove, so `false` preserves it.
-                val parsed = parsePendingChapterDeletion(encoded) ?: return@filterNot false
-                parsed.key in rememberedKeys
-            }
+            // KNS -->
+            // An unreadable entry is kept as it is: only parsed entries are ever replaced.
+            val replaced = mutableSetOf<String>()
             val newest = expanded.toMutableMap()
-            pending.forEach { encoded ->
+            pendingChaptersMatching(pending, rememberedKeys).forEach { encoded ->
                 val parsed = parsePendingChapterDeletion(encoded) ?: return@forEach
                 if (parsed.key in rememberedKeys) {
+                    replaced += encoded
                     newest.mergeNewest(parsed) { it.atSeconds }
                 }
             }
             val encodedIncoming = newest.values.mapTo(mutableSetOf()) { it.encode() }
-            pendingDeletedChapterKeys.set(kept.toSet() + encodedIncoming)
+            replacePendingChapters(pending, removed = replaced, added = encodedIncoming)
+            // KNS <--
         }
     }
 
@@ -578,7 +581,7 @@ class SyncPreferences(
         if (pending.isEmpty() || liveRows.isEmpty()) return
         val parsedPending = LinkedHashMap<String, PendingChapterDeletion>()
         val targetKeys = HashSet<String>()
-        pending.forEach { encoded ->
+        pendingChaptersMatching(pending, /* KNS --> */ liveRows.map { it.key } /* KNS <-- */).forEach { encoded ->
             val parsed = parsePendingChapterDeletion(encoded) ?: return@forEach
             parsedPending[encoded] = parsed
             chapterDeletionKeys(parsed.key).forEach { targetKeys += it }
@@ -595,14 +598,79 @@ class SyncPreferences(
                 }
             }
         }
-        val remaining = pending.filterNot { encoded ->
-            val parsed = parsedPending[encoded] ?: return@filterNot false
+        // KNS -->
+        val cancelled = parsedPending.filterValues { parsed ->
             val liveAt = chapterDeletionKeys(parsed.key).mapNotNull(liveAtByTarget::get).maxOrNull()
-                ?: return@filterNot false
+                ?: return@filterValues false
             liveAt.isNewerThanTombstone(parsed.atSeconds)
-        }
-        if (remaining.size != pending.size) pendingDeletedChapterKeys.set(remaining.toSet())
+        }.keys
+        if (cancelled.isNotEmpty()) replacePendingChapters(pending, removed = cancelled, added = emptySet())
+        // KNS <--
     }
+
+    // KNS -->
+    /** The entries of one [source] set by every key (raw and canonical alias) they can be matched with. */
+    private class PendingChapterIndex(var source: Set<String>) {
+        private val byKey = HashMap<String, MutableSet<String>>()
+
+        init {
+            source.forEach(::add)
+        }
+
+        fun add(encoded: String) = keysOf(encoded).forEach { byKey.getOrPut(it) { mutableSetOf() }.add(encoded) }
+
+        fun remove(encoded: String) = keysOf(encoded).forEach { key ->
+            val entries = byKey[key] ?: return@forEach
+            entries.remove(encoded)
+            if (entries.isEmpty()) byKey.remove(key)
+        }
+
+        fun matching(keys: Collection<String>): Set<String> = keys
+            .flatMap(::chapterDeletionKeys)
+            .flatMapTo(mutableSetOf()) { byKey[it].orEmpty() }
+
+        private fun keysOf(encoded: String): List<String> =
+            parsePendingChapterDeletion(encoded)?.let { chapterDeletionKeys(it.key) }.orEmpty()
+    }
+
+    /** Only kept while [deferLibraryUpdateWrites] runs; guarded by [tombstoneLock]. */
+    private var pendingChapterIndex: PendingChapterIndex? = null
+
+    /**
+     * The entries of [pending] that can concern [keys]. A library update asks this for every entry with changed
+     * chapters, and going through a long queue each time costs far more than the update itself, so it is indexed then.
+     */
+    private fun pendingChaptersMatching(pending: Set<String>, keys: Collection<String>): Set<String> {
+        if (!pendingDeletedChapterKeys.isDeferring) return pending
+        // A queue changed in any other way is another set, and indexed again
+        val index = pendingChapterIndex?.takeIf { it.source === pending }
+            ?: PendingChapterIndex(pending).also { pendingChapterIndex = it }
+        return index.matching(keys)
+    }
+
+    private fun replacePendingChapters(pending: Set<String>, removed: Set<String>, added: Set<String>) {
+        val updated = HashSet(pending)
+        updated.removeAll(removed)
+        updated.addAll(added)
+        pendingDeletedChapterKeys.set(updated)
+        pendingChapterIndex?.takeIf { it.source === pending }?.let { index ->
+            removed.forEach(index::remove)
+            added.forEach(index::add)
+            index.source = updated
+        }
+    }
+
+    /**
+     * Runs a library update with the chapter deletions it queues, and [others], saved now and then instead of for every
+     * entry. A deletion lost because the app was killed is queued again by the next update if sync brings the chapter
+     * back.
+     */
+    suspend fun <R> deferLibraryUpdateWrites(vararg others: DeferredPreference<*>, block: suspend () -> R): R = try {
+        deferPreferenceWrites(pendingDeletedChapterKeys, *others, block = block)
+    } finally {
+        synchronized(tombstoneLock) { pendingChapterIndex = null }
+    }
+    // KNS <--
 
     /** The queued manga deletions, decoded; an entry that cannot be read is left out and re-sent never. */
     internal fun pendingMangaDeletions(): List<PendingMangaDeletion> =

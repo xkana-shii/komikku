@@ -3,6 +3,7 @@ package tachiyomi.domain.library.service
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import tachiyomi.core.common.preference.DeferredPreference
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.TriState
@@ -162,7 +163,9 @@ class LibraryPreferences(
     // KMK <--
 
     val newShowUpdatesCount = preferenceStore.getBoolean("library_show_updates_count", true)
-    val newUpdatesCount = preferenceStore.getInt(Preference.appStateKey("library_unseen_updates_count"), 0)
+    val newUpdatesCount = /* KNS --> */ DeferredPreference( /* KNS <-- */
+        preferenceStore.getInt(Preference.appStateKey("library_unseen_updates_count"), 0),
+    )
 
     // endregion
 
