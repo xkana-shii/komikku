@@ -67,7 +67,7 @@ class MangaBakaApiTest {
     }
 
     private fun api(server: FakeTrackerServer): MangaBakaApi {
-        return MangaBakaApi(11, server.client, mockk(), Json { ignoreUnknownKeys = true })
+        return MangaBakaApi(11, server.client, mockk(), trackerJson)
     }
 
     private fun entry(startDate: TrackDate? = null, finishDate: TrackDate? = null) =

@@ -13,11 +13,11 @@ class TestTracker : BaseTracker(
     id = 1,
     name = "Test",
     dependencies = TrackerDependencies(
-        context = mockk(),
+        context = mockk(relaxed = true),
         trackPreferences = mockk(relaxed = true),
         networkHelper = lazy { mockk() },
         addTracks = lazy { mockk() },
-        upsertTrack = lazy { mockk() },
+        upsertTrack = lazy { mockk(relaxed = true) },
     ),
 ) {
 

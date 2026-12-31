@@ -2,10 +2,10 @@ package eu.kanade.tachiyomi.data.track.kitsu
 
 import eu.kanade.tachiyomi.data.track.FakeTrackerServer
 import eu.kanade.tachiyomi.data.track.trackedEntry
+import eu.kanade.tachiyomi.data.track.trackerJson
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -51,7 +51,7 @@ class KitsuApiTest {
     }
 
     private fun api(server: FakeTrackerServer): KitsuApi {
-        return KitsuApi(3, server.client, mockk(), Json { ignoreUnknownKeys = true })
+        return KitsuApi(3, server.client, mockk(), trackerJson)
     }
 
     private fun entry(startDate: TrackDate? = null, finishDate: TrackDate? = null) =

@@ -10,7 +10,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlin.time.Duration.Companion.minutes
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -21,6 +20,7 @@ import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
 import tachiyomi.domain.track.model.TrackDate
 import tachiyomi.i18n.MR
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 // KNS -->

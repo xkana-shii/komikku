@@ -14,6 +14,13 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- From Komi-kun #133 (its December sync of Mihon, TachiyomiSY and Komikku):
+  - Kitsu and Hikka, which keep the time of reading dates, ask for a time as well as a day. The editor that changes all
+    trackers at once still only asks for the day, since the others don't keep the time.
+  - Page previews and page thumbnails work for merged entries.
+  - Data saver can use a self-hosted Imagor server, and has image qualities from 1% to 9%.
+  - Migration can carry over your edited details ("Custom manga info"), including this fork's edited alternative titles
+    and score.
 - Backup before every sync (SyncYomi, Google Drive and WebDAV): the library is saved to a normal `.tachibk` file named
   `<app id>_presync_<date>` in the automatic backups folder before a sync changes anything. The last 10 are kept, plus
   the newest of each of the last 7 days. The sync doesn't run when the backup can't be saved. Settings → Data and
@@ -119,6 +126,20 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- Tracker reading dates, from Komi-kun #133:
+  - They are kept as days, so they no longer move by a day when the time zone changes (Kitsu and Hikka keep the exact
+    time). The next expected update of an entry is a day too.
+  - A missing start date is set when reading starts at any chapter, also when the chapter is set by hand. A missing finish
+    date is also set when an entry is marked as completed, and chapters read offline keep the day they were read on.
+  - As before in this fork, finishing a reread keeps the date the entry was first finished, and only a series MangaBaka
+    lists as completed is finished by its last chapter.
+- Cloudflare checks, from Komi-kun #133: they are solved from the same IP address the app's requests use, and solved again
+  as an Android phone when the site refuses the source's user agent. The fork's dialog that asks you to pass a check only
+  opens after that second try.
+- ComicInfo files hold more of what the source lists (other titles, ratings, language, links, statistics and more), in the
+  format Mihon now uses. Files written by earlier versions of this fork are still read.
+- Possible duplicates also match an entry you track with the tracker id another entry's source lists. Migration searches
+  with an entry's other titles.
 - Sync shows its real progress in the notification and banner: preparing the library, sending, waiting for the server, downloading, comparing and checking for removed entries.
 - Automatic app updates no longer close the app while it is open, on screen or in the background. The update is downloaded
   and offered in a notification, and installs by itself after the app has been closed.
@@ -173,6 +194,20 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- From Komi-kun #133 and #134:
+  - Dates removed on MyAnimeList are cleared here too, updating Hikka keeps its read volumes and note, and a finished entry
+    is set to completed when a tracker is added.
+  - Read time and the app lock's delay no longer depend on the device's clock.
+  - Refreshing only an entry's chapters keeps its details, and only ordinary digits are read as chapter numbers.
+  - Merged entries follow the incognito setting of the extensions they are made of.
+  - A Cloudflare check no longer hangs, crashes the app or drops a clearance you just earned in the WebView screen.
+  - Saving an image or exporting the library over an existing file replaces all of it, and a failed export keeps the old one.
+  - The log file is closed while idle, so the app isn't killed when Android restarts its storage service, and today's log
+    is kept when the app starts again.
+  - Big E-Hentai galleries no longer overflow when their page list loads, invalid cookies no longer break the favorites
+    sync, and a gallery update no longer adds its new chapters twice.
+  - EPUB dates that end in Z or have no time are read, and a new cover for a local entry is read before the old one is opened.
+  - The predictive back animation works on ColorOS 17, and a crash of the Discord login page no longer closes the app.
 - Library updates no longer rewrite the settings file for every entry with changed chapters, which kept the processor busy. The
   new chapter count and the chapter deletions waiting for sync are kept in memory during the update and saved every 30
   seconds and when it ends or is cancelled. The deletions are also looked up instead of read through for every entry.
@@ -313,6 +348,18 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Technical
 
+- Komi-kun #133 and #134 (`90cccb71b8`, `ac1f328db9`) were cherry-picked. Left out: its reader text recognition builds of
+  the WebGPU viewer and image decoder (this fork stays on the `ca.mpreg` 53 and 17 releases), its Google Drive lookup (this
+  fork has its own Drive sync) and its internal docs.
+- Database migration 82 turns the tracker dates into text (`YYYY-MM-DD`, or the exact time for Kitsu and Hikka), and 83
+  the next expected update into a day; Komi-kun has them as 78 and 79. Neither marks entries as changed for sync. The
+  converter for databases of the previous personal fork does the same. A database opened by this version can't be opened
+  by an older one.
+- Backups and sync: the next expected update moved from `BackupManga` field 113 to 128, and `BackupTracking` has the exact
+  dates in 101 and 102 next to the old fields 10 and 11. Older backups restore as before; older versions of the app read
+  the old date fields and don't get the next expected update.
+- Dependencies: activity-compose 1.13.1, kotlinx-datetime 0.9.1, okio 3.19.0, webkit 1.18.0, kotest 6.3.0 and a newer
+  UniFile, plus newer GitHub Actions.
 - A unit test that failed now and then in the preview build: the Hitomi membership tests now stop their screens' background work before removing the test main thread.
 - Added `PlaceStore` (saved state on disk), `SavedPlace`, `KeepScrollPlace` and `ResumablePagingSource`, with unit tests
   for the scroll anchors, resumed listings and resumed searches. No database, backup or sync format changes.

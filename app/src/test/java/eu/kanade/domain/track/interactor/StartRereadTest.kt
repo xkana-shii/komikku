@@ -17,8 +17,8 @@ import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
-import kotlin.time.Instant
 import tachiyomi.domain.track.model.TrackDate
+import kotlin.time.Instant
 
 // KNS -->
 class StartRereadTest {
@@ -108,6 +108,7 @@ class StartRereadTest {
         every { isLoggedIn } returns true
         every { getCompletionStatus() } returns completed
         every { getRereadingStatus() } returns rereading
+        every { toTrackDate(any()) } returns TrackDate.Day(LocalDate(2026, 12, 30))
         coEvery { refresh(any()) } answers { firstArg() }
         coEvery { update(any(), any()) } answers { firstArg() }
     }

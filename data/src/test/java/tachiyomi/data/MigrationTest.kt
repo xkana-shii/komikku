@@ -900,9 +900,10 @@ class MigrationTest {
                 listOf(
                     "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
                         "user_reader_flags, user_chapter_flags, state_cover_last_modified, last_modified_at, version, " +
-                        "state_chapter_next_update, remote_trackers, remote_stats) VALUES " +
-                        "(1, 1, '/a', 'A', 0, 0, 0, 0, 0, 5, 7, $midnight, '{}', '{}')," +
-                        "(2, 1, '/b', 'B', 0, 0, 0, 0, 0, 5, 7, NULL, '{}', '{}')",
+                        "state_chapter_next_update, remote_memo, remote_update_strategy, remote_alt_titles, remote_external_links, " +
+                        "remote_extra_info, user_notes, state_chapter_fetch_interval, remote_trackers, remote_stats) VALUES " +
+                        "(1, 1, '/a', 'A', 0, 0, 0, 0, 0, 4, 7, $midnight, X'7B7D', 0, '[]', '[]', '[]', '', 0, '{}', '{}')," +
+                        "(2, 1, '/b', 'B', 0, 0, 0, 0, 0, 4, 7, NULL, X'7B7D', 0, '[]', '[]', '[]', '', 0, '{}', '{}')",
                     "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, title, " +
                         "last_chapter_read, total_chapters, status, score, start_date, finish_date) VALUES " +
                         "(1, 1, 1, 1, 'u', 'A', 1, 2, 1, 0, $noon, NULL), " +
@@ -911,6 +912,8 @@ class MigrationTest {
                 ).forEach { driver.execute(null, it, 0).await() }
                 val triggers = "SELECT count(*) FROM sqlite_master WHERE type = 'trigger'"
                 val before = driver.scalarLong(triggers)
+                val unchanged = "SELECT count(*) FROM manga WHERE version = 7 AND last_modified_at = 5"
+                driver.scalarLong(unchanged) shouldBe 2L
 
                 Database.Schema.migrate(driver, 82L, Database.Schema.version).await()
 
@@ -920,7 +923,7 @@ class MigrationTest {
                 driver.scalarString("SELECT start_date FROM manga_track WHERE id = 2") shouldBe moment
                 driver.scalarLong("SELECT state_chapter_next_update FROM manga WHERE id = 1") shouldBe day.toEpochDay()
                 driver.scalarLong("SELECT state_chapter_next_update FROM manga WHERE id = 2") shouldBe null
-                driver.scalarLong("SELECT count(*) FROM manga WHERE version = 7 AND last_modified_at = 5") shouldBe 2L
+                driver.scalarLong(unchanged) shouldBe 2L
                 driver.scalarLong(triggers) shouldBe before
             } finally {
                 driver.close()

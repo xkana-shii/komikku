@@ -103,7 +103,7 @@ class MyAnimeListApiTest {
     }
 
     private fun api(server: FakeTrackerServer): MyAnimeListApi {
-        return MyAnimeListApi(1, server.client, mockk(), Json { ignoreUnknownKeys = true })
+        return MyAnimeListApi(1, server.client, mockk(), trackerJson)
     }
 
     private fun entry(startDate: TrackDate? = null, finishDate: TrackDate? = null) =

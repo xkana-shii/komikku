@@ -74,7 +74,7 @@ class HikkaApiTest {
     }
 
     private fun api(server: FakeTrackerServer): HikkaApi {
-        return HikkaApi(10, server.client, mockk(), Json { ignoreUnknownKeys = true })
+        return HikkaApi(10, server.client, mockk(), trackerJson)
     }
 
     private fun entry(startDate: TrackDate? = null, finishDate: TrackDate? = null) =
