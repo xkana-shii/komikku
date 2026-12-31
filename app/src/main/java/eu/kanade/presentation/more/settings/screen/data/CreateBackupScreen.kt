@@ -50,8 +50,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZoneContext
-import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
@@ -105,8 +103,7 @@ fun CreateBackupScreen() {
             onClickAction = {
                 scope.launch {
                     if (!BackupCreateWorker.isManualJobRunning(context)) {
-                        val timeZone = TimeZoneContext.System.currentTimeZone()
-                        chooseBackupDir.launchOrToast(context, BackupCreator.getFilename(timeZone))
+                        chooseBackupDir.launchOrToast(context, BackupCreator.getFilename())
                     } else {
                         context.toast(MR.strings.backup_in_progress)
                     }

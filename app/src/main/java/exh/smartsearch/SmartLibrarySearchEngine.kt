@@ -7,7 +7,11 @@ class SmartLibrarySearchEngine(
     extraSearchParams: String? = null,
 ) : BaseSmartSearchEngine<LibraryManga>(extraSearchParams, 0.7) {
 
-    override fun getKey(result: LibraryManga) = result.manga.url
+    // KUN -->
+    // The library spans all sources; a URL alone can collide between them (e.g. local folders
+    // and URL-path-based sources), merging distinct entries in the grouping.
+    override fun getKey(result: LibraryManga) = "${result.manga.source}:${result.manga.url}"
+    // KUN <--
 
     override fun getTitles(result: LibraryManga) = listOf(result.manga.ogTitle) + result.manga.altTitles
 

@@ -239,7 +239,6 @@ class EHentaiUpdateHelper(
         val newLastPageRead = chainsAsChapters.maxOfOrNull { it.lastPageRead }
 
         val chaptersByUrl = accepted.chapters.associateByTo(mutableMapOf()) { it.url }
-        val addedChapters = mutableListOf<Chapter>()
         var new = false
         toDiscard.forEach { chain ->
             chain.chapters.forEach { chapter ->
@@ -287,12 +286,14 @@ class EHentaiUpdateHelper(
                         memo = JsonObject.EMPTY,
                     )
                     chaptersByUrl[chapter.url] = added
-                    addedChapters += added
                 }
             }
         }
 
-        val chapters = (chaptersByUrl.values + addedChapters).sortedBy { it.dateUpload }
+        // KUN -->
+        // `chaptersByUrl` already holds the added chapters; appending a separate list duplicated them.
+        val chapters = chaptersByUrl.values.sortedBy { it.dateUpload }
+        // KUN <--
         val updates = mutableListOf<ChapterRemoteUpdate>()
         val newChapters = mutableListOf<Chapter>()
         chapters.forEachIndexed { index, chapter ->
