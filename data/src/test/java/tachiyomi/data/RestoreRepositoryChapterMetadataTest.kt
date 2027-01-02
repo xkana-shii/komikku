@@ -9,6 +9,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import mihon.core.common.MangaOrdinal
 import org.junit.jupiter.api.Test
 import tachiyomi.data.backup.RestoreRepositoryImpl
 import tachiyomi.data.chapter.ChapterRepositoryImpl
@@ -325,7 +326,7 @@ class RestoreRepositoryChapterMetadataTest {
         mangaId = 1L,
         url = url,
         name = name,
-        number = chapterNumber.takeIf { it >= 0 }?.toString(),
+        number = chapterNumber.takeIf { it >= 0 }?.let(MangaOrdinal::of),
         scanlators = listOfNotNull(scanlator),
         dateFetch = Instant.fromEpochMilliseconds(dateFetch),
         bookmark = bookmark,

@@ -74,8 +74,14 @@ internal class TrackerSheetPresentation(
         ?.let { dateFormat.format(it.toLocalDate(TimeZoneContext.System.currentTimeZone()).toJavaLocalDate()) }
     val finishDate = primary?.track?.finishDate?.takeIf { supportsReadingDates }
         ?.let { dateFormat.format(it.toLocalDate(TimeZoneContext.System.currentTimeZone()).toJavaLocalDate()) }
+
+    /** Volumes read, on a tracker that counts them. */
+    val volumes = primary?.takeIf { it.tracker.supportsVolumes }?.track?.let { track ->
+        val read = track.lastReadVolume.toInt()
+        if (track.totalVolumes > 0) "$read/${track.totalVolumes}" else "$read"
+    }
     val chapters = primary?.track?.let { track ->
-        val read = track.lastChapterRead.toInt()
+        val read = track.lastReadChapter.toInt()
         if (track.totalChapters > 0) "$read/${track.totalChapters}" else "$read"
     } ?: "0"
     val mismatchedIds = TrackerProgressSync.mismatchedIds(tracks, preferredId)

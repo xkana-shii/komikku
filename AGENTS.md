@@ -178,7 +178,8 @@ Every new addition or change authored for `xkana-shii/komikku` **must** be marke
   (activity-level `AutoScroll()` in `ReaderActivity`, speed buttons `AutoScrollControls`, TachiyomiSY's webtoon gestures); the
   fork's former `ui/reader/automation/` is retired and `MoveAutoScrollSettingsMigration` carries its settings over. See
   `docs/reader/kns-pr81-preservation.md`.
-  Chapter music (Mihon #4480) is played by `ReaderMusicPlayer` (Media3 ExoPlayer), which `ReaderActivity` owns; viewers
+  A locked chapter opens as a `LockedPage`, drawn by `ReaderLockedPage`, unless it is downloaded or opened with `loadLocked`.
+  Chapter music (from the draft of Mihon #4480; the merged version dropped it, this fork keeps it) is played by `ReaderMusicPlayer` (Media3 ExoPlayer), which `ReaderActivity` owns; viewers
   report pages and transitions to it, and downloads keep tracks beside the pages (`DownloadedMusic`, `music.json`).
 - **JS engine:** QuickJS (used by sources)
 - **Concurrency:** Kotlin coroutines + Flow for new code; RxJava 1 remains in `source-api` for extension compatibility
@@ -233,9 +234,10 @@ services); use `@Provides`/`@Binds`/`@ContributesBinding` for interface or third
 `mihon/app/di/injekt/KMKMetroInteropModule.kt`; new code should use constructor injection.
 
 **Trackers** – Each tracker is a Metro singleton that takes `TrackerDependencies` (Mihon #4179); don't look dependencies
-up through Injekt or `appGraph` in them. Trackers that a source can list ids for also implement `TrackerUrlResolver`
-and contribute it with `@ContributesIntoSet`; sites that aren't trackers here (Anime-Planet, Novel Updates) have a
-resolver class of their own.
+up through Injekt or `appGraph` in them.
+Trackers that count volumes set `supportsVolumes` (and `supportsFractionalVolumes`/`supportsFractionalChapters`). What was
+read is a `ReadingProgress`, and `Track.applyReadProgress` turns it into a tracker update. `Tracker.checkSeriesEnd` lets a
+tracker decide whether that is the end of the series (MangaBaka does).
 Reading dates are `TrackDate`s; make them with `Tracker.toTrackDate`. They are set where chapters are tracked (`TrackChapter`,
 `BaseTracker`, and `ReadingDates` for the unified editor), not in each tracker, and only when missing.
 
@@ -275,12 +277,12 @@ columns) and keep SyncYomi's `version`/`is_syncing`/`last_modified_at` columns a
 4. `./gradlew :data:generateSqlDelightInterface :data:verifyDebugDatabaseMigration` and add a migration
    test in `data/src/test/java/tachiyomi/data/` (see `MigrationTest`, `FreshKomikkuInstallMigrationTest`).
 
-The schema version is the highest migration number + 1 (currently 84; `58.sqm` recreates
+The schema version is the highest migration number + 1 (currently 85; `58.sqm` recreates
 `updatesView` with the bookmark color, `59.sqm` updates merged-entry views, and `60.sqm` moves
 edited manga details onto the row; `57.sqm` holds the KNS columns). `61.sqm`–`63.sqm` are Komi-kun
 #80's `59`–`61` renumbered after this fork's shipped 59/60: `61` adds `library_removal` and its
 tombstone triggers, `62` recreates the merge-deduped views, `63` splits `merged` into `merge` +
-`merged_entry`; `64` is Komi-kun #101's `62` renumbered (nulls non-positive history read dates); `65`–`67` are Komi-kun #108–#110's `63`–`65` renumbered (`65` and `66` add the history queue columns `pending_deletion` and `removed_at_ms`, `67` moves the queue into the `pending_history_deletion` table). `68`–`71` are Komi-kun #120's `67`–`70` renumbered: `68` normalises `chapter.remote_scanlator` to the empty string, `69` adds `extension_store.icon_url`, `70` dedupes `saved_search` and adds `search_order` plus a unique (source, name) index, `71` adds the `source_category` tables and triggers. `73`–`76` are Komi-kun #124's `72`–`75` renumbered: `73` is the tachiyomix 1.7 data model (`chapter.remote_scanlators` list, volume, number, language, content access, thumbnail, stats and music columns, and the manga's alt titles, banner, language, content rating, rating, reading mode, external links, extra info, trackers and stats), rebuilt with the fork's columns and its final triggers and views; `74` adds `merge.copy_read_state`, `75` two chapter indexes, `76` the Hitomi canonical-gallery cleanup. `77` and `78` are Komi-kun #129's and #130's `76` and `77` renumbered: `77` adds the Hitomi legacy-alias partial index, `78` recreates the four library/history/updates views (keeping `bookmarkColor`) and adds the performance indexes. `79` recreates `historyView` and `updatesView` with `contentAccess`/`unlockAt` and the library views with `lockedUnreadCount`; `80` adds `included_language` (chapter language filter), rebuilds `chapter_manga_id_stats_index` and recreates the four views with that filter (both Mihon #4480). `81` adds the edited alternative titles and score (`user_alt_titles`, `user_score`); `Manga.altTitles`/`rating` apply them over the source's `ogAltTitles`/`ogRating`. `82` and `83` are Komi-kun #133's `78` and `79` renumbered: `82` stores tracker reading dates as `TrackDate` text (a day, or the exact time for Kitsu and Hikka), `83` stores `state_chapter_next_update` as an epoch day; `OldForkDatabaseConverter` maps both columns. `72` is Komi-kun #123's `71` renumbered: it folds SY metadata (`search_metadata`/`search_tags`/`search_titles`) into `manga.remote_memo` under `tachiyomi.sy.metadata` and drops those tables; `OldForkDatabaseConverter` runs the same fold for an old personal-fork database. 72 also first deletes rows whose parent is missing (added after release: the driver's post-upgrade `foreign_key_check` rolled 72 back on old orphans, and a database that completed 72 had none). Source categories and saved searches are database-backed (the fork's earlier preference-based KNS versions were replaced, with `SourceCategoriesToDatabaseMigration` moving existing categories over). A migration that recreates a view copies it from `view/*.sq` so fresh and upgraded
+`merged_entry`; `64` is Komi-kun #101's `62` renumbered (nulls non-positive history read dates); `65`–`67` are Komi-kun #108–#110's `63`–`65` renumbered (`65` and `66` add the history queue columns `pending_deletion` and `removed_at_ms`, `67` moves the queue into the `pending_history_deletion` table). `68`–`71` are Komi-kun #120's `67`–`70` renumbered: `68` normalises `chapter.remote_scanlator` to the empty string, `69` adds `extension_store.icon_url`, `70` dedupes `saved_search` and adds `search_order` plus a unique (source, name) index, `71` adds the `source_category` tables and triggers. `73`–`76` are Komi-kun #124's `72`–`75` renumbered: `73` is the tachiyomix 1.7 data model (`chapter.remote_scanlators` list, volume, number, language, content access, thumbnail, stats and music columns, and the manga's alt titles, banner, language, content rating, rating, reading mode, external links, extra info, trackers and stats), rebuilt with the fork's columns and its final triggers and views; `74` adds `merge.copy_read_state`, `75` two chapter indexes, `76` the Hitomi canonical-gallery cleanup. `77` and `78` are Komi-kun #129's and #130's `76` and `77` renumbered: `77` adds the Hitomi legacy-alias partial index, `78` recreates the four library/history/updates views (keeping `bookmarkColor`) and adds the performance indexes. `79` recreates `historyView` and `updatesView` with `contentAccess`/`unlockAt` and the library views with `lockedUnreadCount`; `80` adds `included_language` (chapter language filter), rebuilds `chapter_manga_id_stats_index` and recreates the four views with that filter (both Mihon #4480). `81` adds the edited alternative titles and score (`user_alt_titles`, `user_score`); `Manga.altTitles`/`rating` apply them over the source's `ogAltTitles`/`ogRating`. `82` and `83` are Komi-kun #133's `78` and `79` renumbered: `82` stores tracker reading dates as `TrackDate` text (a day, or the exact time for Kitsu and Hikka), `83` stores `state_chapter_next_update` as an epoch day; `OldForkDatabaseConverter` maps both columns. `84` is Mihon's tracker volumes: it renames `manga_track.last_chapter_read` to `last_read_chapter`, adds `last_read_volume`/`total_volumes` and `chapter_unread_locked_index`, and recreates `historyView` and `updatesView`. `72` is Komi-kun #123's `71` renumbered: it folds SY metadata (`search_metadata`/`search_tags`/`search_titles`) into `manga.remote_memo` under `tachiyomi.sy.metadata` and drops those tables; `OldForkDatabaseConverter` runs the same fold for an old personal-fork database. 72 also first deletes rows whose parent is missing (added after release: the driver's post-upgrade `foreign_key_check` rolled 72 back on old orphans, and a database that completed 72 had none). Source categories and saved searches are database-backed (the fork's earlier preference-based KNS versions were replaced, with `SourceCategoriesToDatabaseMigration` moving existing categories over). A migration that recreates a view copies it from `view/*.sq` so fresh and upgraded
 databases match; keep the fork's columns (bookmark color, edited details) in those views. The previous personal `main` used an unrelated migration lineage up to version 57; such a
 database is converted on first open by `tachiyomi.data.compat.OldForkDatabaseConverter` (hooked in
 `mihon/app/di/OldForkDatabaseGate.kt`). Any new table or column needs no converter change unless an
@@ -310,7 +312,7 @@ Backup and sync payloads are protobuf (`app/src/main/java/eu/kanade/tachiyomi/da
 
 | Range | Owner |
 |-------|-------|
-| `1-25`, `100-128` | Mihon |
+| `1-25`, `100-129` | Mihon |
 | `600-603` | TachiyomiSY |
 | `610` | Komikku |
 | `800-805` | J2K, via SY (`803` is skipped: earlier builds used a duplicate) |
@@ -356,7 +358,8 @@ guarded by `BackupProtoNumberTest`:
   `views`, `likes`, `hasMusic`) would take `14-25` upstream, so this fork writes them at `10100-10111`
   (the reserved `BackupChapter` block) instead; backups of this fork and of Mihon/Komi-kun therefore do not
   carry each other's tachiyomix chapter details.
-- `BackupManga.includedLanguages` = `20000` (Mihon's `128` is `nextUpdate`).
+- `BackupManga.includedLanguages` = `20000`. Mihon's is `129`, which is only read (`mihonIncludedLanguages`) to restore Mihon backups.
+- `BackupTracking` uses Mihon's `103` and `104` for the volumes.
 - `BackupManga.customAltTitles` = `20001`, `BackupManga.customScore` = `20002` (0 to 100).
 - `BackupDeletedItem.version` = `20900`: the version a deleted item had, only written in the Google Drive file.
 - New KNS fields use `20000-20999` (same per-model hundreds as the komi-kun block), never `10000-10999`.
@@ -518,7 +521,7 @@ main upstream `mihon/main`, additional `tachiyomiSY/master`, `komikku/master` (d
 - **App migrations** – `versionCode` stays pinned at 83, but `Migrator` tracks the highest applied
   migration version (`eh_last_migration_version`) and targets `nextMigrationTarget(...)`. Add a
   `mihon.core.migration.Migration` with the next free `version`; it runs exactly once on upgrade. Komi-kun's `DelegateHitomiMigration` and `HitomiCleanupMigration` run at 91 and 92 here
-  (90 is `MoveAutoScrollSettingsMigration`); `MigrationVersionUniquenessTest` guards the numbers.
+  (90 is `MoveAutoScrollSettingsMigration`, 94 is Mihon's `DefaultReadingModeMigration`); `MigrationVersionUniquenessTest` guards the numbers.
 - **SQLDelight errors** – run `./gradlew :data:generateSqlDelightInterface` after schema changes.
 - **Missing `google-services.json` / `client_secrets.json`** – not needed unless telemetry is compiled in
   (`-Pdist=ci|github` without `-Pinclude-telemetry=false`) or Google Drive backup is used.

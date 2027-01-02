@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.history
 
 import eu.kanade.presentation.history.HistoryUiModel
 import io.kotest.matchers.shouldBe
+import mihon.core.common.MangaOrdinal
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
@@ -35,7 +36,9 @@ class HistoryDayCountTest {
         chapterId = chapterId,
         mangaId = mangaId,
         ogTitle = "Manga $mangaId",
-        chapterNumber = chapterId.toDouble(),
+        chapterVolume = null,
+        chapterNumber = MangaOrdinal.of(chapterId.toDouble()),
+        chapterLanguage = null,
         read = true,
         lastPageRead = 0,
         totalCountCalculated = 0,

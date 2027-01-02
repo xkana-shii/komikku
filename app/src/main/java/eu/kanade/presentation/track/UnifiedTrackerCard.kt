@@ -73,6 +73,7 @@ internal fun UnifiedTrackerCard(
     editMode: Boolean,
     onToggleEditMode: () -> Unit,
     onStatusClick: (TrackItem) -> Unit,
+    onVolumeClick: (TrackItem) -> Unit,
     onChapterClick: (TrackItem) -> Unit,
     onScoreClick: (TrackItem) -> Unit,
     onStartDateEdit: (TrackItem) -> Unit,
@@ -198,6 +199,17 @@ internal fun UnifiedTrackerCard(
                 }
             }
             HorizontalDivider()
+            presentation.volumes?.let { volumes ->
+                Row {
+                    CardCell(weight = 1f, onClick = { onVolumeClick(primary) }) {
+                        Text(
+                            text = "${stringResource(MR.strings.volumes)}: $volumes",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                HorizontalDivider()
+            }
             Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                 if (presentation.supportsReadingDates) {
                     CardCell(weight = 0.425f, onClick = { onStartDateEdit(primary) }) {

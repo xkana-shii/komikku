@@ -8,7 +8,9 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
+import eu.kanade.tachiyomi.ui.reader.model.LockedPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +50,7 @@ class ChapterLoader(
 
     /**
      * Assigns the chapter's page loader and loads the its pages. Returns immediately if the chapter
-     * is already loaded.
+     * is already loaded. A locked chapter gets a [LockedPage] instead.
      */
     suspend fun loadChapter(chapter: ReaderChapter /* SY --> */, page: Int? = null/* SY <-- */) {
         if (chapterIsReady(chapter)) {
@@ -57,29 +59,12 @@ class ChapterLoader(
 
         chapter.state = ReaderChapter.State.Loading
         withContext(Dispatchers.IO) {
-            logcat { "Loading pages for ${chapter.chapter.name}" }
             try {
-                val loader = getPageLoader(chapter)
-                chapter.pageLoader = loader
-
-                // If the chapter is partially read, set the starting page to the last the user read
-                // otherwise use the requested page. Before getPages, which starts loading from it.
-                if (!chapter.chapter.read /* --> EH */ ||
-                    readerPrefs
-                        .preserveReadingPosition
-                        .get() ||
-                    page != null // <-- EH
-                ) {
-                    chapter.requestedPage = /* SY --> */ page ?: /* SY <-- */ chapter.chapter.lastPageRead
+                val pages = if (isLocked(chapter)) {
+                    listOf(LockedPage(chapter))
+                } else {
+                    loadPages(chapter, /* SY --> */ page /* SY <-- */)
                 }
-
-                val pages = loader.getPages()
-                    .onEach { it.chapter = chapter }
-
-                if (pages.isEmpty()) {
-                    throw Exception(context.stringResource(MR.strings.page_list_empty_error))
-                }
-
                 chapter.state = ReaderChapter.State.Loaded(pages)
             } catch (e: Throwable) {
                 chapter.state = ReaderChapter.State.Error(e)
@@ -88,19 +73,64 @@ class ChapterLoader(
         }
     }
 
+    suspend fun loadLockedChapter(page: LockedPage) {
+        val chapter = page.chapter
+        val pages = withContext(Dispatchers.IO) { loadPages(chapter) }
+        chapter.isLockIgnored = true
+        chapter.state = ReaderChapter.State.Loaded(pages)
+    }
+
+    private suspend fun loadPages(
+        chapter: ReaderChapter,
+        // SY -->
+        page: Int? = null,
+        // SY <--
+    ): List<ReaderPage> {
+        logcat { "Loading pages for ${chapter.chapter.name}" }
+        val loader = getPageLoader(chapter)
+        chapter.pageLoader = loader
+
+        // If the chapter is partially read, set the starting page to the last the user read
+        // otherwise use the requested page. Before getPages, which starts loading from it.
+        if (!chapter.chapter.read /* --> EH */ ||
+            readerPrefs
+                .preserveReadingPosition
+                .get() ||
+            page != null // <-- EH
+        ) {
+            chapter.requestedPage = /* SY --> */ page ?: /* SY <-- */ chapter.chapter.lastPageRead
+        }
+
+        val pages = loader.getPages()
+            .onEach { it.chapter = chapter }
+
+        if (pages.isEmpty()) {
+            throw Exception(context.stringResource(MR.strings.page_list_empty_error))
+        }
+        return pages
+    }
+
     /**
      * Checks [chapter] to be loaded based on present pages and loader in addition to state.
      */
     private fun chapterIsReady(chapter: ReaderChapter): Boolean {
-        return chapter.state is ReaderChapter.State.Loaded && chapter.pageLoader != null
+        return chapter.state is ReaderChapter.State.Loaded && (chapter.pageLoader != null || chapter.state.isLocked)
     }
 
-    /**
-     * Returns the page loader to use for this [chapter].
-     */
-    private suspend fun getPageLoader(chapter: ReaderChapter): PageLoader {
+    private suspend fun isLocked(chapter: ReaderChapter): Boolean {
+        return !chapter.isLockIgnored &&
+            chapter.chapter.contentAccess.isLockedAt() &&
+            !isDownloaded(chapter)
+    }
+
+    private suspend fun isDownloaded(chapter: ReaderChapter): Boolean {
         val dbChapter = chapter.chapter
-        val isDownloaded = downloadManager.isChapterDownloadedOnDisk(
+        // KNS --> A chapter of a merged entry is downloaded under its own entry
+        val merged = mergedManga?.takeIf { source is MergedSource }?.get(dbChapter.mangaId)
+        val manga = merged ?: manga
+        val source = merged?.let { sourceManager.get(it.source) } ?: source
+        // KNS <--
+        return downloadManager.isChapterDownloadedOnDisk(
             chapterName = dbChapter.name,
             chapterScanlator = dbChapter.scanlator,
             chapterUrl = dbChapter.url,
@@ -109,6 +139,12 @@ class ChapterLoader(
             // SY <--
             source = source,
         )
+    }
+
+    /**
+     * Returns the page loader to use for this [chapter].
+     */
+    private suspend fun getPageLoader(chapter: ReaderChapter): PageLoader {
         return when {
             // SY -->
             source is MergedSource -> {
@@ -118,15 +154,8 @@ class ChapterLoader(
                 val source = sourceManager.get(manga.source)
                     ?: error("Source ${manga.source} was null")
                 // KUN <--
-                val isMergedMangaDownloaded = downloadManager.isChapterDownloadedOnDisk(
-                    chapterName = chapter.chapter.name,
-                    chapterScanlator = chapter.chapter.scanlator,
-                    chapterUrl = chapter.chapter.url,
-                    mangaTitle = manga.ogTitle,
-                    source = source,
-                )
                 when {
-                    isMergedMangaDownloaded -> DownloadPageLoader(
+                    isDownloaded(chapter) -> DownloadPageLoader(
                         context,
                         chapter = chapter,
                         manga = manga,
@@ -155,7 +184,7 @@ class ChapterLoader(
                 }
             }
             // SY <--
-            isDownloaded -> DownloadPageLoader(
+            isDownloaded(chapter) -> DownloadPageLoader(
                 context,
                 chapter,
                 manga,

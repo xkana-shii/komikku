@@ -1,8 +1,8 @@
 package tachiyomi.domain.chapter.model
 
 import kotlinx.serialization.json.JsonObject
+import mihon.core.common.MangaOrdinal
 import mihon.core.common.extensions.EMPTY
-import tachiyomi.domain.chapter.service.ChapterRecognition
 import kotlin.time.Instant
 
 data class Chapter(
@@ -16,8 +16,8 @@ data class Chapter(
     val url: String,
     val name: String,
     val dateUpload: Instant?,
-    val volume: String?,
-    val number: String?,
+    val volume: MangaOrdinal?,
+    val number: MangaOrdinal?,
     val scanlators: List<String>,
     val language: String?,
     val contentAccess: ContentAccess,
@@ -33,31 +33,21 @@ data class Chapter(
     val bookmarkColor: Int = BookmarkColor.DEFAULT_ID,
     // KNS <--
 ) {
-    /** [number] as a double, -1 when unknown, for code that doesn't handle [number] yet. */
-    val chapterNumber: Double = number.toChapterNumber()
+    fun isDuplicateOf(other: Chapter): Boolean {
+        if (number == null || number != other.number) return false
+        return volume == null || other.volume == null || volume == other.volume
+    }
 
     val scanlator: String?
         get() = scanlators.toScanlator()
 
-    val isRecognizedNumber: Boolean
-        get() = chapterNumber >= 0f
+    // KNS --> the fork's features compare plain numbers; a chapter without a number, or one nobody recognized, is -1
+    val chapterNumber: Double
+        get() = number?.value?.takeIf { it.isFinite() } ?: -1.0
 
-    fun copyFrom(other: Chapter): Chapter {
-        return copy(
-            name = other.name,
-            url = other.url,
-            dateUpload = other.dateUpload,
-            volume = other.volume,
-            number = other.number,
-            scanlators = other.scanlators,
-            language = other.language,
-            contentAccess = other.contentAccess,
-            note = other.note,
-            thumbnail = other.thumbnail,
-            stats = other.stats,
-            hasMusic = other.hasMusic,
-        )
-    }
+    val isRecognizedNumber: Boolean
+        get() = chapterNumber >= 0.0
+    // KNS <--
 
     companion object {
         // KNS -->
@@ -67,9 +57,9 @@ data class Chapter(
          */
         const val BOOKMARK_COLOR_UNKNOWN = -1
         // KNS <--
-        const val NAN = "nan"
 
-        val numberPattern = Regex("""-?[0-9]+(?:\.[0-9]+)?[a-z]?""")
+        /** Volume, then number. Chapters without a volume are last, because newer ones often have none yet. */
+        val naturalSort: Comparator<Chapter> = compareBy(nullsLast(), Chapter::volume).thenBy(Chapter::number)
 
         fun create() = Chapter(
             id = -1,
@@ -82,8 +72,8 @@ data class Chapter(
             url = "",
             name = "",
             dateUpload = null,
-            volume = NAN,
-            number = NAN,
+            volume = null,
+            number = null,
             scanlators = emptyList(),
             language = null,
             contentAccess = ContentAccess.Open,
@@ -96,10 +86,6 @@ data class Chapter(
             memo = JsonObject.EMPTY,
         )
     }
-}
-
-fun String?.toChapterNumber(): Double {
-    return this?.takeIf(Chapter.numberPattern::matches)?.let(ChapterRecognition::toDouble) ?: -1.0
 }
 
 fun List<String>.toScanlator(): String? = joinToString().ifEmpty { null }

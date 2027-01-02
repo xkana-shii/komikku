@@ -172,8 +172,8 @@ data object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_hide_in_library_items),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = sourcePreferences.showContentRatingBadge,
-                        title = stringResource(MR.strings.pref_show_content_rating_badge),
+                        preference = sourcePreferences.showContentRating,
+                        title = stringResource(MR.strings.pref_show_content_rating),
                     ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.extensionStores),

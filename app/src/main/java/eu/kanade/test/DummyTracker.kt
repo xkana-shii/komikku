@@ -24,6 +24,9 @@ data class DummyTracker(
     override val name: String,
     override val supportsReadingDates: Boolean = false,
     override val keepsTimeOfReadingDates: Boolean = false,
+    override val supportsVolumes: Boolean = false,
+    override val supportsFractionalVolumes: Boolean = false,
+    override val supportsFractionalChapters: Boolean = false,
     override val supportsPrivateTracking: Boolean = false,
     override val isLoggedIn: Boolean = false,
     override val isLoggedInFlow: Flow<Boolean> = flowOf(false),
@@ -73,7 +76,6 @@ data class DummyTracker(
 
     override suspend fun update(
         track: eu.kanade.tachiyomi.data.database.models.Track,
-        didReadChapter: Boolean,
     ): eu.kanade.tachiyomi.data.database.models.Track = track
 
     override suspend fun bind(
@@ -115,9 +117,10 @@ data class DummyTracker(
         status: Long,
     ) = Unit
 
-    override suspend fun setRemoteLastChapterRead(
+    override suspend fun setRemoteProgress(
         track: eu.kanade.tachiyomi.data.database.models.Track,
-        chapterNumber: Int,
+        volumeNumber: Int?,
+        chapterNumber: Int?,
     ) /* KMK --> */ = track /* KMK <-- */
 
     override suspend fun setRemoteScore(

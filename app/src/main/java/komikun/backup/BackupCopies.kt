@@ -39,6 +39,7 @@ internal fun BackupManga.copyForMutation(): BackupManga = BackupManga(
     initialized = initialized,
     memo = memo.copyOf(),
     nextUpdate = nextUpdate,
+    mihonIncludedLanguages = mihonIncludedLanguages,
     altTitles = altTitles,
     banner = banner,
     language = language,

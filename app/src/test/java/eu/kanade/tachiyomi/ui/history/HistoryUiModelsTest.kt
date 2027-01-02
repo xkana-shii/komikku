@@ -4,6 +4,7 @@ import eu.kanade.presentation.history.HistoryUiModel
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import mihon.core.common.MangaOrdinal
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -130,7 +131,9 @@ class HistoryUiModelsTest {
             chapterId = chapterId,
             mangaId = mangaId,
             ogTitle = "Manga $mangaId",
-            chapterNumber = 1.0,
+            chapterVolume = null,
+            chapterNumber = MangaOrdinal.of(1.0),
+            chapterLanguage = null,
             read = true,
             lastPageRead = 0,
             totalCountCalculated = 1,

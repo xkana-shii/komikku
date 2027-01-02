@@ -43,9 +43,10 @@ fun relativeTimeSpanString(epochMillis: Long): String {
     }
 }
 
-/** The current time, updated at the start of every minute. */
 @Composable
-fun rememberNow(): State<Instant> = produceState(Clock.System.now()) {
+fun rememberNow(enabled: Boolean): State<Instant> = produceState(Clock.System.now(), enabled) {
+    if (!enabled) return@produceState
+    value = Clock.System.now()
     while (true) {
         val intoMinute = value.toEpochMilliseconds() % 1.minutes.inWholeMilliseconds
         delay(1.minutes.inWholeMilliseconds - intoMinute)

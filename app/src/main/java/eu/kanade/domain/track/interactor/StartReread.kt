@@ -54,7 +54,12 @@ class StartReread(
             update(
                 current.copy(
                     status = service.getRereadingStatus(),
-                    lastChapterRead = progress,
+                    lastReadVolume = if (mode == AutoRereadResetMode.RESET_TO_ZERO) {
+                        0.0
+                    } else {
+                        minOf(current.lastReadVolume, currentChapter?.volume?.value?.takeIf { it >= 0 } ?: 0.0)
+                    },
+                    lastReadChapter = progress,
                     startDate = current.startDate ?: service.toTrackDate(Clock.System.now()),
                 ),
             )

@@ -2,10 +2,8 @@ package eu.kanade.tachiyomi.data.track.bangumi
 
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -14,27 +12,21 @@ import eu.kanade.tachiyomi.data.track.bangumi.dto.BGMOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.serialization.json.Json
-import tachiyomi.domain.manga.model.MangaTracker
-import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
 @SingleIn(AppScope::class)
-@ContributesIntoSet(AppScope::class, binding = binding<TrackerUrlResolver>())
 class Bangumi(
     dependencies: TrackerDependencies,
     private val json: Json,
-) : BaseTracker(5L, "Bangumi", dependencies),
-    TrackerUrlResolver {
-
-    override val mangaTracker = MangaTracker.Bangumi
-
-    override fun url(remoteId: String) = "https://bangumi.tv/subject/$remoteId"
+) : BaseTracker(5L, "Bangumi", dependencies) {
 
     private val interceptor by lazy { BangumiInterceptor(this, json) }
 
     private val api by lazy { BangumiApi(id, client, interceptor, json) }
+
+    override val supportsVolumes: Boolean = true
 
     override val supportsPrivateTracking: Boolean = true
 
@@ -48,17 +40,7 @@ class Bangumi(
         return api.addLibManga(track)
     }
 
-    override suspend fun update(track: Track, didReadChapter: Boolean): Track {
-        if (track.status != COMPLETED) {
-            if (didReadChapter) {
-                if (track.last_chapter_read.toLong() == track.total_chapters && track.total_chapters > 0) {
-                    track.status = COMPLETED
-                } else {
-                    track.status = READING
-                }
-            }
-        }
-
+    override suspend fun update(track: Track): Track {
         return api.updateLibManga(track)
     }
 
@@ -67,8 +49,7 @@ class Bangumi(
         return if (statusTrack != null) {
             track.copyPersonalFrom(statusTrack, copyRemotePrivate = false)
             track.library_id = statusTrack.library_id
-            track.score = statusTrack.score
-            track.last_chapter_read = statusTrack.last_chapter_read
+            track.total_volumes = statusTrack.total_volumes
             track.total_chapters = statusTrack.total_chapters
             if (track.status != COMPLETED) {
                 track.status = if (hasReadChapters) READING else statusTrack.status
@@ -108,6 +89,8 @@ class Bangumi(
     }
 
     override fun getLogo() = R.drawable.brand_bangumi
+
+    override fun mangaUrl(remoteId: String): String = "https://bangumi.tv/subject/$remoteId"
 
     override fun getStatusList(): List<Long> {
         return listOf(READING, COMPLETED, ON_HOLD, DROPPED, PLAN_TO_READ)

@@ -80,12 +80,12 @@ import kotlin.time.Duration.Companion.seconds
 fun MangaBottomActionMenu(
     visible: Boolean,
     modifier: Modifier = Modifier,
-    onInfoClicked: (() -> Unit)? = null,
     onBookmarkClicked: (() -> Unit)? = null,
     onRemoveBookmarkClicked: (() -> Unit)? = null,
     onMarkAsReadClicked: (() -> Unit)? = null,
     onMarkAsUnreadClicked: (() -> Unit)? = null,
     onMarkPreviousAsReadClicked: (() -> Unit)? = null,
+    onInfoClicked: (() -> Unit)? = null,
     onDownloadClicked: (() -> Unit)? = null,
     onDeleteClicked: (() -> Unit)? = null,
     // KNS -->
@@ -109,9 +109,9 @@ fun MangaBottomActionMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             val haptic = LocalHapticFeedback.current
-            // KNS --> two more slots for the blacklist actions, one for the chapter info action
+            // KNS --> two more slots for the blacklist actions
             val confirm = remember {
-                mutableStateListOf(false, false, false, false, false, false, false, false, false, false)
+                mutableStateListOf(false, false, false, false, false, false, false, false, false)
             }
             // KNS <--
             var resetJob by remember { mutableStateOf<Job?>(null) }
@@ -155,15 +155,6 @@ fun MangaBottomActionMenu(
                     )
                     .padding(horizontal = 8.dp, vertical = 12.dp),
             ) {
-                if (onInfoClicked != null) {
-                    Button(
-                        title = stringResource(MR.strings.chapter_info),
-                        icon = MaterialSymbols.Rounded.Info,
-                        toConfirm = confirm[9],
-                        onLongClick = { onLongClickItem(9) },
-                        onClick = onInfoClicked,
-                    )
-                }
                 if (onBookmarkClicked != null) {
                     Button(
                         title = stringResource(MR.strings.action_bookmark),
@@ -216,8 +207,8 @@ fun MangaBottomActionMenu(
                     Button(
                         title = stringResource(MR.strings.action_mark_as_read),
                         icon = MaterialSymbols.Rounded.DoneAll,
-                        toConfirm = confirm[3],
-                        onLongClick = { onLongClickItem(3) },
+                        toConfirm = confirm[2],
+                        onLongClick = { onLongClickItem(2) },
                         onClick = onMarkAsReadClicked,
                     )
                 }
@@ -225,8 +216,8 @@ fun MangaBottomActionMenu(
                     Button(
                         title = stringResource(MR.strings.action_mark_as_unread),
                         icon = MaterialSymbols.Rounded.RemoveDone,
-                        toConfirm = confirm[4],
-                        onLongClick = { onLongClickItem(4) },
+                        toConfirm = confirm[3],
+                        onLongClick = { onLongClickItem(3) },
                         onClick = onMarkAsUnreadClicked,
                     )
                 }
@@ -234,9 +225,18 @@ fun MangaBottomActionMenu(
                     Button(
                         title = stringResource(MR.strings.action_mark_previous_as_read),
                         icon = CustomMaterialSymbols.Rounded.DonePrevious,
+                        toConfirm = confirm[4],
+                        onLongClick = { onLongClickItem(4) },
+                        onClick = onMarkPreviousAsReadClicked,
+                    )
+                }
+                if (onInfoClicked != null) {
+                    Button(
+                        title = stringResource(MR.strings.chapter_info),
+                        icon = MaterialSymbols.Rounded.Info,
                         toConfirm = confirm[5],
                         onLongClick = { onLongClickItem(5) },
-                        onClick = onMarkPreviousAsReadClicked,
+                        onClick = onInfoClicked,
                     )
                 }
                 if (onDownloadClicked != null) {

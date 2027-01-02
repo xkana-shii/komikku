@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode.VERTICAL
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode.WEBTOON
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.PreferredReadingMode
 
 class ReadingModeResolveTest {
@@ -19,7 +20,11 @@ class ReadingModeResolveTest {
         default: ReadingMode,
         source: PreferredReadingMode? = null,
         tags: ReadingMode? = null,
-    ) = ReadingMode.resolve(manga.flagValue, default.flagValue, source, tags?.flagValue)
+    ) = ReadingMode.resolve(
+        Manga.create().copy(viewerFlags = manga.flagValue.toLong(), preferredReadingMode = source),
+        default.flagValue,
+        tags?.flagValue,
+    )
 
     @Test
     fun `a mode picked for the entry always wins`() {

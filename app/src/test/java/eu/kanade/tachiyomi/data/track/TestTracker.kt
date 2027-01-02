@@ -27,6 +27,10 @@ class TestTracker : BaseTracker(
 
     override val supportsReadingDates = true
 
+    override var supportsVolumes = false
+
+    override val supportsFractionalChapters = true
+
     override val isLoggedIn = true
 
     override fun getStatusList() = listOf(READING, COMPLETED, PLAN_TO_READ, REREADING)
@@ -39,7 +43,7 @@ class TestTracker : BaseTracker(
 
     override fun hasNotStartedReading(status: Long) = status == PLAN_TO_READ
 
-    override suspend fun update(track: Track, didReadChapter: Boolean): Track {
+    override suspend fun update(track: Track): Track {
         if (isOffline) throw IOException()
         sentTracks += track.toDomainTrack(idRequired = false)!!
         return track

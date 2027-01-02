@@ -70,14 +70,20 @@ class FilterChaptersForDownload(
             getChaptersByMangaId.await(manga.id, /* KMK --> */ applyFilter = true /* KMK <-- */)
         }
 
-        val readChapterNumbers = existingChapters
-            // SY <--
-            .asSequence()
-            .filter { it.read && it.isRecognizedNumber }
-            .map { it.chapterNumber }
-            .toSet()
+        val readChapters = existingChapters.filter { it.read }
+        // SY <--
+        val readChaptersByNumber = readChapters.filter { it.number != null }.groupBy { it.number }
+        val readVolumes = readChapters
+            .filter { it.number == null }
+            .mapNotNullTo(mutableSetOf()) { it.volume }
 
-        return /* KNS --> */ allowedChapters /* KNS <-- */.filterNot { it.chapterNumber in readChapterNumbers }
+        return /* KNS --> */ allowedChapters /* KNS <-- */.filterNot { chapter ->
+            if (chapter.number != null) {
+                readChaptersByNumber[chapter.number].orEmpty().any { it.isDuplicateOf(chapter) }
+            } else {
+                chapter.volume != null && chapter.volume in readVolumes
+            }
+        }
     }
 
     /**

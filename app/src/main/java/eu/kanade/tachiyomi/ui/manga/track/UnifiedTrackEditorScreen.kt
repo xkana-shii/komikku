@@ -21,8 +21,8 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.domain.track.interactor.UnifiedTrackerEdits
 import eu.kanade.domain.track.interactor.UpdateTracks
-import eu.kanade.presentation.track.TrackChapterSelector
 import eu.kanade.presentation.track.TrackDateSelector
+import eu.kanade.presentation.track.TrackProgressSelector
 import eu.kanade.presentation.track.TrackScoreSelector
 import eu.kanade.presentation.track.TrackStatusSelector
 import eu.kanade.tachiyomi.data.track.TrackerManager
@@ -47,7 +47,7 @@ import kotlin.time.Clock
 
 // KNS -->
 @Serializable
-enum class UnifiedTrackField { STATUS, CHAPTERS, SCORE, START_DATE, END_DATE }
+enum class UnifiedTrackField { STATUS, VOLUMES, CHAPTERS, SCORE, START_DATE, END_DATE }
 
 /**
  * Picks one value with the usual selectors and applies it to every tracker linked with the manga
@@ -83,9 +83,21 @@ fun UnifiedTrackEditorScreen(route: UnifiedTrackEditorRoute) {
                 onDismissRequest = navigator::pop,
             )
         }
+        UnifiedTrackField.VOLUMES -> {
+            var selection by remember { mutableIntStateOf(route.track.lastReadVolume.toInt()) }
+            TrackProgressSelector(
+                title = stringResource(MR.strings.volumes),
+                selection = selection,
+                onSelectionChange = { selection = it },
+                range = 0..maxOf(route.track.totalVolumes.toInt(), selection, 1_000),
+                onConfirm = { apply(UpdateTracks.Change.Volumes(selection)) },
+                onDismissRequest = navigator::pop,
+            )
+        }
         UnifiedTrackField.CHAPTERS -> {
-            var selection by remember { mutableIntStateOf(route.track.lastChapterRead.toInt()) }
-            TrackChapterSelector(
+            var selection by remember { mutableIntStateOf(route.track.lastReadChapter.toInt()) }
+            TrackProgressSelector(
+                title = stringResource(MR.strings.chapters),
                 selection = selection,
                 onSelectionChange = { selection = it },
                 range = 0..maxOf(route.track.totalChapters.toInt(), selection, 10_000),

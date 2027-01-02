@@ -50,6 +50,9 @@ class PreferredTrackerSyncTest {
         every { this@mockk.id } returns id
         every { isLoggedIn } returns true
         every { supportsReadingDates } returns dates
+        every { supportsVolumes } returns false
+        every { supportsFractionalVolumes } returns false
+        every { supportsFractionalChapters } returns true
         every { keepsTimeOfReadingDates } returns false
         every { toTrackDate(any()) } answers { TrackDate.Day(LocalDate.fromEpochDays(firstArg<Instant>().toEpochMilliseconds() / day)) }
         every { getStatusList() } returns statuses.keys.toList()
@@ -59,7 +62,7 @@ class PreferredTrackerSyncTest {
         every { indexToScore(any()) } answers { firstArg<Int>().toDouble() * step }
         every { get10PointScore(any()) } answers { firstArg<Track>().score / step }
         coEvery { refresh(any()) } answers { firstArg() }
-        coEvery { update(any(), any()) } answers { firstArg() }
+        coEvery { update(any()) } answers { firstArg() }
     }
 
     private fun track(
@@ -71,7 +74,7 @@ class PreferredTrackerSyncTest {
         finish: TrackDate? = null,
     ) = Track(
         id = trackerId, mangaId = 10, trackerId = trackerId, remoteId = trackerId, libraryId = null, title = "T",
-        lastChapterRead = progress, totalChapters = 29, status = status, score = score, remoteUrl = "",
+        lastReadVolume = 0.0, lastReadChapter = progress, totalVolumes = 0, totalChapters = 29, status = status, score = score, remoteUrl = "",
         startDate = start, finishDate = finish, private = false,
     )
 
@@ -99,9 +102,9 @@ class PreferredTrackerSyncTest {
 
         outcome.preferredTrackerId shouldBe 1
         outcome.written shouldBe setOf(2L, 3L)
-        coVerify { aniList.update(match { it.score == 8.0 && it.last_chapter_read == 29.0 }, false) }
-        coVerify { mal.update(match { it.score == 8.0 && it.last_chapter_read == 29.0 }, false) }
-        coVerify(exactly = 0) { mangaBaka.update(any(), any()) }
+        coVerify { aniList.update(match { it.score == 8.0 && it.last_chapter_read == 29.0 }) }
+        coVerify { mal.update(match { it.score == 8.0 && it.last_chapter_read == 29.0 }) }
+        coVerify(exactly = 0) { mangaBaka.update(any()) }
         coVerify(exactly = 0) { mangaBaka.refresh(any()) }
     }
 
@@ -116,7 +119,7 @@ class PreferredTrackerSyncTest {
         outcome.written shouldBe emptySet()
         outcome.unchanged shouldBe setOf(2L)
         coVerify(exactly = 0) { two.refresh(any()) }
-        coVerify(exactly = 0) { two.update(any(), any()) }
+        coVerify(exactly = 0) { two.update(any()) }
     }
 
     @Test
@@ -129,7 +132,7 @@ class PreferredTrackerSyncTest {
 
         subject.run(10)
 
-        coVerify { two.update(match { it.last_chapter_read == 9.0 && it.private && it.total_chapters == 99L }, false) }
+        coVerify { two.update(match { it.last_chapter_read == 9.0 && it.private && it.total_chapters == 99L }) }
     }
 
     @Test
@@ -144,7 +147,7 @@ class PreferredTrackerSyncTest {
 
         coEvery { getTracks.await(10) } returns emptyList()
         subject.run(10) shouldBe null
-        coVerify(exactly = 0) { two.update(any(), any()) }
+        coVerify(exactly = 0) { two.update(any()) }
     }
 
     @Test
@@ -155,7 +158,7 @@ class PreferredTrackerSyncTest {
 
         subject.run(10, unreliableTrackerIds = setOf(1L)) shouldBe null
 
-        coVerify(exactly = 0) { two.update(any(), any()) }
+        coVerify(exactly = 0) { two.update(any()) }
     }
 
     @Test
@@ -163,7 +166,7 @@ class PreferredTrackerSyncTest {
         val one = tracker(1)
         val two = tracker(2)
         val three = tracker(3)
-        coEvery { two.update(any(), any()) } throws IllegalStateException("401")
+        coEvery { two.update(any()) } throws IllegalStateException("401")
         link(1, one to track(1, progress = 9.0), two to track(2), three to track(3))
 
         val outcome = subject.run(10)!!
@@ -172,7 +175,7 @@ class PreferredTrackerSyncTest {
         outcome.failures.map { it.first.id to it.second.message } shouldBe listOf(2L to "401")
         outcome.toResult().failedTrackerIds shouldBe setOf(2L)
         outcome.toResult().updatedTrackerIds shouldBe setOf(3L)
-        coVerify(exactly = 0) { one.update(any(), any()) }
+        coVerify(exactly = 0) { one.update(any()) }
     }
 
     @Test
@@ -183,12 +186,12 @@ class PreferredTrackerSyncTest {
 
         every { delayed.hasPending(any()) } returns true
         subject.run(10)!!.written shouldBe emptySet()
-        coVerify(exactly = 0) { two.update(any(), any()) }
+        coVerify(exactly = 0) { two.update(any()) }
 
         // with nothing queued the preferred tracker is authoritative, a deliberate step back included
         every { delayed.hasPending(any()) } returns false
         subject.run(10)!!.written shouldBe setOf(2L)
-        coVerify { two.update(match { it.last_chapter_read == 3.0 }, false) }
+        coVerify { two.update(match { it.last_chapter_read == 3.0 }) }
     }
 
     @Test
@@ -200,8 +203,8 @@ class PreferredTrackerSyncTest {
 
         subject.run(10)
 
-        coVerify { other.update(match { it.status == 1L && it.last_chapter_read == 29.0 }, false) }
-        coVerify(exactly = 0) { other.update(match { it.status == 2L }, any()) }
+        coVerify { other.update(match { it.status == 1L && it.last_chapter_read == 29.0 }) }
+        coVerify(exactly = 0) { other.update(match { it.status == 2L }) }
     }
 
     @Test
@@ -212,7 +215,7 @@ class PreferredTrackerSyncTest {
 
         subject.run(10)!!.written shouldBe emptySet()
 
-        coVerify(exactly = 0) { other.update(any(), any()) }
+        coVerify(exactly = 0) { other.update(any()) }
     }
 
     @Test
@@ -232,7 +235,7 @@ class PreferredTrackerSyncTest {
 
         subject.run(10)
 
-        coVerify { other.update(match { it.started_reading_date == TrackDate.Day(LocalDate(1970, 1, 11)) && it.finished_reading_date == null }, false) }
+        coVerify { other.update(match { it.started_reading_date == TrackDate.Day(LocalDate(1970, 1, 11)) && it.finished_reading_date == null }) }
     }
 
     @Test
@@ -268,6 +271,22 @@ class PreferredTrackerSyncTest {
     }
 
     @Test
+    fun `volumes move between trackers that count them, and none never clears them`() = runTest {
+        val preferred = tracker(1)
+        val other = tracker(2)
+        val destination = track(2).copy(lastReadVolume = 2.0)
+        fun reconcile(volumes: Double) = PreferredTrackerReconciler
+            .reconcile(preferred, track(1).copy(lastReadVolume = volumes), other, destination, true)
+
+        reconcile(4.0) shouldBe null
+        every { preferred.supportsVolumes } returns true
+        reconcile(4.0) shouldBe null
+        every { other.supportsVolumes } returns true
+        reconcile(4.0)!!.lastReadVolume shouldBe 4.0
+        reconcile(0.0) shouldBe null
+    }
+
+    @Test
     fun `chapters ahead of the preferred tracker are only lowered when that is allowed`() = runTest {
         val preferred = tracker(1)
         val other = tracker(2)
@@ -276,7 +295,7 @@ class PreferredTrackerSyncTest {
 
         PreferredTrackerReconciler.reconcile(preferred, source, other, destination, allowProgressDecrease = false) shouldBe null
         PreferredTrackerReconciler.reconcile(preferred, source, other, destination, allowProgressDecrease = true)!!
-            .lastChapterRead shouldBe 3.0
+            .lastReadChapter shouldBe 3.0
     }
 
     @Test

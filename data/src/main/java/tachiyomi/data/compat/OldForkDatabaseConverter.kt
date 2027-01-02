@@ -364,6 +364,9 @@ class OldForkDatabaseConverter(private val now: () -> Long = System::currentTime
         "manga_track" to mapOf(
             "start_date" to trackDate("start_date"),
             "finish_date" to trackDate("finish_date"),
+            "last_read_volume" to mapped("0"),
+            "last_read_chapter" to mapped("last_chapter_read", "last_chapter_read"),
+            "total_volumes" to mapped("0"),
         ),
         // KNS <--
     )

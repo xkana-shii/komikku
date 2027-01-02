@@ -50,8 +50,8 @@ class SourceTrackerDuplicateTest {
             // An entry the user tracks matches the id another entry's source lists, in both directions
             driver.execute(
                 null,
-                "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, " +
-                    "total_chapters, status, score) VALUES (1, 5, 2, 10, '', '', 0, 0, 1, 0)",
+                "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, title, last_read_volume, last_read_chapter, " +
+                    "total_volumes, total_chapters, status, score) VALUES (1, 5, 2, 10, '', '', 0, 0, 0, 0, 1, 0)",
                 0,
             ).await()
             repository.getSourceTrackerDuplicateMangaIds(5) shouldContainExactlyInAnyOrder listOf(2L)

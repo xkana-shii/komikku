@@ -108,6 +108,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibra
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
+import eu.kanade.tachiyomi.ui.reader.model.LockedPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -172,14 +173,22 @@ class ReaderActivity : BaseActivity() {
     private val graph: AppGraph by lazy { metroGraph() }
 
     companion object {
-
-        fun newIntent(context: Context, mangaId: Long?, chapterId: Long?/* SY --> */, page: Int? = null/* SY <-- */): Intent {
+        fun newIntent(
+            context: Context,
+            mangaId: Long?,
+            chapterId: Long?,
+            // SY -->
+            page: Int? = null,
+            // SY <--
+            loadLocked: Boolean = false,
+        ): Intent {
             return Intent(context, ReaderActivity::class.java).apply {
                 putExtra("manga", mangaId)
                 putExtra("chapter", chapterId)
                 // SY -->
                 putExtra("page", page)
                 // SY <--
+                putExtra("load_locked", loadLocked)
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
         }
@@ -1434,12 +1443,13 @@ class ReaderActivity : BaseActivity() {
     }
 
     private fun openChapterInWebView() {
+        assistUrl?.let(::openInWebView)
+    }
+
+    fun openInWebView(url: String) {
         val manga = viewModel.manga ?: return
         val source = viewModel.getSource() ?: return
-        assistUrl?.let {
-            val intent = WebViewActivity.newIntent(this@ReaderActivity, it, source.id, manga.title)
-            startActivity(intent)
-        }
+        startActivity(WebViewActivity.newIntent(this, url, source.id, manga.title))
     }
 
     private fun openChapterInBrowser() {
@@ -1457,8 +1467,10 @@ class ReaderActivity : BaseActivity() {
 
     private fun showReadingModeToast(mode: Int) {
         try {
+            val name = stringResource(ReadingMode.fromPreference(mode).stringRes)
+            val isAuto = ReadingMode.of(viewModel.manga, readerPreferences.defaultReadingMode.get()) == ReadingMode.AUTO
             readingModeToast?.cancel()
-            readingModeToast = toast(ReadingMode.fromPreference(mode).stringRes)
+            readingModeToast = toast(if (isAuto) stringResource(MR.strings.auto_reading_mode, name) else name)
         } catch (_: ArrayIndexOutOfBoundsException) {
             logcat(LogPriority.ERROR) { "Unknown reading mode: $mode" }
         }
@@ -1608,6 +1620,7 @@ class ReaderActivity : BaseActivity() {
      * actions to perform is shown.
      */
     fun onPageLongTap(page: ReaderPage, /* SY --> */ extraPage: ReaderPage? = null /* SY <-- */) {
+        if (page is LockedPage) return
         viewModel.openPageDialog(page, /* SY --> */ extraPage /* SY <-- */)
     }
 

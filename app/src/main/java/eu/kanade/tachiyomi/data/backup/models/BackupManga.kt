@@ -97,8 +97,8 @@ class BackupManga(
     /** Repeated fields cannot tell "unset" from "empty": this states that 614–616 are authoritative. */
     @ProtoNumber(620) var scanlatorSettingsPresent: Boolean = false,
     /**
-     * The chapter language filter of Mihon #4480. That PR uses 128 but is not merged, so the number could still
-     * change; this fork writes its own.
+     * The chapter language filter. Mihon merged it at 129 after this fork had shipped it here, so this fork keeps
+     * writing its own number and only reads Mihon's from [mihonIncludedLanguages].
      */
     @ProtoNumber(20000) var includedLanguages: List<String> = emptyList(),
     /** The user's edited details, beside the custom fields 602, 603 and 800-805; null = not edited. */
@@ -142,6 +142,10 @@ class BackupManga(
     // KUN <--
 
     @ProtoNumber(128) var nextUpdate: LocalDate? = null,
+    // KNS -->
+    /** Mihon's chapter language filter, only read: this fork writes [includedLanguages]. */
+    @ProtoNumber(129) var mihonIncludedLanguages: List<String> = emptyList(),
+    // KNS <--
 ) {
     fun getMangaImpl(): Manga {
         return Manga.create().copy(

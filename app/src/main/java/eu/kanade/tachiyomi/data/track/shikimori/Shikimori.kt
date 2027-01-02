@@ -2,10 +2,8 @@ package eu.kanade.tachiyomi.data.track.shikimori
 
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -17,24 +15,16 @@ import eu.kanade.tachiyomi.data.track.shikimori.dto.SMOAuth
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.manga.model.MangaTracker
-import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
 @SingleIn(AppScope::class)
-@ContributesIntoSet(AppScope::class, binding = binding<TrackerUrlResolver>())
 class Shikimori(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(4L, "Shikimori", dependencies),
-    TrackerUrlResolver,
     DeletableTracker {
-
-    override val mangaTracker = MangaTracker.Shikimori
-
-    override fun url(remoteId: String) = "https://shikimori.io/mangas/$remoteId"
 
     companion object {
         const val READING = 1L
@@ -55,6 +45,8 @@ class Shikimori(
 
     private val api by lazy { ShikimoriApi(id, client, interceptor, json) }
 
+    override val supportsVolumes: Boolean = true
+
     override fun getScoreList(): List<String> = SCORE_LIST
 
     override fun displayScore(track: DomainTrack): String {
@@ -65,17 +57,7 @@ class Shikimori(
         return api.addLibManga(track, getUsername())
     }
 
-    override suspend fun update(track: Track, didReadChapter: Boolean): Track {
-        if (track.status != COMPLETED) {
-            if (didReadChapter) {
-                if (track.last_chapter_read.toLong() == track.total_chapters && track.total_chapters > 0) {
-                    track.status = COMPLETED
-                } else if (track.status != REREADING) {
-                    track.status = READING
-                }
-            }
-        }
-
+    override suspend fun update(track: Track): Track {
         return api.updateLibManga(track)
     }
 
@@ -117,6 +99,7 @@ class Shikimori(
         val remoteTrack = api.findLibManga(track) ?: throw Exception("Could not find manga")
         track.library_id = remoteTrack.library_id
         track.copyPersonalFrom(remoteTrack)
+        track.total_volumes = remoteTrack.total_volumes
         track.total_chapters = remoteTrack.total_chapters
         return track
     }
@@ -130,6 +113,8 @@ class Shikimori(
     }
 
     override fun getLogo() = R.drawable.brand_shikimori
+
+    override fun mangaUrl(remoteId: String): String = "https://shikimori.io/mangas/$remoteId"
 
     override fun getStatusList(): List<Long> {
         return listOf(READING, COMPLETED, ON_HOLD, DROPPED, PLAN_TO_READ, REREADING)

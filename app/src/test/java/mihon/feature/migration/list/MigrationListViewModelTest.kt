@@ -80,7 +80,7 @@ class MigrationListViewModelTest {
         coEvery { await(target.id) } returns target
     }
     private val getChapterSummaryByMangaId = mockk<GetChapterSummaryByMangaId> {
-        coEvery { await(any()) } returns ChapterSummary(chapterCount = 0, latestChapterNumber = null)
+        coEvery { await(any()) } returns ChapterSummary(chapterCount = 0, latestChapter = null)
     }
     private val networkToLocalManga = mockk<NetworkToLocalManga> {
         coEvery { this@mockk(any<Manga>(), any()) } returns target
@@ -167,6 +167,7 @@ class MigrationListViewModelTest {
                 manga = target,
                 chapterCount = 0,
                 latestChapter = null,
+                language = "en",
                 source = "Source $TARGET_SOURCE_ID",
             )
 
@@ -209,6 +210,7 @@ class MigrationListViewModelTest {
                     manga = target,
                     chapterCount = 0,
                     latestChapter = null,
+                    language = "en",
                     source = "Source $TARGET_SOURCE_ID",
                 )
             }
@@ -235,6 +237,7 @@ class MigrationListViewModelTest {
             manga = target,
             chapterCount = 0,
             latestChapter = null,
+            language = "en",
             source = "Source $TARGET_SOURCE_ID",
         )
 

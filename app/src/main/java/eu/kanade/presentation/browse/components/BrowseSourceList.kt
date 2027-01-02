@@ -13,6 +13,7 @@ import androidx.compose.ui.util.fastAny
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+import eu.kanade.presentation.library.components.ContentRatingBadge
 import eu.kanade.presentation.library.components.MangaListItem
 import eu.kanade.tachiyomi.R
 import exh.metadata.metadata.MangaDexSearchMetadata
@@ -29,9 +30,9 @@ import tachiyomi.presentation.core.util.plus
 fun BrowseSourceList(
     mangaList: LazyPagingItems<StateFlow</* SY --> */Pair<Manga, RaisedSearchMetadata?>/* SY <-- */>>,
     contentPadding: PaddingValues,
-    onMangaClick: (Manga) -> Unit,
-    showContentRatingBadge: Boolean,
     sourceLanguage: String?,
+    showContentRating: Boolean,
+    onMangaClick: (Manga) -> Unit,
     onMangaLongClick: (Manga) -> Unit,
     // KMK -->
     selection: List<Manga>,
@@ -60,7 +61,7 @@ fun BrowseSourceList(
                 // SY <--
                 onClick = { onMangaClick(manga) },
                 onLongClick = { onMangaLongClick(manga) },
-                showContentRatingBadge = showContentRatingBadge,
+                showContentRating = showContentRating,
                 sourceLanguage = sourceLanguage,
                 // KMK -->
                 isSelected = selection.fastAny { selected -> selected.id == manga.id },
@@ -84,7 +85,7 @@ internal fun BrowseSourceListItem(
     // SY <--
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = onClick,
-    showContentRatingBadge: Boolean = false,
+    showContentRating: Boolean = false,
     sourceLanguage: String? = null,
     // KMK -->
     isSelected: Boolean = false,
@@ -108,8 +109,8 @@ internal fun BrowseSourceListItem(
         coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
         badge = {
             InLibraryBadge(enabled = manga.favorite)
-            if (showContentRatingBadge) ContentRatingBadge(manga.contentRating)
-            LanguageBadge(manga.language, sourceLanguage)
+            OtherLanguageBadge(language = manga.language, expected = sourceLanguage)
+            if (showContentRating) ContentRatingBadge(contentRating = manga.contentRating)
             // SY -->
             if (metadata is MangaDexSearchMetadata) {
                 metadata.followStatus?.let { followStatus ->

@@ -38,6 +38,7 @@ class QueryNodeExtensionsTest {
                 unreadCount = 0L,
                 isLocal = false,
                 language = "en",
+                showContentRating = false,
             ),
         )
     }

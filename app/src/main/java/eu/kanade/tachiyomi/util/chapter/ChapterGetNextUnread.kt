@@ -6,10 +6,9 @@ import eu.kanade.tachiyomi.ui.manga.ChapterList
 import exh.source.isEhBasedManga
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
-import kotlin.time.Clock
 
 /**
- * Gets the next unread chapter that can be read now, with filters and sorting applied
+ * Gets next unread chapter that can be read, with filters and sorting applied
  */
 fun List<Chapter>.getNextUnread(
     manga: Manga,
@@ -20,9 +19,8 @@ fun List<Chapter>.getNextUnread(
     // SY <--
 ): Chapter? {
     // KNS -->
-    val now = Clock.System.now()
     val isNext = { chapter: Chapter ->
-        !chapter.read && downloadManager.isChapterReadable(chapter, mergedManga[chapter.mangaId] ?: manga, now)
+        !chapter.read && downloadManager.isChapterReadable(chapter, mergedManga[chapter.mangaId] ?: manga)
     }
     // KNS <--
     return applyFilters(manga, downloadedOnly, downloadManager/* SY --> */, mergedManga/* SY <-- */).let { chapters ->
@@ -44,13 +42,10 @@ fun List<Chapter>.getNextUnread(
 }
 
 /**
- * Gets the next unread chapter that can be read now, with filters and sorting applied
+ * Gets next unread chapter that can be read, with filters and sorting applied
  */
 fun List<ChapterList.Item>.getNextUnread(manga: Manga, downloadedOnly: Boolean): Chapter? {
-    // KNS -->
-    val now = Clock.System.now()
-    val isNext = { item: ChapterList.Item -> !item.chapter.read && item.isReadableAt(now) }
-    // KNS <--
+    val isNext = { item: ChapterList.Item -> !item.chapter.read && item.isReadableAt() }
     return applyFilters(manga, downloadedOnly).let { chapters ->
         // SY -->
         if (manga.isEhBasedManga()) {

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+import eu.kanade.presentation.library.components.ContentRatingBadge
 import eu.kanade.presentation.library.components.MangaComfortableGridItem
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
 import mihon.app.di.appGraph
@@ -34,9 +35,9 @@ import tachiyomi.presentation.core.util.collectAsState
 @Composable
 fun GlobalSearchCardRow(
     titles: List<Manga>,
-    getManga: @Composable (Manga) -> State<Manga>,
-    showContentRatingBadge: Boolean,
     sourceLanguage: String?,
+    showContentRating: Boolean,
+    getManga: @Composable (Manga) -> State<Manga>,
     onClick: (Manga) -> Unit,
     onLongClick: (Manga) -> Unit,
     // KMK -->
@@ -58,9 +59,9 @@ fun GlobalSearchCardRow(
                 title = title.title,
                 cover = title.asMangaCover(),
                 isFavorite = title.favorite,
-                contentRating = title.contentRating.takeIf { showContentRatingBadge },
                 language = title.language,
                 sourceLanguage = sourceLanguage,
+                contentRating = title.contentRating.takeIf { showContentRating },
                 onClick = { onClick(title) },
                 onLongClick = { onLongClick(title) },
                 // KMK -->
@@ -105,8 +106,8 @@ internal fun MangaItem(
                 InLibraryBadge(enabled = isFavorite)
             },
             coverBadgeEnd = {
-                ContentRatingBadge(contentRating)
-                LanguageBadge(language, sourceLanguage)
+                OtherLanguageBadge(language = language, expected = sourceLanguage)
+                ContentRatingBadge(contentRating = contentRating)
             },
             // KMK -->
             isSelected = isSelected,

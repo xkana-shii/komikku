@@ -159,8 +159,8 @@ class DelegateHitomiMigrationTest {
                 ).await()
                 driver.execute(
                     null,
-                    "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read, total_chapters, status, score, start_date, finish_date, private) " +
-                        "VALUES (300, 5, 1, 99, 'https://tracker/99', NULL, 'Title', 1.0, 10, 0, 0.0, NULL, NULL, 0)",
+                    "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_read_volume, last_read_chapter, total_volumes, total_chapters, status, score, start_date, finish_date, private) " +
+                        "VALUES (300, 5, 1, 99, 'https://tracker/99', NULL, 'Title', 0.0, 1.0, 0, 10, 0, 0.0, NULL, NULL, 0)",
                     0,
                 ).await()
                 driver.execute(

@@ -56,7 +56,7 @@ class RefreshTracksTest {
     @Test
     fun `a refreshed track that changed any field is upserted and synced`(): Unit = runBlocking {
         val changes: List<Pair<String, (Track) -> Track>> = listOf(
-            "lastChapterRead" to { it.copy(lastChapterRead = 15.0) },
+            "lastReadChapter" to { it.copy(lastReadChapter = 15.0) },
             "score" to { it.copy(score = 8.0) },
             "status" to { it.copy(status = 2L) },
             "title" to { it.copy(title = "Other Title") },
@@ -145,7 +145,9 @@ class RefreshTracksTest {
         remoteId = 20L,
         libraryId = 30L,
         title = "Title",
-        lastChapterRead = 10.0,
+        lastReadVolume = 0.0,
+        lastReadChapter = 10.0,
+        totalVolumes = 0,
         totalChapters = 20L,
         status = 1L,
         score = 5.0,

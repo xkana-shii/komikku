@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.annotation.ColorInt
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
+import eu.kanade.tachiyomi.ui.reader.model.LockedPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderItem
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -168,6 +169,7 @@ class PagerViewerAdapter(
         val item = joinedItems[position].first
         val item2 = joinedItems[position].second
         return when (item) {
+            is LockedPage -> PagerLockedPageHolder(readerThemedContext, viewer, item)
             is ReaderPage -> PagerPageHolder(
                 readerThemedContext,
                 viewer,
@@ -375,6 +377,9 @@ class PagerViewerAdapter(
             useSecondPage -> oldCurrent?.second ?: oldCurrent?.first
             else -> oldCurrent?.first ?: return
         }
+            // KNS --> A chapter that was locked opens at its page once it's loaded
+            .let { if (it is LockedPage) it.current else it }
+        // KNS <--
 
         val index = when {
             newPage is ChapterTransition && joinedItems.none { it.first == newPage || it.second == newPage } -> {

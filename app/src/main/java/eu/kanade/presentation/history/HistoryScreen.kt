@@ -30,6 +30,7 @@ import eu.kanade.presentation.history.components.HistoryItem
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.presentation.util.rememberIs24HourSystem
+import eu.kanade.presentation.util.rememberNow
 import eu.kanade.tachiyomi.ui.history.HistoryViewModel
 import eu.kanade.tachiyomi.ui.history.HistoryViewModel.HistorySelectionOptions
 import eu.kanade.tachiyomi.ui.history.mangaCountByDate
@@ -42,6 +43,7 @@ import mihon.icons.materialsymbols.rounded.DeleteSweep
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.FlipToBack
 import mihon.icons.materialsymbols.rounded.SelectAll
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -186,6 +188,10 @@ private fun HistoryScreenContent(
     val timeFormatter = remember(timeFormat, locale, is24HourSystem) {
         UiPreferences.timeFormat(timeFormat, locale.platformLocale, is24HourSystem)
     }
+    val hasScheduled = remember(history) {
+        history.any { it is HistoryUiModel.Item && it.item.contentAccess is ContentAccess.Scheduled }
+    }
+    val now by rememberNow(enabled = hasScheduled)
 
     // KUN -->
     val formatDate = relativeDateFormatter()
@@ -253,6 +259,7 @@ private fun HistoryScreenContent(
                     HistoryItem(
                         modifier = Modifier.animateItemFastScroll(),
                         history = value,
+                        now = now,
                         timeFormatter = timeFormatter,
                         onClickCover = { onClickCover(value) },
                         // KMK -->

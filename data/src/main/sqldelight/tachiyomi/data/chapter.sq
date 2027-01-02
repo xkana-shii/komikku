@@ -6,6 +6,7 @@ import kotlin.String;
 import kotlin.collections.List;
 import kotlin.time.Instant;
 import kotlinx.serialization.json.JsonObject;
+import mihon.core.common.MangaOrdinal;
 
 CREATE TABLE chapter(
     id INTEGER NOT NULL PRIMARY KEY,
@@ -13,8 +14,8 @@ CREATE TABLE chapter(
     remote_url TEXT NOT NULL,
     remote_name TEXT NOT NULL,
     remote_scanlators TEXT AS List<String> NOT NULL,
-    remote_volume TEXT,
-    remote_number TEXT,
+    remote_volume TEXT AS MangaOrdinal,
+    remote_number TEXT AS MangaOrdinal,
     remote_date_upload INTEGER AS Instant,
     remote_order INTEGER NOT NULL,
     remote_memo BLOB AS JsonObject NOT NULL,
@@ -44,6 +45,7 @@ CREATE TABLE chapter(
 
 CREATE INDEX chapter_state_date_fetch_index ON chapter(state_date_fetch);
 CREATE INDEX chapter_unread_state_date_fetch_index ON chapter(state_date_fetch) WHERE user_read = 0;
+CREATE INDEX chapter_unread_locked_index ON chapter(manga_id) WHERE user_read = 0 AND remote_content_access > 1;
 
 -- SY -->
 CREATE INDEX chapter_remote_url_index ON chapter(remote_url);
@@ -171,7 +173,6 @@ AND (
 
 -- KNS -->
 getLockedUnreadLibraryChapters:
--- What libraryView counts as lockedUnreadCount, before the scheduled time is checked
 SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlators, C.remote_volume, C.remote_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.remote_language, C.remote_content_access, C.remote_unlock_at,
@@ -179,14 +180,17 @@ SELECT
     C.user_bookmark_color
 FROM chapter C
 WHERE C.user_read = 0
-AND C.remote_content_access NOT IN (0, 1)
+AND C.remote_content_access > 1
 AND C.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
-AND EXISTS (
-    SELECT 1
-    FROM chapter EC
-    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
-    WHERE EC.id = C.id
-    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+AND (
+    C.manga_id NOT IN (SELECT manga_id FROM excluded_scanlator)
+    OR EXISTS (
+        SELECT 1
+        FROM chapter EC
+        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+        WHERE EC.id = C.id
+        AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+    )
 )
 -- No included languages means every language; the check that needs no chapter column comes first
 AND (
@@ -222,58 +226,16 @@ ORDER BY manga_id, remote_url
 LIMIT :limit;
 -- KUN <--
 
-getChapterSummaryByMangaId:
--- KUN -->
--- Parses lettered chapter numbers the same way `merged.sq` and ChapterRecognition do: a trailing
--- a-i without a decimal point counts as tenths (`10a` = 10.1), otherwise CAST to REAL; an
--- unrecognized number is NULL and excluded by `max`.
-SELECT
-    count(*) AS total,
-    max(
-        CAST(
-            CASE
-                WHEN trim(remote_number) = '' THEN NULL
-                WHEN substr(trim(remote_number), -1) GLOB '[a-z]'
-                    AND substr(trim(remote_number), 1, length(trim(remote_number)) - 1) GLOB '[0-9]*'
-                    AND substr(trim(remote_number), 1, length(trim(remote_number)) - 1) NOT GLOB '*[^0-9.]*'
-                    AND substr(trim(remote_number), 1, length(trim(remote_number)) - 1) NOT GLOB '*.'
-                    AND length(trim(remote_number)) - length(replace(trim(remote_number), '.', '')) <= 1
-                THEN CAST(substr(trim(remote_number), 1, length(trim(remote_number)) - 1) AS REAL)
-                    + CASE
-                        WHEN substr(trim(remote_number), -1) BETWEEN 'a' AND 'i'
-                            AND instr(trim(remote_number), '.') = 0
-                        THEN (unicode(substr(trim(remote_number), -1)) - unicode('a') + 1) / 10.0
-                        ELSE 0.0
-                    END
-                WHEN trim(remote_number) NOT GLOB '*[^0-9.]*'
-                    AND trim(remote_number) GLOB '[0-9]*'
-                    AND trim(remote_number) NOT GLOB '*.'
-                    AND length(trim(remote_number)) - length(replace(trim(remote_number), '.', '')) <= 1
-                THEN CAST(trim(remote_number) AS REAL)
-                WHEN substr(trim(remote_number), 1, 1) = '-'
-                    AND substr(trim(remote_number), 2) NOT GLOB '*[^0-9.]*'
-                    AND substr(trim(remote_number), 2) GLOB '[0-9]*'
-                    AND substr(trim(remote_number), 2) NOT GLOB '*.'
-                    AND length(trim(remote_number)) - length(replace(trim(remote_number), '.', '')) <= 1
-                THEN CAST(trim(remote_number) AS REAL)
-                ELSE NULL
-            END
-        AS REAL)
-    ) AS latestChapterNumber
+getScanlatorsByMangaId:
+SELECT DISTINCT remote_scanlators
 FROM chapter
 WHERE manga_id = :mangaId;
--- KUN <--
 
 getLanguagesByMangaId:
 SELECT DISTINCT remote_language
 FROM chapter
 WHERE manga_id = :mangaId
 AND remote_language IS NOT NULL;
-
-getScanlatorsByMangaId:
-SELECT DISTINCT remote_scanlators
-FROM chapter
-WHERE manga_id = :mangaId;
 
 getBookmarkedChaptersByMangaId:
 SELECT

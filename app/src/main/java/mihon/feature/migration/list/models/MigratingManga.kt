@@ -6,14 +6,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import mihon.feature.migration.list.MigrationListViewModel.ChapterInfo
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import kotlin.coroutines.CoroutineContext
 
 class MigratingManga(
     val manga: Manga,
     val chapterCount: Int,
-    val latestChapter: Double?,
+    val latestChapter: Chapter?,
     val source: String,
+    val language: String,
     parentContext: CoroutineContext,
 ) {
     val migrationScope = CoroutineScope(parentContext + SupervisorJob() + Dispatchers.Default)
@@ -30,8 +32,9 @@ class MigratingManga(
         data class Success(
             val manga: Manga,
             val chapterCount: Int,
-            val latestChapter: Double?,
+            val latestChapter: Chapter?,
             val source: String,
+            val language: String,
         ) : SearchResult
     }
 }

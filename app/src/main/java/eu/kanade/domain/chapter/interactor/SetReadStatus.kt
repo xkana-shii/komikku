@@ -19,7 +19,6 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
-import kotlin.time.Clock
 
 @Inject
 class SetReadStatus(
@@ -66,7 +65,6 @@ class SetReadStatus(
                 false -> it.read || it.lastPageRead > 0
             }
         }
-            .let { if (read) it.filterReadable() else it }
         if (chaptersToUpdate.isEmpty()) {
             return Result.NoChapters
         }
@@ -105,37 +103,31 @@ class SetReadStatus(
         return Result.Success
     }
 
-    private suspend fun List<Chapter>.filterReadable(): List<Chapter> {
-        val now = Clock.System.now()
-        if (none { it.contentAccess.isLockedAt(now) }) return this
-        return groupBy { it.mangaId }.flatMap { (mangaId, mangaChapters) ->
-            val manga = mangaRepository.getMangaById(mangaId)
-            mangaChapters.filter { downloadManager.isChapterReadable(it, manga, now) }
-        }
-    }
-
-    suspend fun await(mangaId: Long, read: Boolean): Result =
-        await(
+    suspend fun await(manga: Manga, read: Boolean): Result {
+        // SY -->
+        if (manga.source == MERGED_SOURCE_ID) return awaitMerged(manga.id, read)
+        // SY <--
+        return await(
             read = read,
             chapters = chapterRepository
-                .getChapterByMangaId(mangaId)
+                .getChapterByMangaId(manga.id)
+                .filter { !read || downloadManager.isChapterReadable(it, manga) }
                 .toTypedArray(),
         )
+    }
 
     // SY -->
     private suspend fun awaitMerged(mangaId: Long, read: Boolean) = withNonCancellableContext f@{
-        return@f await(
-            read = read,
-            chapters = getMergedChaptersByMangaId
-                .await(mangaId, dedupe = false)
-                .toTypedArray(),
-        )
-    }
-
-    suspend fun await(manga: Manga, read: Boolean) = if (manga.source == MERGED_SOURCE_ID) {
-        awaitMerged(manga.id, read)
-    } else {
-        await(manga.id, read)
+        // KNS --> a locked chapter that can't be read isn't marked as read, as for other entries
+        val mangaById = mutableMapOf<Long, Manga>()
+        val chapters = getMergedChaptersByMangaId.await(mangaId, dedupe = false).filter { chapter ->
+            !read || !chapter.contentAccess.isLockedAt() || downloadManager.isChapterReadable(
+                chapter,
+                mangaById.getOrPut(chapter.mangaId) { mangaRepository.getMangaById(chapter.mangaId) },
+            )
+        }
+        // KNS <--
+        return@f await(read = read, chapters = chapters.toTypedArray())
     }
     // SY <--
 

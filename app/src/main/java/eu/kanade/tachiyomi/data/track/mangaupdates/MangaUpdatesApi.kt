@@ -95,6 +95,7 @@ class MangaUpdatesApi(
                 }
                 put("list_id", track.status)
                 putJsonObject("status") {
+                    put("volume", track.last_volume_read.toInt())
                     put("chapter", track.last_chapter_read.toInt())
                 }
             }

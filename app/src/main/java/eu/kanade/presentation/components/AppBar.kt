@@ -17,6 +17,8 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
@@ -128,6 +130,7 @@ fun AppBar(
 
     modifier: Modifier = Modifier,
     backgroundColor: Color? = null,
+    buttonBackgroundColor: Color = Color.Transparent,
     // Up button
     navigateUp: (() -> Unit)? = null,
     navigationIcon: ImageVector? = null,
@@ -160,13 +163,19 @@ fun AppBar(
                     Row {
                         // KMK <--
                         navigateUp?.let {
-                            IconButton(onClick = it) {
+                            IconButton(
+                                onClick = it,
+                                colors = IconButtonDefaults.iconButtonColors(containerColor = buttonBackgroundColor),
+                            ) {
                                 UpIcon(navigationIcon = navigationIcon)
                             }
                         }
                         // KMK -->
                         goHome?.let {
-                            IconButton(onClick = { it.invoke() }) {
+                            IconButton(
+                                onClick = { it.invoke() },
+                                colors = IconButtonDefaults.iconButtonColors(containerColor = buttonBackgroundColor),
+                            ) {
                                 UpIcon(navigationIcon = MaterialSymbols.Rounded.Home)
                             }
                         }
@@ -217,6 +226,7 @@ fun AppBarTitle(
 @Composable
 fun AppBarActions(
     actions: List<AppBar.AppBarAction>,
+    buttonColors: IconButtonColors = IconButtonDefaults.iconButtonColors(),
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -234,6 +244,7 @@ fun AppBarActions(
             IconButton(
                 onClick = it.onClick,
                 enabled = it.enabled,
+                colors = buttonColors,
             ) {
                 Icon(
                     imageVector = it.icon,
@@ -281,6 +292,7 @@ fun AppBarActions(
         ) {
             IconButton(
                 onClick = { showMenu = !showMenu },
+                colors = buttonColors,
             ) {
                 Icon(
                     MaterialSymbols.Rounded.MoreVert,

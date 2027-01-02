@@ -129,12 +129,6 @@ data class Manga(
     val displayMode: Long
         get() = chapterFlags and CHAPTER_DISPLAY_MASK
 
-    val showChapterThumbnail: Boolean
-        get() = chapterFlags and CHAPTER_THUMBNAIL_MASK != 0L
-
-    val showChapterStats: Boolean
-        get() = chapterFlags and CHAPTER_STATS_MASK != 0L
-
     val unreadFilterRaw: Long
         get() = chapterFlags and CHAPTER_UNREAD_MASK
 
@@ -202,13 +196,12 @@ data class Manga(
         const val CHAPTER_DISPLAY_NUMBER = 0x00100000L
         const val CHAPTER_DISPLAY_MASK = 0x00100000L
 
-        const val CHAPTER_THUMBNAIL_MASK = 0x00200000L
-
-        const val CHAPTER_STATS_MASK = 0x00400000L
-
+        // KNS --> one bit above Mihon's: entries of this fork already store the filter here, and 0x00200000 and 0x00400000
+        // may still be set from its former thumbnail and stats display settings
         const val CHAPTER_SHOW_LOCKED = 0x00800000L
         const val CHAPTER_SHOW_NOT_LOCKED = 0x01000000L
         const val CHAPTER_LOCKED_MASK = 0x01800000L
+        // KNS <--
 
         /**
          * [dateAdded] of an entry added to the library before the time it was added was recorded.

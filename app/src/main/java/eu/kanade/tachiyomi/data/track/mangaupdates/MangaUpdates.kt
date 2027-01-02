@@ -2,10 +2,8 @@ package eu.kanade.tachiyomi.data.track.mangaupdates
 
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -18,27 +16,16 @@ import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import exh.log.xLogW
 import kotlinx.serialization.json.Json
-import tachiyomi.domain.manga.model.MangaTracker
-import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
 @SingleIn(AppScope::class)
-@ContributesIntoSet(AppScope::class, binding = binding<TrackerUrlResolver>())
 class MangaUpdates(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(7L, "MangaUpdates", dependencies),
-    TrackerUrlResolver,
     DeletableTracker {
-
-    override val mangaTracker = MangaTracker.MangaUpdates
-
-    override fun url(remoteId: String): String {
-        val pageId = remoteId.toLongOrNull()?.toString(36) ?: remoteId
-        return "https://www.mangaupdates.com/series/$pageId"
-    }
 
     companion object {
         const val READING_LIST = 0L
@@ -66,7 +53,12 @@ class MangaUpdates(
 
     private val api by lazy { MangaUpdatesApi(client, interceptor, json) }
 
+    override val supportsVolumes: Boolean = true
+
     override fun getLogo(): Int = R.drawable.brand_mangaupdates
+
+    override fun mangaUrl(remoteId: String): String =
+        "https://www.mangaupdates.com/series/${remoteId.toLongOrNull()?.toString(36) ?: remoteId}"
 
     override fun getStatusList(): List<Long> {
         return listOf(READING_LIST, COMPLETE_LIST, ON_HOLD_LIST, UNFINISHED_LIST, WISH_LIST)
@@ -93,10 +85,7 @@ class MangaUpdates(
 
     override fun displayScore(track: DomainTrack): String = track.score.toString()
 
-    override suspend fun update(track: Track, didReadChapter: Boolean): Track {
-        if (track.status != COMPLETE_LIST && didReadChapter) {
-            track.status = READING_LIST
-        }
+    override suspend fun update(track: Track): Track {
         api.updateSeriesListItem(track)
         return track
     }

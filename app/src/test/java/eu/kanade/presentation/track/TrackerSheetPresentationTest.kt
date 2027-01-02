@@ -24,6 +24,9 @@ class TrackerSheetPresentationTest {
         every { getStatus(any()) } returns null
         every { getScoreList() } returns if (capable) listOf("0", "1", "2") else emptyList()
         every { supportsReadingDates } returns capable
+        every { supportsVolumes } returns false
+        every { supportsFractionalVolumes } returns false
+        every { supportsFractionalChapters } returns true
         every { displayScore(any()) } returns score
     }
 
@@ -42,7 +45,9 @@ class TrackerSheetPresentationTest {
             remoteId = id,
             libraryId = null,
             title = "Title",
-            lastChapterRead = progress,
+            lastReadVolume = 0.0,
+            lastReadChapter = progress,
+            totalVolumes = 0,
             totalChapters = total,
             status = 1,
             score = score,

@@ -2,10 +2,8 @@ package eu.kanade.tachiyomi.data.track.kitsu
 
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -17,25 +15,17 @@ import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.manga.model.MangaTracker
-import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
 import java.text.DecimalFormat
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
 @SingleIn(AppScope::class)
-@ContributesIntoSet(AppScope::class, binding = binding<TrackerUrlResolver>())
 class Kitsu(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(3L, "Kitsu", dependencies),
-    TrackerUrlResolver,
     DeletableTracker {
-
-    override val mangaTracker = MangaTracker.Kitsu
-
-    override fun url(remoteId: String) = "https://kitsu.app/manga/$remoteId"
 
     private data class RatingSystem(
         val name: String,
@@ -94,6 +84,8 @@ class Kitsu(
 
     override fun getLogo() = R.drawable.brand_kitsu
 
+    override fun mangaUrl(remoteId: String): String = "https://kitsu.app/manga/$remoteId"
+
     override fun getStatusList(): List<Long> {
         return listOf(READING, COMPLETED, ON_HOLD, DROPPED, PLAN_TO_READ)
     }
@@ -142,17 +134,7 @@ class Kitsu(
         return api.addLibManga(track)
     }
 
-    override suspend fun update(track: Track, didReadChapter: Boolean): Track {
-        if (track.status != COMPLETED) {
-            if (didReadChapter) {
-                if (track.last_chapter_read.toLong() == track.total_chapters && track.total_chapters > 0) {
-                    track.status = COMPLETED
-                } else {
-                    track.status = READING
-                }
-            }
-        }
-
+    override suspend fun update(track: Track): Track {
         return api.updateLibManga(track)
     }
 

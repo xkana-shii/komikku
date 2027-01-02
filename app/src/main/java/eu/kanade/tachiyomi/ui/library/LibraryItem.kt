@@ -77,5 +77,6 @@ data class LibraryItem(
         val unreadCount: Long,
         val isLocal: Boolean,
         val language: String,
+        val showContentRating: Boolean,
     )
 }

@@ -1,6 +1,7 @@
 package eu.kanade.presentation.history.components
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import mihon.core.common.MangaOrdinal
 import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
 import kotlin.time.Instant
@@ -14,7 +15,9 @@ internal class HistoryWithRelationsProvider : PreviewParameterProvider<HistoryWi
         // SY -->
         ogTitle = "Test Title",
         // SY <--
-        chapterNumber = 10.2,
+        chapterVolume = MangaOrdinal.parse("2"),
+        chapterNumber = MangaOrdinal.parse("10.2"),
+        chapterLanguage = null,
         // KNS -->
         contentAccess = ContentAccess.Open,
         // KNS <--
@@ -42,7 +45,9 @@ internal class HistoryWithRelationsProvider : PreviewParameterProvider<HistoryWi
         // SY -->
         ogTitle = "Test Title",
         // SY <--
-        chapterNumber = 10.2,
+        chapterVolume = MangaOrdinal.parse("2"),
+        chapterNumber = MangaOrdinal.parse("10.2"),
+        chapterLanguage = null,
         // KNS -->
         contentAccess = ContentAccess.Open,
         // KNS <--
@@ -63,16 +68,18 @@ internal class HistoryWithRelationsProvider : PreviewParameterProvider<HistoryWi
         ),
     )
 
-    private val historyWithNegativeChapterNumber = HistoryWithRelations(
+    private val historyWithoutChapterNumber = HistoryWithRelations(
         id = 1L,
         chapterId = 2L,
         mangaId = 3L,
         // SY -->
         ogTitle = "Test Title",
         // SY <--
-        chapterNumber = -2.0,
+        chapterVolume = null,
+        chapterNumber = null,
+        chapterLanguage = "en",
         // KNS -->
-        contentAccess = ContentAccess.Open,
+        contentAccess = ContentAccess.Locked,
         // KNS <--
         // KMK -->
         read = true,
@@ -92,5 +99,5 @@ internal class HistoryWithRelationsProvider : PreviewParameterProvider<HistoryWi
     )
 
     override val values: Sequence<HistoryWithRelations>
-        get() = sequenceOf(simple, historyWithoutReadAt, historyWithNegativeChapterNumber)
+        get() = sequenceOf(simple, historyWithoutReadAt, historyWithoutChapterNumber)
 }

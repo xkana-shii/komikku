@@ -2,10 +2,9 @@ package eu.kanade.tachiyomi.data.track.mangabaka
 
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
+import eu.kanade.domain.track.model.SeriesEnd
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -16,26 +15,17 @@ import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
-import tachiyomi.domain.manga.model.MangaTracker
 import tachiyomi.domain.manga.model.SequelPrequelEntry
-import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
-import kotlin.time.Clock
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
 @SingleIn(AppScope::class)
-@ContributesIntoSet(AppScope::class, binding = binding<TrackerUrlResolver>())
 class MangaBaka(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(11L, "MangaBaka", dependencies),
-    TrackerUrlResolver,
     DeletableTracker {
-
-    override val mangaTracker = MangaTracker.MangaBaka
-
-    override fun url(remoteId: String) = "https://mangabaka.org/$remoteId"
 
     private val interceptor by lazy { MangaBakaInterceptor(this, json) }
     private val api by lazy { MangaBakaApi(id, client, interceptor, json) }
@@ -53,12 +43,17 @@ class MangaBaka(
     // KNS <--
 
     override val supportsReadingDates: Boolean = true
+    override val supportsVolumes: Boolean = true
+    override val supportsFractionalVolumes: Boolean = true
+    override val supportsFractionalChapters: Boolean = true
     override val supportsPrivateTracking: Boolean = true
 
     private val defaultStatusPreference = trackPreferences.mangabakaDefaultStatus
     private val scorePreference = trackPreferences.mangabakaScoreType
 
     override fun getLogo(): Int = R.drawable.brand_mangabaka
+
+    override fun mangaUrl(remoteId: String): String = "https://mangabaka.org/$remoteId"
 
     override fun getStatusList(): List<Long> {
         return listOf(READING, COMPLETED, PAUSED, DROPPED, PLAN_TO_READ, REREADING, CONSIDERING)
@@ -96,62 +91,34 @@ class MangaBaka(
 
     // KNS -->
     /**
-     * Whether the chapters read reach the end of the series. Reaching MangaBaka's chapter count only ends a series
-     * that MangaBaka lists as completed: a releasing, hiatus or upcoming one just has that many chapters so far,
+     * Whether the progress reaches the end of the series. Reaching MangaBaka's count only ends a series that
+     * MangaBaka lists as completed: a releasing, hiatus or upcoming one just has that many chapters so far,
      * so reading all of them (or more than the count it last had) stays Reading. The series is fetched for this,
      * which also refreshes the stored count; a failed request counts as not finished.
      */
-    private suspend fun hasReachedEnd(track: Track): Boolean {
-        if (track.total_chapters <= 0 || track.last_chapter_read < track.total_chapters) return false
+    override suspend fun checkSeriesEnd(track: DomainTrack, reachesTotal: Boolean): SeriesEnd {
+        val readsAllChapters = track.totalChapters > 0 && track.lastReadChapter >= track.totalChapters
+        val notReached = SeriesEnd(false, track.totalChapters)
+        if (!reachesTotal && !readsAllChapters) return notReached
         val series = try {
-            api.getSeries(track.remote_id)
+            api.getSeries(track.remoteId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
-        } ?: return false
-        series.chapterCount()?.let { track.total_chapters = it }
-        return MangaBakaCompletion.isFinished(series.isFinished(), track.last_chapter_read, track.total_chapters)
-    }
-
-    override suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int): Track {
-        if (
-            track.last_chapter_read == 0.0 &&
-            track.last_chapter_read < chapterNumber &&
-            track.status != getRereadingStatus()
-        ) {
-            track.status = getReadingStatus()
-            if (track.started_reading_date == null) track.started_reading_date = toTrackDate(Clock.System.now())
+        } ?: return notReached
+        val totalChapters = series.chapterCount() ?: track.totalChapters
+        val isReached = if (readsAllChapters) {
+            MangaBakaCompletion.isFinished(series.isFinished(), track.lastReadChapter, totalChapters)
+        } else {
+            // Entries read by volume only
+            series.isFinished()
         }
-        track.last_chapter_read = chapterNumber.toDouble()
-        if (hasReachedEnd(track)) {
-            track.status = getCompletionStatus()
-            if (track.finished_reading_date == null) {
-                track.finished_reading_date = toTrackDate(Clock.System.now())
-            }
-        }
-        updateRemote(track)
-        return track
+        return SeriesEnd(isReached, totalChapters)
     }
     // KNS <--
 
-    override suspend fun update(
-        track: Track,
-        didReadChapter: Boolean,
-    ): Track {
-        if (track.status != COMPLETED && didReadChapter) {
-            // KNS --> only a series MangaBaka lists as completed is finished by its last chapter
-            if (hasReachedEnd(track)) {
-                track.status = COMPLETED
-                if (track.finished_reading_date == null) {
-                    track.finished_reading_date = toTrackDate(Clock.System.now())
-                }
-                // KNS <--
-            } else if (track.status != REREADING) {
-                track.status = READING
-            }
-        }
-
+    override suspend fun update(track: Track): Track {
         return api.updateLibManga(track)
     }
 
@@ -165,6 +132,7 @@ class MangaBaka(
             track.title = remoteTrack.title
             track.remote_id = remoteTrack.remote_id
             // KNS -->
+            if (remoteTrack.total_volumes > 0) track.total_volumes = remoteTrack.total_volumes
             if (remoteTrack.total_chapters > 0) track.total_chapters = remoteTrack.total_chapters
             // KNS <--
 
@@ -198,7 +166,8 @@ class MangaBaka(
         track.copyPersonalFrom(remoteTrack)
         track.remote_id = remoteTrack.remote_id
         track.title = remoteTrack.title
-        // KNS --> keep the chapter count current: it is what the progress display and completion check use
+        // KNS --> keep the counts current: they are what the progress display and completion check use
+        if (remoteTrack.total_volumes > 0) track.total_volumes = remoteTrack.total_volumes
         if (remoteTrack.total_chapters > 0) track.total_chapters = remoteTrack.total_chapters
         // KNS <--
         return track

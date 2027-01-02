@@ -31,6 +31,7 @@ import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import mihon.app.di.appGraph
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.source.local.isLocal
 import java.time.Instant
@@ -104,7 +105,7 @@ fun ChapterListDialog(
                     else -> Download.State.NOT_DOWNLOADED
                 }
                 // KNS -->
-                val now by rememberNow()
+                val now by rememberNow(enabled = chapterItem.chapter.contentAccess is ContentAccess.Scheduled)
                 // KNS <--
                 MangaChapterListItem(
                     title = chapterItem.chapter.name,
@@ -132,8 +133,8 @@ fun ChapterListDialog(
                     hasMusic = chapterItem.chapter.hasMusic,
                     // KNS <--
                     // KUN -->
-                    stats = null,
                     thumbnail = null,
+                    cover = null,
                     thumbnailRatio = 1f,
                     // KUN <--
                     read = chapterItem.chapter.read,

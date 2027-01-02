@@ -481,9 +481,9 @@ class ExcludedScanlatorQueryTest {
 
         exec(
             "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, library_id, title, " +
-                "last_chapter_read, total_chapters, status, score) VALUES " +
-                "(1, 1, 1, 42, '/track/42', 1, 'Alpha', 1, 3, 0, 0)," +
-                "(2, 10, 1, 42, '/track/42', 1, 'Different', 0, 2, 0, 0)",
+                "last_read_volume, last_read_chapter, total_volumes, total_chapters, status, score) VALUES " +
+                "(1, 1, 1, 42, '/track/42', 1, 'Alpha', 0, 1, 0, 3, 0, 0)," +
+                "(2, 10, 1, 42, '/track/42', 1, 'Different', 0, 0, 0, 2, 0, 0)",
         )
         exec("COMMIT")
     }

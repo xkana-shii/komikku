@@ -2,10 +2,8 @@ package eu.kanade.tachiyomi.data.track.comick
 
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -15,27 +13,21 @@ import eu.kanade.tachiyomi.data.track.comick.dto.ComickOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.serialization.json.Json
-import tachiyomi.domain.manga.model.MangaTracker
-import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
 @SingleIn(AppScope::class)
-@ContributesIntoSet(AppScope::class, binding = binding<TrackerUrlResolver>())
 class Comick(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(12L, "Comick", dependencies),
-    DeletableTracker,
-    TrackerUrlResolver {
-
-    override val mangaTracker = MangaTracker.Comick
-
-    override fun url(remoteId: String): String? = null
+    DeletableTracker {
 
     private val interceptor by lazy { ComickInterceptor(this, json) }
     private val api by lazy { ComickApi(id, client, interceptor, json) }
+
+    override val supportsFractionalChapters: Boolean = true
 
     override fun getLogo() = R.drawable.brand_comick
 
@@ -66,14 +58,7 @@ class Comick(
 
     override fun displayScore(track: DomainTrack): String = track.score.toInt().toString()
 
-    override suspend fun update(
-        track: Track,
-        didReadChapter: Boolean,
-    ): Track {
-        if (track.status != COMPLETED && track.status != READING && didReadChapter) {
-            track.status = READING
-        }
-
+    override suspend fun update(track: Track): Track {
         return api.updateLibManga(track)
     }
 

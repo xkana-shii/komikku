@@ -36,6 +36,7 @@ import eu.kanade.presentation.library.components.SyncFavoritesConfirmDialog
 import eu.kanade.presentation.library.components.SyncFavoritesProgressDialog
 import eu.kanade.presentation.library.components.SyncFavoritesWarningDialog
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
+import eu.kanade.presentation.manga.components.LockedChaptersDialog
 import eu.kanade.presentation.more.onboarding.GETTING_STARTED_URL
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
@@ -444,6 +445,15 @@ fun LibraryTab() {
         }
 
         // SY <--
+        is LibraryViewModel.Dialog.LockedChapters -> {
+            LockedChaptersDialog(
+                lockedCount = dialog.lockedCount,
+                totalCount = dialog.chapters.values.sumOf { it.size },
+                onDismissRequest = onDismissRequest,
+                onInclude = { viewModel.downloadChapters(dialog.chapters) },
+                onLeaveOut = { viewModel.downloadChapters(dialog.readableChapters) },
+            )
+        }
         null -> {}
     }
 

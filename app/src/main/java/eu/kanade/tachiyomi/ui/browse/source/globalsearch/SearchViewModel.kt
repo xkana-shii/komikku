@@ -56,9 +56,7 @@ abstract class SearchViewModel(
 ) : ViewModel() {
 
     val state: StateFlow<State>
-        field = MutableStateFlow<State>(
-            initialState.copy(showContentRatingBadge = sourcePreferences.showContentRatingBadge.get()),
-        )
+        field = MutableStateFlow<State>(initialState)
 
     // Subclasses can't touch the backing field (Kotlin forbids a visibility modifier on one),
     // so state writes from them go through here.
@@ -361,7 +359,7 @@ abstract class SearchViewModel(
                         }
 
                         val titles = page.mangas
-                            .map { it.toDomainManga(source) }
+                            .map { it.toDomainManga(source.id) }
                             .distinctBy { it.url }
                             .let { networkToLocalManga(it) }
 
@@ -480,7 +478,6 @@ abstract class SearchViewModel(
         val onlyShowHasResults: Boolean = false,
         val items: Map<Source, SearchItemResult> = mapOf(),
         val dialog: Dialog? = null,
-        val showContentRatingBadge: Boolean = false,
         // SY -->
         val categoryFilter: Long? = null,
         val categories: List<SourceCategory> = emptyList(),

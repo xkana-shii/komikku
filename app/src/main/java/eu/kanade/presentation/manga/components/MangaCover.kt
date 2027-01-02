@@ -60,9 +60,10 @@ enum class MangaCover(val ratio: Float) {
         modifier: Modifier = Modifier,
         contentDescription: String = "",
         shape: Shape = MaterialTheme.shapes.extraSmall,
+        alpha: Float = 1f,
+        colorFilter: ColorFilter? = null,
         onClick: (() -> Unit)? = null,
         // KMK -->
-        alpha: Float = 1f,
         bgColor: Color? = null,
         @ColorInt tint: Int? = null,
         /** Perform action when cover loaded, specifically generating color map. If the cover doesn't update, it won't be called */
@@ -153,6 +154,7 @@ enum class MangaCover(val ratio: Float) {
             contentDescription = contentDescription,
             modifier = modifierColored,
             contentScale = scale,
+            colorFilter = colorFilter,
         )
     }
 

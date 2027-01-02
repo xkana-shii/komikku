@@ -19,7 +19,7 @@ import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.fastFilterNot
 import eu.kanade.domain.base.BasePreferences
-import eu.kanade.domain.chapter.interactor.GetLibraryUnreadCounts
+import eu.kanade.domain.chapter.interactor.ExcludeLockedChapters
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.manga.interactor.SmartSearchMerge
 import eu.kanade.domain.manga.interactor.UpdateManga
@@ -141,6 +141,7 @@ import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.manga.model.toMangaUserInfoUpdate
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.model.legacyLang
+import tachiyomi.domain.source.model.legacyLangOf
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.GetTracksPerManga
@@ -161,12 +162,12 @@ import tachiyomi.domain.source.model.Source as DomainSource
 class LibraryViewModel(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val getLibraryManga: GetLibraryManga,
+    private val excludeLockedChapters: ExcludeLockedChapters,
     private val getCategories: GetCategories,
     private val getTracksPerManga: GetTracksPerManga,
     private val getNextChapters: GetNextChapters,
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val getBookmarkedChaptersByMangaId: GetBookmarkedChaptersByMangaId,
-    private val getLibraryUnreadCounts: GetLibraryUnreadCounts,
     private val setReadStatus: SetReadStatus,
     private val updateManga: UpdateManga,
     private val setMangaCategories: SetMangaCategories,
@@ -583,7 +584,7 @@ class LibraryViewModel(
         }
 
         val filterFnUnread: (LibraryItem) -> Boolean = {
-            applyFilter(filterUnread) { it.unreadCount > 0 }
+            applyFilter(filterUnread) { it.libraryManga.unreadCount > 0 }
         }
 
         val filterFnStarted: (LibraryItem) -> Boolean = {
@@ -881,6 +882,7 @@ class LibraryViewModel(
             libraryPreferences.unreadBadge.changes(),
             libraryPreferences.localBadge.changes(),
             libraryPreferences.languageBadge.changes(),
+            libraryPreferences.contentRatingBadge.changes(),
             libraryPreferences.autoUpdateMangaRestrictions.changes(),
 
             preferences.downloadedOnly.changes(),
@@ -908,25 +910,26 @@ class LibraryViewModel(
                 unreadBadge = it[1] as Boolean,
                 localBadge = it[2] as Boolean,
                 languageBadge = it[3] as Boolean,
-                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[4] as Set<*>),
-                globalFilterDownloaded = it[5] as Boolean,
-                filterDownloaded = it[6] as TriState,
-                filterUnread = it[7] as TriState,
-                filterStarted = it[8] as TriState,
-                filterBookmarked = it[9] as TriState,
-                filterCompleted = it[10] as TriState,
-                filterIntervalCustom = it[11] as TriState,
+                contentRatingBadge = it[4] as Boolean,
+                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[5] as Set<*>),
+                globalFilterDownloaded = it[6] as Boolean,
+                filterDownloaded = it[7] as TriState,
+                filterUnread = it[8] as TriState,
+                filterStarted = it[9] as TriState,
+                filterBookmarked = it[10] as TriState,
+                filterCompleted = it[11] as TriState,
+                filterIntervalCustom = it[12] as TriState,
                 // SY -->
-                filterLewd = it[12] as TriState,
+                filterLewd = it[13] as TriState,
                 // SY <--
                 // KMK -->
-                sourceBadge = it[13] as Boolean,
-                useLangIcon = it[14] as Boolean,
-                filterCategories = it[15] as Boolean,
+                sourceBadge = it[14] as Boolean,
+                useLangIcon = it[15] as Boolean,
+                filterCategories = it[16] as Boolean,
                 // KMK <--
                 // KNS -->
-                filterBookmarkColors = BookmarkColor.fromNames((it[16] as Set<*>).filterIsInstance<String>()),
-                filterBookmarkColorsExclude = BookmarkColor.fromNames((it[17] as Set<*>).filterIsInstance<String>()),
+                filterBookmarkColors = BookmarkColor.fromNames((it[17] as Set<*>).filterIsInstance<String>()),
+                filterBookmarkColorsExclude = BookmarkColor.fromNames((it[18] as Set<*>).filterIsInstance<String>()),
                 // KNS <--
             )
         }
@@ -947,12 +950,17 @@ class LibraryViewModel(
             // KNS -->
             combine(
                 libraryPreferences.smartScanlatorMerge.changes(),
-                getLibraryUnreadCounts.subscribeLockedUnreadChapters(),
+                excludeLockedChapters.subscribe(),
             ) { smartMerge, lockedUnread -> smartMerge to lockedUnread },
             // KNS <--
         ) { rawLibraryManga, preferences, _, loadedSources, (globalSmartMerge, lockedUnreadChapters) ->
             // KNS -->
-            val libraryManga = libraryVisibleCounts.apply(rawLibraryManga, globalSmartMerge)
+            val visibleLibraryManga = libraryVisibleCounts.apply(rawLibraryManga, globalSmartMerge)
+            // A locked chapter hidden by a blacklist or Smart Merge isn't counted, downloaded or not
+            val visibleLockedChapters = lockedUnreadChapters.filter { chapter ->
+                libraryVisibleCounts.visibleChapters(chapter.mangaId)?.any { it.id == chapter.id } ?: true
+            }
+            val libraryManga = excludeLockedChapters.exclude(visibleLibraryManga, visibleLockedChapters)
             // KNS <--
             // KUN -->
             val loadedSourcesById = loadedSources.associateBy { it.id }
@@ -965,12 +973,6 @@ class LibraryViewModel(
                 }
             // KUN <--
             val downloadCounts = downloadManager.getDownloadCounts(libraryManga.map { it.manga })
-            // KNS --> a locked chapter hidden by a blacklist or Smart Merge isn't counted, downloaded or not
-            val visibleLockedChapters = lockedUnreadChapters.filter { chapter ->
-                libraryVisibleCounts.visibleChapters(chapter.mangaId)?.any { it.id == chapter.id } ?: true
-            }
-            val unreadCounts = getLibraryUnreadCounts.count(libraryManga, visibleLockedChapters)
-            // KNS <--
             libraryManga.map { manga ->
                 // SY -->
                 val downloadCount = if (manga.manga.source == MERGED_SOURCE_ID) {
@@ -987,20 +989,13 @@ class LibraryViewModel(
                 }
                 // SY <--
                 val source = sources.getValue(manga.manga.source)
-                // KNS -->
-                val unreadCount = unreadCounts.getValue(manga.id)
-                // KNS <--
-                val language =
-                    manga.manga.language?.takeUnless { it.equals(source.language, ignoreCase = true) }
-                        ?: source.legacyLang
+                val language = legacyLangOf(manga.manga.language ?: source.language)
                 LibraryItem(
                     libraryManga = manga,
                     // SY -->
                     downloadCount = downloadCount,
                     // SY <--
-                    // KNS -->
-                    unreadCount = unreadCount,
-                    // KNS <--
+                    unreadCount = manga.unreadCount,
                     isLocal = manga.manga.isLocal(),
                     // KUN --> matches are case-insensitive, so store the lowercased name like Mihon
                     sourceName = source.name.lowercase(),
@@ -1019,7 +1014,7 @@ class LibraryViewModel(
                             0
                         },
                         unreadCount = if (preferences.unreadBadge) {
-                            unreadCount
+                            manga.unreadCount
                         } else {
                             0
                         },
@@ -1033,6 +1028,7 @@ class LibraryViewModel(
                         } else {
                             ""
                         },
+                        showContentRating = preferences.contentRatingBadge,
                     ),
                     // KMK -->
                     useLangIcon = preferences.useLangIcon,
@@ -1112,101 +1108,57 @@ class LibraryViewModel(
     }
 
     /**
-     * Queues the amount specified of unread chapters from the list of selected manga
+     * Queues the unread or bookmarked chapters of the selected manga, but asks first if some of them are locked.
      */
     fun performDownloadAction(action: DownloadAction) {
-        when (action) {
-            DownloadAction.NEXT_1_CHAPTER -> downloadNextChapters(1)
-            DownloadAction.NEXT_5_CHAPTERS -> downloadNextChapters(5)
-            DownloadAction.NEXT_10_CHAPTERS -> downloadNextChapters(10)
-            DownloadAction.NEXT_25_CHAPTERS -> downloadNextChapters(25)
-            DownloadAction.UNREAD_CHAPTERS -> downloadNextChapters(null)
-            DownloadAction.BOOKMARKED_CHAPTERS -> downloadBookmarkedChapters()
+        val mangas = selectedManga
+        appScope.launch {
+            // KNS --> the chapters of a merged entry belong to, and are downloaded for, the entries it merges
+            val owners = mutableMapOf<Long, Manga>()
+            val candidates = mangas.map { manga ->
+                val chapters = if (action == DownloadAction.BOOKMARKED_CHAPTERS) {
+                    visibleChapters(manga, getBookmarkedChaptersByMangaId.await(manga.id))
+                } else {
+                    getNextChapters.await(manga.id)
+                }
+                if (manga.source == MERGED_SOURCE_ID) {
+                    getMergedMangaById.await(manga.id).associateByTo(owners) { it.id }
+                } else {
+                    owners[manga.id] = manga
+                }
+                val downloadableIds = chapters.groupBy { it.mangaId }
+                    .flatMap { (id, owned) -> owners[id]?.let { owned.filterDownloadable(it) }.orEmpty() }
+                    .mapTo(HashSet()) { it.id }
+                chapters.filter { it.id in downloadableIds }
+            }
+            fun List<List<Chapter>>.byOwner(): Map<Manga, List<Chapter>> =
+                flatten().distinctBy { it.id }.groupBy { owners.getValue(it.mangaId) }
+
+            val toDownload = candidates.map { it.take(action.limit) }.byOwner()
+            // KNS <--
+            val lockedCount = toDownload.values.sumOf { chapters ->
+                chapters.count { it.contentAccess.isLockedAt() }
+            }
+            if (lockedCount == 0) {
+                downloadChapters(toDownload)
+            } else {
+                // KNS -->
+                val readable = candidates
+                    .map { chapters -> chapters.filterNot { it.contentAccess.isLockedAt() }.take(action.limit) }
+                    .byOwner()
+                // KNS <--
+                dialog.update { Dialog.LockedChapters(toDownload, readable, lockedCount) }
+            }
+        }
+    }
+
+    fun downloadChapters(chapters: Map<Manga, List<Chapter>>) {
+        appScope.launch {
+            chapters.forEach { (manga, mangaChapters) ->
+                downloadManager.downloadChapters(manga, mangaChapters)
+            }
         }
         clearSelection()
-    }
-
-    private fun downloadNextChapters(amount: Int?) {
-        val mangas = selectedManga
-        appScope.launch {
-            mangas.forEach { manga ->
-                // SY -->
-                if (manga.source == MERGED_SOURCE_ID) {
-                    val mergedMangas = getMergedMangaById.await(manga.id)
-                        .associateBy { it.id }
-                    getNextChapters.await(manga.id)
-                        .let { if (amount != null) it.take(amount) else it }
-                        .groupBy { it.mangaId }
-                        .forEach ab@{ (mangaId, chapters) ->
-                            val mergedManga = mergedMangas[mangaId] ?: return@ab
-                            val downloadChapters = chapters.fastFilterNot { chapter ->
-                                downloadManager.queueState.value.fastAny { chapter.id == it.chapter.id } ||
-                                    downloadManager.isChapterDownloaded(
-                                        chapter.name,
-                                        chapter.scanlator,
-                                        chapter.url,
-                                        mergedManga.ogTitle,
-                                        mergedManga.source,
-                                    )
-                            }
-
-                            downloadManager.downloadChapters(mergedManga, downloadChapters)
-                        }
-
-                    return@forEach
-                }
-
-                // SY <--
-                val chapters = getNextChapters.await(manga.id)
-                    .filterNotQueuedOrDownloaded(manga)
-                    .let { if (amount != null) it.take(amount) else it }
-
-                downloadManager.downloadChapters(manga, chapters)
-            }
-        }
-    }
-
-    private fun downloadBookmarkedChapters() {
-        val mangas = selectedManga
-        appScope.launch {
-            mangas.forEach { manga ->
-                // SY -->
-                if (manga.source == MERGED_SOURCE_ID) {
-                    val mergedMangas = getMergedMangaById.await(manga.id)
-                        .associateBy { it.id }
-                    getBookmarkedChaptersByMangaId.await(manga.id)
-                        // KNS -->
-                        .let { visibleChapters(manga, it) }
-                        // KNS <--
-                        .groupBy { it.mangaId }
-                        .forEach ab@{ (mangaId, chapters) ->
-                            val mergedManga = mergedMangas[mangaId] ?: return@ab
-                            val downloadChapters = chapters.fastFilterNot { chapter ->
-                                downloadManager.queueState.value.fastAny { chapter.id == it.chapter.id } ||
-                                    downloadManager.isChapterDownloaded(
-                                        chapter.name,
-                                        chapter.scanlator,
-                                        chapter.url,
-                                        mergedManga.ogTitle,
-                                        mergedManga.source,
-                                    )
-                            }
-
-                            downloadManager.downloadChapters(mergedManga, downloadChapters)
-                        }
-
-                    return@forEach
-                }
-                // SY <--
-
-                val chapters = getBookmarkedChaptersByMangaId.await(manga.id)
-                    // KNS -->
-                    .let { visibleChapters(manga, it) }
-                    // KNS <--
-                    .filterNotQueuedOrDownloaded(manga)
-                downloadManager.downloadChapters(manga, chapters)
-            }
-        }
     }
 
     // KNS -->
@@ -1380,7 +1332,7 @@ class LibraryViewModel(
     // action and its LibraryMergeResult are not ported — they would add a second merge button.
     // KUN <--
 
-    private fun List<Chapter>.filterNotQueuedOrDownloaded(manga: Manga): List<Chapter> {
+    private fun List<Chapter>.filterDownloadable(manga: Manga): List<Chapter> {
         val queuedDownloads = downloadManager.getQueuedDownloadsByChapterId()
         val downloadedChapterIds = downloadManager.getDownloadedChapterIds(this, manga)
         return fastFilterNot { it.id in queuedDownloads || it.id in downloadedChapterIds }
@@ -1818,6 +1770,12 @@ class LibraryViewModel(
         data object SyncFavoritesConfirm : Dialog
         data class RecommendationSearchSheet(val manga: List<Manga>) : Dialog
         // SY <--
+
+        data class LockedChapters(
+            val chapters: Map<Manga, List<Chapter>>,
+            val readableChapters: Map<Manga, List<Chapter>>,
+            val lockedCount: Int,
+        ) : Dialog
     }
 
     // SY -->
@@ -2002,6 +1960,7 @@ class LibraryViewModel(
         val useLangIcon: Boolean,
         val sourceBadge: Boolean,
         // KMK <--
+        val contentRatingBadge: Boolean,
         val skipOutsideReleasePeriod: Boolean,
 
         val globalFilterDownloaded: Boolean,

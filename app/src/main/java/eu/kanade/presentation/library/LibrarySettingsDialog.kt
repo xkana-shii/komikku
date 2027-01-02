@@ -411,6 +411,10 @@ private fun ColumnScope.DisplayPage(
     )
     // KMK <--
     CheckboxItem(
+        label = stringResource(MR.strings.action_display_content_rating_badge),
+        pref = viewModel.libraryPreferences.contentRatingBadge,
+    )
+    CheckboxItem(
         label = stringResource(MR.strings.action_display_show_continue_reading_button),
         pref = viewModel.libraryPreferences.showContinueReadingButton,
     )

@@ -22,6 +22,7 @@ import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.lang.toLocalDate
@@ -66,6 +67,7 @@ import tachiyomi.domain.chapter.service.ChapterBookmarks
 import tachiyomi.domain.chapter.service.bookmarkTarget
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.updates.interactor.GetUpdates
@@ -74,6 +76,7 @@ import tachiyomi.domain.updates.service.UpdatesPreferences
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 @Inject
 @ViewModelKey
@@ -416,12 +419,15 @@ class UpdatesViewModel(
     // KNS <--
 
     /**
-     * Downloads the given list of chapters with the manager.
+     * Downloads the given list of chapters with the manager, without those that can't be read yet.
      * @param updatesItem the list of chapters to download.
      */
     private fun downloadChapters(updatesItem: List<UpdatesItem>) {
         appScope.launch {
-            val groupedUpdates = updatesItem.groupBy { it.update.mangaId }.values
+            val groupedUpdates = updatesItem
+                .filter { it.isReadableAt() }
+                .groupBy { it.update.mangaId }
+                .values
             for (updates in groupedUpdates) {
                 val mangaId = updates.first().update.mangaId
                 val manga = getManga.await(mangaId) ?: continue
@@ -587,13 +593,6 @@ class UpdatesViewModel(
         this.dialog.update { dialog }
     }
 
-    fun showChapterInfo(item: UpdatesItem) {
-        viewModelScope.launch {
-            val chapter = getChapter.await(item.update.chapterId) ?: return@launch
-            setDialog(Dialog.ChapterInfo(chapter, item.update.sourceId))
-        }
-    }
-
     fun resetNewUpdatesCount() {
         libraryPreferences.newUpdatesCount.set(0)
     }
@@ -681,6 +680,14 @@ class UpdatesViewModel(
         }
     }
 
+    fun showChapterInfo(item: UpdatesItem) {
+        viewModelScope.launch {
+            val manga = getManga.await(item.update.mangaId) ?: return@launch
+            val chapter = getChapter.await(item.update.chapterId) ?: return@launch
+            setDialog(Dialog.ChapterInfo(chapter, manga, sourceManager.get(manga.source) as? HttpSource))
+        }
+    }
+
     fun showFilterDialog() {
         dialog.update { Dialog.FilterSheet }
     }
@@ -747,7 +754,7 @@ class UpdatesViewModel(
     sealed interface Dialog {
         data class DeleteConfirmation(val toDelete: List<UpdatesItem>) : Dialog
         data object FilterSheet : Dialog
-        data class ChapterInfo(val chapter: Chapter, val source: Long) : Dialog
+        data class ChapterInfo(val chapter: Chapter, val manga: Manga, val source: HttpSource?) : Dialog
     }
 
     sealed interface Event {
@@ -776,6 +783,10 @@ data class UpdatesItem(
         return update.sourceId == EH_SOURCE_ID || update.sourceId == EXH_SOURCE_ID
     }
     // SY <--
+
+    fun isReadableAt(now: Instant = Clock.System.now()): Boolean {
+        return downloadStateProvider() == Download.State.DOWNLOADED || !update.contentAccess.isLockedAt(now)
+    }
 }
 
 // KMK -->

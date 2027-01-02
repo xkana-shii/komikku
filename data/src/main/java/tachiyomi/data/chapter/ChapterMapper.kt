@@ -1,6 +1,7 @@
 package tachiyomi.data.chapter
 
 import kotlinx.serialization.json.JsonObject
+import mihon.core.common.MangaOrdinal
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterStats
 import tachiyomi.domain.chapter.model.ChapterThumbnail
@@ -14,8 +15,8 @@ object ChapterMapper {
         remoteUrl: String,
         remoteName: String,
         remoteScanlators: List<String>,
-        remoteVolume: String?,
-        remoteNumber: String?,
+        remoteVolume: MangaOrdinal?,
+        remoteNumber: MangaOrdinal?,
         remoteDateUpload: Instant?,
         remoteOrder: Long,
         remoteMemo: JsonObject,

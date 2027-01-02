@@ -69,6 +69,7 @@ class ChapterBookmarksTest {
             ogMangaTitle = "",
             chapterId = 7,
             chapterName = "",
+            chapterLanguage = null,
             scanlator = null,
             chapterUrl = "/7",
             read = false,

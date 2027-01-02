@@ -67,6 +67,7 @@ class UpdatesVisibilityFilterTest {
         ogMangaTitle = "M",
         chapterId = chapterId,
         chapterName = "C",
+        chapterLanguage = null,
         scanlator = null,
         chapterUrl = "/$chapterId",
         read = false,

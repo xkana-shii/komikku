@@ -49,6 +49,8 @@ data class MangaBakaItem(
     val mergedWith: Long? = null,
     @SerialName("relationships_v2")
     val relationships: List<MangaBakaRelationship>? = null,
+    @SerialName("final_volume")
+    private val totalVolumes: JsonElement? = null,
     // The API sends the chapter counts as strings ("29"), and as null while unknown
     @SerialName("total_chapters")
     val totalChapters: JsonElement? = null,
@@ -115,6 +117,10 @@ data class MangaBakaItem(
     // KNS --> the finished series' chapter count (0 while it is still releasing), from the lenient count readers above
     val finishedChapterCount: Long
         get() = if (status in COMPLETED_STATUSES) chapterCount() ?: 0 else 0
+
+    /** The same for its volumes. */
+    val finalVolume: Long
+        get() = if (status in COMPLETED_STATUSES) totalVolumes.asCount() ?: 0 else 0
     // KNS <--
 }
 

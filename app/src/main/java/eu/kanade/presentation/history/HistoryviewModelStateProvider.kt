@@ -6,6 +6,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import mihon.core.common.MangaOrdinal
 import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.MangaCover
@@ -112,7 +113,9 @@ class HistoryviewModelStateProvider : PreviewParameterProvider<HistoryViewModel.
                     // SY -->
                     ogTitle = "Test Title",
                     // SY <--
-                    chapterNumber = Random.nextDouble(),
+                    chapterVolume = null,
+                    chapterNumber = MangaOrdinal.of(Random.nextDouble()),
+                    chapterLanguage = null,
                     // KNS -->
                     contentAccess = ContentAccess.Open,
                     // KNS <--

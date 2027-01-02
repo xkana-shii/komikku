@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track
 import android.content.Context
 import androidx.annotation.CallSuper
 import eu.kanade.domain.track.interactor.AddTracks
+import eu.kanade.domain.track.model.SeriesEnd
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.database.models.Track
@@ -50,6 +51,12 @@ abstract class BaseTracker(
     override val supportsReadingDates: Boolean = false
 
     override val keepsTimeOfReadingDates: Boolean = false
+
+    override val supportsVolumes: Boolean = false
+
+    override val supportsFractionalVolumes: Boolean = false
+
+    override val supportsFractionalChapters: Boolean = false
 
     override val supportsPrivateTracking: Boolean = false
 
@@ -138,9 +145,7 @@ abstract class BaseTracker(
     override suspend fun setRemoteStatus(track: Track, status: Long) {
         track.status = status
         if (track.status == getCompletionStatus()) {
-            if (track.total_chapters != 0L) {
-                track.last_chapter_read = track.total_chapters.toDouble()
-            }
+            track.fillCompletedProgress()
             if (track.finished_reading_date == null) {
                 track.finished_reading_date = toTrackDate(Clock.System.now())
             }
@@ -148,20 +153,38 @@ abstract class BaseTracker(
         updateRemote(track)
     }
 
-    override suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int): /* KMK --> */ Track /* KMK <-- */ {
-        if (
-            track.last_chapter_read == 0.0 &&
-            track.last_chapter_read < chapterNumber &&
-            track.status != getRereadingStatus()
-        ) {
+    override suspend fun setRemoteProgress(
+        track: Track,
+        volumeNumber: Int?,
+        chapterNumber: Int?,
+    ): /* KMK --> */ Track /* KMK <-- */ {
+        val hasProgress = track.last_volume_read > 0.0 || track.last_chapter_read > 0.0
+        val isAdvancing = (volumeNumber != null && volumeNumber > track.last_volume_read) ||
+            (chapterNumber != null && chapterNumber > track.last_chapter_read)
+        if (!hasProgress && isAdvancing && track.status != getRereadingStatus()) {
             track.status = getReadingStatus()
             if (supportsReadingDates && track.started_reading_date == null) {
                 track.started_reading_date = toTrackDate(Clock.System.now())
             }
         }
-        track.last_chapter_read = chapterNumber.toDouble()
-        if (track.total_chapters != 0L && track.last_chapter_read.toLong() == track.total_chapters) {
+        if (volumeNumber != null) track.last_volume_read = volumeNumber.toDouble()
+        if (chapterNumber != null) track.last_chapter_read = chapterNumber.toDouble()
+        val completedChapter = chapterNumber != null &&
+            track.total_chapters > 0 &&
+            track.last_chapter_read.toLong() == track.total_chapters
+        val completedVolume = volumeNumber != null &&
+            track.total_volumes > 0 &&
+            track.last_chapter_read == 0.0 &&
+            track.last_volume_read.toLong() == track.total_volumes
+        // KNS --> a tracker may know better whether this is the end of the series
+        val end = track.toDomainTrack(idRequired = false)
+            ?.let { checkSeriesEnd(it, completedChapter || completedVolume) }
+            ?: SeriesEnd(completedChapter || completedVolume, track.total_chapters)
+        track.total_chapters = end.totalChapters
+        if (end.isReached) {
+            // KNS <--
             track.status = getCompletionStatus()
+            track.fillCompletedProgress()
             // KNS --> completing (also a reread) keeps an existing finish date
             if (track.finished_reading_date == null) {
                 track.finished_reading_date = toTrackDate(Clock.System.now())
@@ -204,8 +227,16 @@ abstract class BaseTracker(
     }
     // SY <--
 
-    // KNS: protected so MangaBaka can decide completion itself in setRemoteLastChapterRead
-    protected suspend fun updateRemote(track: Track): Unit = withContext(Dispatchers.IO) {
+    private fun Track.fillCompletedProgress() {
+        if (total_volumes > 0) {
+            last_volume_read = maxOf(last_volume_read, total_volumes.toDouble())
+        }
+        if (total_chapters > 0) {
+            last_chapter_read = maxOf(last_chapter_read, total_chapters.toDouble())
+        }
+    }
+
+    private suspend fun updateRemote(track: Track): Unit = withContext(Dispatchers.IO) {
         try {
             update(track)
             track.toDomainTrack(idRequired = false)?.let {

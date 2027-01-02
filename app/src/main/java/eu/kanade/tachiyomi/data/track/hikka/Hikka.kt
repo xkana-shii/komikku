@@ -2,10 +2,8 @@ package eu.kanade.tachiyomi.data.track.hikka
 
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -15,24 +13,16 @@ import eu.kanade.tachiyomi.data.track.hikka.dto.HKOAuth
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.serialization.json.Json
-import tachiyomi.domain.manga.model.MangaTracker
-import tachiyomi.domain.manga.service.TrackerUrlResolver
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
 @SingleIn(AppScope::class)
-@ContributesIntoSet(AppScope::class, binding = binding<TrackerUrlResolver>())
 class Hikka(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(10L, "Hikka", dependencies),
-    TrackerUrlResolver,
     DeletableTracker {
-
-    override val mangaTracker = MangaTracker.Hikka
-
-    override fun url(remoteId: String) = "${HikkaApi.BASE_URL}/manga/$remoteId"
 
     companion object {
         const val READING = 0L
@@ -55,9 +45,13 @@ class Hikka(
 
     override val supportsReadingDates: Boolean = true
 
+    override val supportsVolumes: Boolean = true
+
     override val keepsTimeOfReadingDates: Boolean = true
 
     override fun getLogo(): Int = R.drawable.brand_hikka
+
+    override fun mangaUrl(remoteId: String): String = "https://hikka.io/manga/$remoteId"
 
     override fun getStatusList(): List<Long> {
         return listOf(
@@ -96,19 +90,7 @@ class Hikka(
         return track.score.toInt().toString()
     }
 
-    override suspend fun update(
-        track: Track,
-        didReadChapter: Boolean,
-    ): Track {
-        if (track.status != COMPLETED) {
-            if (didReadChapter) {
-                if (track.last_chapter_read.toLong() == track.total_chapters && track.total_chapters > 0) {
-                    track.status = COMPLETED
-                } else if (track.status != REREADING) {
-                    track.status = READING
-                }
-            }
-        }
+    override suspend fun update(track: Track): Track {
         return api.updateUserManga(track)
     }
 
@@ -127,6 +109,7 @@ class Hikka(
 
         return if (readContent != null) {
             track.score = readContent.score.toDouble()
+            track.last_volume_read = readContent.volumes.toDouble()
             track.last_chapter_read = readContent.chapters.toDouble()
             track.started_reading_date = readContent.startDate.toTrackDate()
             track.finished_reading_date = readContent.endDate.toTrackDate()
@@ -151,11 +134,13 @@ class Hikka(
     override suspend fun refresh(track: Track): Track {
         val remoteTrack = api.getManga(track)
         track.copyPersonalFrom(remoteTrack)
+        track.total_volumes = remoteTrack.total_volumes
         track.total_chapters = remoteTrack.total_chapters
 
         val readContent = api.getRead(track) ?: throw Exception("Could not find manga")
 
         track.score = readContent.score.toDouble()
+        track.last_volume_read = readContent.volumes.toDouble()
         track.last_chapter_read = readContent.chapters.toDouble()
         track.status = toTrackStatus(readContent.status)
         track.started_reading_date = readContent.startDate.toTrackDate()

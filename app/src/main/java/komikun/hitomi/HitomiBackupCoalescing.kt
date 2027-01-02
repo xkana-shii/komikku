@@ -193,7 +193,9 @@ private fun mergeHitomiGroup(
         categories = entries.flatMap { it.categories }.distinct(),
         tracking = mergeTracking(entries, winner, canonicalSource, canonicalUrl),
         excludedScanlators = entries.flatMap { it.excludedScanlators }.distinct(),
-        includedLanguages = entries.flatMap { it.includedLanguages }.distinct(),
+        // KNS --> and the ones of a Mihon backup
+        includedLanguages = entries.flatMap { it.includedLanguages.ifEmpty { it.mihonIncludedLanguages } }.distinct(),
+        // KNS <--
         mergedEntries = mergeMergedEntries(entries, winner, canonicalSource, canonicalUrl),
         mergeSettings = settings,
         favorite = library.favorite,
@@ -426,6 +428,7 @@ private fun BackupManga.shallowNormalizedCopy(
     initialized = initialized,
     memo = memo,
     nextUpdate = nextUpdate,
+    mihonIncludedLanguages = mihonIncludedLanguages,
     altTitles = altTitles,
     banner = banner,
     language = language,
@@ -506,6 +509,7 @@ private fun BackupManga.mergedCopy(
     initialized = initialized,
     memo = memo.copyOf(),
     nextUpdate = nextUpdate,
+    mihonIncludedLanguages = mihonIncludedLanguages,
     altTitles = altTitles.toList(),
     banner = banner,
     language = language,

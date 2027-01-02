@@ -18,6 +18,7 @@ import eu.kanade.domain.sync.SyncStateBumper
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.presentation.history.HistoryUiModel
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.ui.selection.selectionBounds
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.removeCovers
@@ -77,6 +78,7 @@ import kotlin.time.Duration.Companion.seconds
 class HistoryViewModel(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val addTracks: AddTracks,
+    private val downloadManager: DownloadManager,
     private val getCategories: GetCategories,
     private val checkDuplicateLibraryManga: CheckDuplicateLibraryManga,
     private val getHistory: GetHistory,
@@ -248,18 +250,12 @@ class HistoryViewModel(
     }
     // KNS <--
 
-    /** Opens the next chapter that can be read, or the info sheet of the next one when none can be read now. */
     fun getNextChapterForManga(mangaId: Long, chapterId: Long) {
         viewModelScope.launch {
             val nextChapters = getNextChapters.await(mangaId, chapterId, onlyUnread = false)
-            val readableChapter = getFirstReadableChapter.await(nextChapters)
-            val blockingChapter = nextChapters.firstOrNull()
-            if (readableChapter == null && blockingChapter != null) {
-                val manga = getManga.await(mangaId) ?: return@launch
-                setDialog(Dialog.ChapterInfo(blockingChapter, manga.source))
-            } else {
-                _events.send(Event.OpenChapter(readableChapter))
-            }
+            // KNS --> the chapters of a merged entry belong to different entries
+            _events.send(Event.OpenChapter(getFirstReadableChapter.await(nextChapters)))
+            // KNS <--
         }
     }
 
@@ -652,7 +648,6 @@ class HistoryViewModel(
         // KMK -->
         data object FilterSheet : Dialog
         // KMK <--
-        data class ChapterInfo(val chapter: Chapter, val source: Long) : Dialog
     }
 
     // KMK -->

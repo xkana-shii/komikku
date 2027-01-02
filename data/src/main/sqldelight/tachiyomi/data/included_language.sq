@@ -6,16 +6,14 @@ CREATE TABLE included_language(
     ON DELETE CASCADE
 );
 
-
 insert:
 INSERT INTO included_language(manga_id, language)
 VALUES (:mangaId, :language)
 ON CONFLICT(manga_id, language) DO NOTHING;
 
-remove:
+deleteByMangaId:
 DELETE FROM included_language
-WHERE manga_id = :mangaId
-AND language IN :languages;
+WHERE manga_id = :mangaId;
 
 getIncludedLanguagesByMangaId:
 SELECT language

@@ -8,7 +8,6 @@ data class LibraryManga(
     val categories: List<Long>,
     val totalChapters: Long,
     val readCount: Long,
-    val lockedUnreadCount: Long,
     val bookmarkCount: Long,
     // KMK -->
     val bookmarkReadCount: Long,
@@ -17,6 +16,7 @@ data class LibraryManga(
     val latestUpload: Instant?,
     val chapterFetchedAt: Instant?,
     val lastRead: Instant?,
+    val lockedUnreadCount: Long = 0,
 ) {
     val id: Long = manga.id
 

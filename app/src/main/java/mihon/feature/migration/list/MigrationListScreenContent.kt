@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,11 +39,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.browse.components.OtherLanguageBadge
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.presentation.manga.components.shortVolumeTitle
 import eu.kanade.presentation.util.animateItemFastScroll
-import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
 import mihon.feature.migration.list.models.MigratingManga
@@ -57,6 +57,7 @@ import mihon.icons.materialsymbols.rounded.CopyAll
 import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.MoreVert
 import mihon.icons.materialsymbols.rounded.Settings
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.Badge
@@ -154,8 +155,10 @@ fun MigrationListScreenContent(
                             .fillMaxHeight(),
                         manga = item.manga,
                         source = item.source,
+                        language = item.language,
                         chapterCount = item.chapterCount,
                         latestChapter = item.latestChapter,
+                        otherLanguage = null,
                         onClick = { onItemClick(item.manga) },
                     )
 
@@ -172,6 +175,7 @@ fun MigrationListScreenContent(
                             .align(Alignment.Top)
                             .fillMaxHeight(),
                         result = result,
+                        otherLanguage = item.language,
                         onItemClick = onItemClick,
                     )
 
@@ -197,8 +201,10 @@ fun MigrationListItem(
     modifier: Modifier,
     manga: Manga,
     source: String,
+    language: String,
     chapterCount: Int,
-    latestChapter: Double?,
+    latestChapter: Chapter?,
+    otherLanguage: String?,
     onClick: () -> Unit,
 ) {
     Column(
@@ -243,6 +249,13 @@ fun MigrationListItem(
             BadgeGroup(modifier = Modifier.padding(4.dp)) {
                 Badge(text = "$chapterCount")
             }
+            BadgeGroup(
+                modifier = Modifier
+                    .padding(4.dp)
+                    .align(Alignment.TopEnd),
+            ) {
+                OtherLanguageBadge(language = language, expected = otherLanguage)
+            }
         }
 
         Column(
@@ -256,8 +269,9 @@ fun MigrationListItem(
                 maxLines = 1,
                 style = MaterialTheme.typography.titleSmall,
             )
-            val formattedLatestChapters = remember(latestChapter) {
-                latestChapter?.let(::formatChapterNumber)
+            val formattedLatestChapters = latestChapter?.let { chapter ->
+                shortVolumeTitle(chapter.volume, chapter.number)
+                    ?: chapter.number?.let { stringResource(MR.strings.chapter_short, it.toString()) }
             }
             Text(
                 text = stringResource(
@@ -276,6 +290,7 @@ fun MigrationListItem(
 fun MigrationListItemResult(
     modifier: Modifier,
     result: MigratingManga.SearchResult,
+    otherLanguage: String,
     onItemClick: (Manga) -> Unit,
 ) {
     Box(modifier.height(IntrinsicSize.Min)) {
@@ -319,8 +334,10 @@ fun MigrationListItemResult(
                     modifier = Modifier.fillMaxSize(),
                     manga = result.manga,
                     source = result.source,
+                    language = result.language,
                     chapterCount = result.chapterCount,
                     latestChapter = result.latestChapter,
+                    otherLanguage = otherLanguage,
                     onClick = { onItemClick(result.manga) },
                 )
             }

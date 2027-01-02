@@ -382,7 +382,6 @@ fun BrowseSourceScreen(
             ehentaiBrowseDisplayMode = viewModel.ehentaiBrowseDisplayMode,
             // SY <--
             displayMode = viewModel.displayMode,
-            showContentRatingBadge = viewModel.showContentRatingBadge,
             snackbarHostState = snackbarHostState,
             contentPadding = paddingValues,
             onWebViewClick = onWebViewClick,
@@ -509,6 +508,7 @@ fun BrowseSourceScreen(
         }
         is BrowseSourceViewModel.Dialog.AddDuplicateManga -> {
             DuplicateMangaDialog(
+                manga = dialog.manga,
                 duplicates = dialog.duplicates,
                 onDismissRequest = onDismissRequest,
                 onConfirm = { viewModel.addFavorite(dialog.manga) },

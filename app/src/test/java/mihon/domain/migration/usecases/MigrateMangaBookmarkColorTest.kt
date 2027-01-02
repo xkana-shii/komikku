@@ -98,6 +98,8 @@ class MigrateMangaBookmarkColorTest {
             getHistory = getHistory,
             upsertHistory = mockk<UpsertHistory>(relaxed = true),
             setMangaUserInfo = mockk(relaxed = true),
+            getIncludedLanguages = mockk(relaxed = true),
+            setIncludedLanguages = mockk(relaxed = true),
         )(current, target, replace = true, presetFlags = flags)
 
         return if (updates.isCaptured) updates.captured.associateBy { it.id } else emptyMap()
@@ -141,9 +143,8 @@ class MigrateMangaBookmarkColorTest {
         val result = migrate(previous, destination)
 
         result.getValue(200).bookmarkColor shouldBe BookmarkColor.GREEN.value
-        // number 2 is not on the previous manga: nothing about its bookmark is written
-        result.getValue(201).bookmark shouldBe null
-        result.getValue(201).bookmarkColor shouldBe null
+        // number 2 is not on the previous manga and comes after what was read, so nothing about it is written
+        result.containsKey(201) shouldBe false
         // an unrecognised number is not part of the update at all
         result.containsKey(202) shouldBe false
     }

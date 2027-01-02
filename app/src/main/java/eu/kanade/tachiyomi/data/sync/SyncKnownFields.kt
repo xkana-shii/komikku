@@ -31,7 +31,7 @@ private val CUSTOM_INFO_FIELDS = listOf(
  * client stored. The fork's creator does write `favoriteModifiedAt`, so only the legacy flat
  * metadata section is excluded here.
  */
-private val NEVER_UPLOADED_FIELDS = listOf("flatMetadata")
+private val NEVER_UPLOADED_FIELDS = listOf("flatMetadata", /* KNS */ "mihonIncludedLanguages")
 
 private const val PART_CATEGORIES = "categories"
 private const val PART_TRACKING = "tracking"

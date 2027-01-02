@@ -149,7 +149,7 @@ class OldForkDatabaseConverterTest {
             driver.longValue("SELECT count(*) FROM manga_category") shouldBe 2L
             driver.longValue("SELECT last_modified_at FROM manga_category WHERE category_id = 2") shouldBe 77L
             driver.longValue("SELECT count(*) FROM history") shouldBe 1L
-            driver.longValue("SELECT last_chapter_read FROM manga_track WHERE id = 1") shouldBe 12L
+            driver.longValue("SELECT last_read_chapter FROM manga_track WHERE id = 1") shouldBe 12L
             // KNS --> dates became text (82.sqm), and the next update a day (83.sqm)
             driver.longValue(
                 "SELECT count(*) FROM manga_track WHERE finish_date IS NULL AND (" +

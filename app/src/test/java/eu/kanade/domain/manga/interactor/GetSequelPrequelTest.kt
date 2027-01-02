@@ -28,7 +28,7 @@ class GetSequelPrequelTest {
     private val manga = Manga.create().copy(id = 10, source = 1)
     private val binding = Track(
         id = 1, mangaId = 10, trackerId = 1, remoteId = 100, libraryId = null, title = "Title",
-        lastChapterRead = 0.0, totalChapters = 0, status = 1, score = 0.0, remoteUrl = "",
+        lastReadVolume = 0.0, lastReadChapter = 0.0, totalVolumes = 0, totalChapters = 0, status = 1, score = 0.0, remoteUrl = "",
         startDate = null, finishDate = null, private = false,
     )
     private val relation = SequelPrequelEntry(

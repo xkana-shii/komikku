@@ -65,9 +65,9 @@ class StartRereadTest {
 
         subject.await(10, chapters, currentChapter = chapters[1], mode = AutoRereadResetMode.RESET_TO_CURRENT_CHAPTER) shouldBe
             emptyList()
-        coVerify { mal.update(match { it.status == 6L && it.last_chapter_read == 2.0 }, false) }
-        coVerify(exactly = 0) { kitsu.update(any(), any()) }
-        coVerify(exactly = 0) { anilist.update(any(), any()) }
+        coVerify { mal.update(match { it.status == 6L && it.last_chapter_read == 2.0 }) }
+        coVerify(exactly = 0) { kitsu.update(any()) }
+        coVerify(exactly = 0) { anilist.update(any()) }
         coVerify { upsert.awaitOrThrow(match { it.trackerId == 1L && it.status == 6L && it.startDate != null }) }
     }
 
@@ -110,12 +110,12 @@ class StartRereadTest {
         every { getRereadingStatus() } returns rereading
         every { toTrackDate(any()) } returns TrackDate.Day(LocalDate(2026, 12, 30))
         coEvery { refresh(any()) } answers { firstArg() }
-        coEvery { update(any(), any()) } answers { firstArg() }
+        coEvery { update(any()) } answers { firstArg() }
     }
 
     private fun track(trackerId: Long, status: Long) = Track(
         id = trackerId, mangaId = 10, trackerId = trackerId, remoteId = trackerId, libraryId = null, title = "T",
-        lastChapterRead = 4.0, totalChapters = 4, status = status, score = 0.0, remoteUrl = "",
+        lastReadVolume = 0.0, lastReadChapter = 4.0, totalVolumes = 0, totalChapters = 4, status = status, score = 0.0, remoteUrl = "",
         startDate = null, finishDate = null, private = false,
     )
 }

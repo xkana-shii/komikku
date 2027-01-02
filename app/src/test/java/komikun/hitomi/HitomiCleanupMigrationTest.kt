@@ -414,10 +414,10 @@ class HitomiCleanupMigrationTest {
         ).await()
         driver.execute(
             null,
-            "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read, total_chapters, status, score, start_date, finish_date, private) VALUES " +
-                "(300, 10, 1, 10, 'https://tracker/10', NULL, 'Title', 1.0, 10, 0, 0.0, NULL, NULL, 0), " +
-                "(301, 20, 1, 20, 'https://tracker/20', NULL, 'Title', 1.0, 10, 0, 0.0, NULL, NULL, 0), " +
-                "(302, 20, 2, 30, 'https://tracker/30', NULL, 'Title', 1.0, 10, 0, 0.0, NULL, NULL, 0)",
+            "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_read_volume, last_read_chapter, total_volumes, total_chapters, status, score, start_date, finish_date, private) VALUES " +
+                "(300, 10, 1, 10, 'https://tracker/10', NULL, 'Title', 0.0, 1.0, 0, 10, 0, 0.0, NULL, NULL, 0), " +
+                "(301, 20, 1, 20, 'https://tracker/20', NULL, 'Title', 0.0, 1.0, 0, 10, 0, 0.0, NULL, NULL, 0), " +
+                "(302, 20, 2, 30, 'https://tracker/30', NULL, 'Title', 0.0, 1.0, 0, 10, 0, 0.0, NULL, NULL, 0)",
             0,
         ).await()
         driver.execute(

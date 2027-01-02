@@ -48,7 +48,7 @@ class TrackerProgressSyncTest {
 
     private fun track(trackerId: Long, progress: Double) = Track(
         id = trackerId, mangaId = 1, trackerId = trackerId, remoteId = trackerId, libraryId = null, title = "Title",
-        lastChapterRead = progress, totalChapters = 100, status = 1, score = 0.0, remoteUrl = "",
+        lastReadVolume = 0.0, lastReadChapter = progress, totalVolumes = 0, totalChapters = 100, status = 1, score = 0.0, remoteUrl = "",
         startDate = null, finishDate = null, private = false,
     )
 }

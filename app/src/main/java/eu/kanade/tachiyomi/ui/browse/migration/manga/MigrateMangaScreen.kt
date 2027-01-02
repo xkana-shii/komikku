@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
+import eu.kanade.presentation.browse.components.OtherLanguageBadge
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.manga.components.BaseMangaListItem
@@ -57,8 +58,10 @@ import mihon.icons.materialsymbols.rounded.VerticalAlignTop
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.components.BadgeGroup
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -194,6 +197,7 @@ private fun MigrateMangaContent(
             // KMK <--
             MigrateMangaItem(
                 manga = manga,
+                sourceLanguage = state.source!!.language,
                 isSelected = isSelected,
                 onClickItem = {
                     // KMK -->
@@ -216,6 +220,7 @@ private fun MigrateMangaContent(
 @Composable
 private fun MigrateMangaItem(
     manga: Manga,
+    sourceLanguage: String,
     isSelected: Boolean,
     onClickItem: (Manga) -> Unit,
     onClickCover: (Manga) -> Unit,
@@ -232,6 +237,11 @@ private fun MigrateMangaItem(
         // KMK -->
         onLongClick = onLongClick,
         // KMK <--
+        actions = {
+            BadgeGroup(modifier = Modifier.padding(start = MaterialTheme.padding.small)) {
+                OtherLanguageBadge(language = manga.language, expected = sourceLanguage)
+            }
+        },
     )
 }
 

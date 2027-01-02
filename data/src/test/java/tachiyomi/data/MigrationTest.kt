@@ -725,7 +725,7 @@ class MigrationTest {
                 ).await()
 
                 Database.Schema.migrate(driver, 78L, Database.Schema.version).await()
-                Database.Schema.version shouldBe 84L
+                Database.Schema.version shouldBe 85L
 
                 driver.viewExists("libraryView") shouldBe true
                 driver.viewExists("nonLibraryView") shouldBe true
@@ -856,10 +856,11 @@ class MigrationTest {
                 // migrating 75 -> 76 never executes it. Move off 76 so the real generated
                 // migration runs against the already-present index and prove IF NOT EXISTS makes
                 // it a tolerated no-op (without it SQLite throws "index already exists" here).
-                Database.Schema.migrate(driver, 76L, Database.Schema.version).await()
-                // A retried/duplicate application of the same migration must stay a no-op too.
-                // KNS --> up to 80.sqm: 81.sqm adds columns, which cannot be applied twice
+                // KNS --> up to 80.sqm: 81.sqm adds columns, which cannot be applied twice, and 84.sqm renames one
                 Database.Schema.migrate(driver, 76L, 81L).await()
+                // A retried/duplicate application of the same migration must stay a no-op too.
+                Database.Schema.migrate(driver, 76L, 81L).await()
+                Database.Schema.migrate(driver, 81L, Database.Schema.version).await()
                 // KNS <--
 
                 val indexes = driver.indexList("manga").map { it.first }
@@ -897,6 +898,7 @@ class MigrationTest {
                 val day = java.time.LocalDate.of(2024, 6, 1)
                 val noon = day.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
                 val midnight = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                driver.undoTrackerVolumes()
                 listOf(
                     "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
                         "user_reader_flags, user_chapter_flags, state_cover_last_modified, last_modified_at, version, " +
@@ -929,6 +931,57 @@ class MigrationTest {
                 driver.close()
             }
         }
+    }
+
+    @Test
+    fun `tracked entries keep their progress and get volumes without being marked as changed`() {
+        runBlocking {
+            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            try {
+                Database.Schema.create(driver).await()
+                val columns = driver.columnNames("manga_track")
+                val indexes = driver.indexList("chapter")
+                val objects = "SELECT group_concat(name) FROM (SELECT name FROM sqlite_master " +
+                    "WHERE type IN ('trigger', 'view') ORDER BY name)"
+                val before = driver.scalarString(objects)
+                driver.undoTrackerVolumes()
+                listOf(
+                    "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
+                        "user_reader_flags, user_chapter_flags, state_cover_last_modified, last_modified_at, version, " +
+                        "remote_memo, remote_update_strategy, remote_alt_titles, remote_external_links, " +
+                        "remote_extra_info, user_notes, state_chapter_fetch_interval, remote_trackers, remote_stats) VALUES " +
+                        "(1, 1, '/a', 'A', 0, 0, 0, 0, 0, 4, 7, X'7B7D', 0, '[]', '[]', '[]', '', 0, '{}', '{}')",
+                    "INSERT INTO manga_track(id, manga_id, tracker_id, remote_id, remote_url, title, " +
+                        "last_chapter_read, total_chapters, status, score, start_date, private) VALUES " +
+                        "(3, 1, 2, 9, 'u', 'A', 12.5, 20, 1, 8, '2024-06-01', 1)",
+                    "UPDATE manga SET version = 7, last_modified_at = 5",
+                ).forEach { driver.execute(null, it, 0).await() }
+
+                Database.Schema.migrate(driver, 84L, Database.Schema.version).await()
+
+                driver.scalarLong(
+                    "SELECT count(*) FROM manga_track WHERE id = 3 AND tracker_id = 2 AND remote_id = 9 AND " +
+                        "last_read_chapter = 12.5 AND total_chapters = 20 AND last_read_volume = 0 AND " +
+                        "total_volumes = 0 AND score = 8 AND start_date = '2024-06-01' AND private = 1",
+                ) shouldBe 1L
+                driver.scalarLong("SELECT count(*) FROM manga WHERE version = 7 AND last_modified_at = 5") shouldBe 1L
+                driver.columnNames("manga_track") shouldBe columns
+                driver.indexList("chapter") shouldBe indexes
+                driver.scalarString(objects) shouldBe before
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    /** Puts the track table and the index of a new database back as they were before 84.sqm. */
+    private suspend fun SqlDriver.undoTrackerVolumes() {
+        listOf(
+            "DROP INDEX chapter_unread_locked_index",
+            "ALTER TABLE manga_track RENAME COLUMN last_read_chapter TO last_chapter_read",
+            "ALTER TABLE manga_track DROP COLUMN last_read_volume",
+            "ALTER TABLE manga_track DROP COLUMN total_volumes",
+        ).forEach { execute(null, it, 0).await() }
     }
     // KNS <--
 

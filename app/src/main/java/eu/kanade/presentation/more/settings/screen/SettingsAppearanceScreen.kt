@@ -15,6 +15,7 @@ import com.materialkolor.PaletteStyle
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.AppTheme
+import eu.kanade.domain.ui.model.ChapterThumbnailMode
 import eu.kanade.domain.ui.model.TabletUiMode
 import eu.kanade.domain.ui.model.ThemeMode
 import eu.kanade.domain.ui.model.TimeFormat
@@ -293,6 +294,12 @@ data object SettingsAppearanceScreen : SearchableSettings {
                     subtitle = stringResource(KMR.strings.pref_language_flags_summary),
                 ),
                 // KNS <--
+                Preference.PreferenceItem.ListPreference(
+                    preference = uiPreferences.chapterThumbnails,
+                    entries = ChapterThumbnailMode.entries
+                        .associateWith { stringResource(it.titleRes) },
+                    title = stringResource(MR.strings.show_chapter_thumbnail),
+                ),
             ),
         )
     }

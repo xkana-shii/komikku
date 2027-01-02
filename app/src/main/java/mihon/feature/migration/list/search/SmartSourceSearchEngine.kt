@@ -30,18 +30,18 @@ class SmartSourceSearchEngine(
         } else {
             regularSearch(searchAction, titles)
         }
-        return result?.toDomainManga(source)
+        return result?.toDomainManga(source.id)
     }
 
     // KUN -->
     suspend fun regularSearch(source: Source, title: String): Manga? {
         val filteredTitle = titleFilter(source.id, title)
-        return regularSearch(makeSearchAction(source), listOf(filteredTitle))?.toDomainManga(source)
+        return regularSearch(makeSearchAction(source), listOf(filteredTitle))?.toDomainManga(source.id)
     }
 
     suspend fun deepSearch(source: Source, title: String): Manga? {
         val filteredTitle = titleFilter(source.id, title)
-        return deepSearch(makeSearchAction(source), listOf(filteredTitle))?.toDomainManga(source)
+        return deepSearch(makeSearchAction(source), listOf(filteredTitle))?.toDomainManga(source.id)
     }
     // KUN <--
 

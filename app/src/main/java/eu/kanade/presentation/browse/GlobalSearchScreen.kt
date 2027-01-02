@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import eu.kanade.domain.source.model.installedExtension
 import eu.kanade.presentation.browse.components.GlobalSearchCardRow
 import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
@@ -22,10 +23,12 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchItemResult
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchViewModel
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
+import mihon.app.di.appGraph
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.presentation.core.components.KeepScrollPlace
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.domain.source.model.Source as DomainSource
 
 @Composable
@@ -105,7 +108,6 @@ fun GlobalSearchScreen(
     ) { paddingValues ->
         GlobalSearchContent(
             items = state.filteredItems,
-            showContentRatingBadge = state.showContentRatingBadge,
             contentPadding = paddingValues,
             getManga = getManga,
             onClickSource = onClickSource,
@@ -121,7 +123,6 @@ fun GlobalSearchScreen(
 @Composable
 internal fun GlobalSearchContent(
     items: Map<Source, SearchItemResult>,
-    showContentRatingBadge: Boolean,
     contentPadding: PaddingValues,
     getManga: @Composable (Manga) -> State<Manga>,
     onClickSource: (Source) -> Unit,
@@ -136,6 +137,10 @@ internal fun GlobalSearchContent(
     val listState = rememberLazyListState()
     KeepScrollPlace(listState, remember(items) { items.keys.map { "${it.id}" } })
     // KNS <--
+    val context = LocalContext.current
+    val showContentRating by remember {
+        context.appGraph.sourcePreferences.showContentRating
+    }.collectAsState()
     LazyColumn(
         // KNS -->
         state = listState,
@@ -178,9 +183,9 @@ internal fun GlobalSearchContent(
                         is SearchItemResult.Success -> {
                             GlobalSearchCardRow(
                                 titles = result.result,
-                                getManga = getManga,
-                                showContentRatingBadge = showContentRatingBadge,
                                 sourceLanguage = source.language,
+                                showContentRating = showContentRating,
+                                getManga = getManga,
                                 onClick = onClickItem,
                                 onLongClick = onLongClickItem,
                                 // KMK -->

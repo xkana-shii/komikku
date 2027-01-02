@@ -107,7 +107,6 @@ fun MangaDexFollowsScreen(sourceId: Long) {
             ehentaiBrowseDisplayMode = viewModel.ehentaiBrowseDisplayMode,
             // SY <--
             displayMode = viewModel.displayMode,
-            showContentRatingBadge = viewModel.showContentRatingBadge,
             snackbarHostState = snackbarHostState,
             contentPadding = paddingValues,
             onWebViewClick = null,
@@ -155,6 +154,7 @@ fun MangaDexFollowsScreen(sourceId: Long) {
         // KNS <--
         is BrowseSourceViewModel.Dialog.AddDuplicateManga -> {
             DuplicateMangaDialog(
+                manga = dialog.manga,
                 duplicates = dialog.duplicates,
                 onDismissRequest = onDismissRequest,
                 onConfirm = { viewModel.addFavorite(dialog.manga) },

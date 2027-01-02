@@ -37,7 +37,6 @@ import tachiyomi.core.common.preference.TriState
 import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.components.SortItem
@@ -60,8 +59,6 @@ fun ChapterSettingsDialog(
     onLanguageFilterClicked: (() -> Unit)?,
     onSortModeChanged: (Long) -> Unit,
     onDisplayModeChanged: (Long) -> Unit,
-    onChapterThumbnailChanged: (Boolean) -> Unit,
-    onChapterStatsChanged: (Boolean) -> Unit,
     onSetAsDefault: (applyToExistingManga: Boolean) -> Unit,
     onResetToDefault: () -> Unit,
     // KNS -->
@@ -150,10 +147,6 @@ fun ChapterSettingsDialog(
                     DisplayPage(
                         displayMode = manga?.displayMode ?: 0,
                         onItemSelected = onDisplayModeChanged,
-                        showChapterThumbnail = manga?.showChapterThumbnail == true,
-                        onChapterThumbnailChanged = onChapterThumbnailChanged,
-                        showChapterStats = manga?.showChapterStats == true,
-                        onChapterStatsChanged = onChapterStatsChanged,
                     )
                 }
             }
@@ -209,15 +202,15 @@ private fun ColumnScope.FilterPage(
         )
     }
     DialogFilterItem(
-        icon = MaterialSymbols.Rounded.Group,
         label = stringResource(MR.strings.scanlator),
+        icon = MaterialSymbols.Rounded.Group,
         active = scanlatorFilterActive,
         onClick = onScanlatorFilterClicked,
     )
     if (onLanguageFilterClicked != null) {
         DialogFilterItem(
+            label = stringResource(MR.strings.ext_info_language),
             icon = MaterialSymbols.Rounded.Translate,
-            label = stringResource(MR.strings.chapter_language_filter),
             active = languageFilterActive,
             onClick = onLanguageFilterClicked,
         )
@@ -226,8 +219,8 @@ private fun ColumnScope.FilterPage(
 
 @Composable
 private fun DialogFilterItem(
-    icon: ImageVector,
     label: String,
+    icon: ImageVector,
     active: Boolean,
     onClick: () -> Unit,
 ) {
@@ -279,10 +272,6 @@ private fun ColumnScope.SortPage(
 private fun ColumnScope.DisplayPage(
     displayMode: Long,
     onItemSelected: (Long) -> Unit,
-    showChapterThumbnail: Boolean,
-    onChapterThumbnailChanged: (Boolean) -> Unit,
-    showChapterStats: Boolean,
-    onChapterStatsChanged: (Boolean) -> Unit,
 ) {
     listOf(
         MR.strings.show_title to Manga.CHAPTER_DISPLAY_NAME,
@@ -294,17 +283,6 @@ private fun ColumnScope.DisplayPage(
             onClick = { onItemSelected(mode) },
         )
     }
-
-    CheckboxItem(
-        label = stringResource(MR.strings.show_chapter_thumbnail),
-        checked = showChapterThumbnail,
-        onClick = { onChapterThumbnailChanged(!showChapterThumbnail) },
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.show_chapter_stats),
-        checked = showChapterStats,
-        onClick = { onChapterStatsChanged(!showChapterStats) },
-    )
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package eu.kanade.domain.track.interactor
 
+import eu.kanade.domain.track.model.SeriesEnd
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -37,7 +38,7 @@ class UpdateTracksTest {
     private val bindings = (1L..3L).map {
         Track(
             id = it, mangaId = 10, trackerId = it, remoteId = it, libraryId = null, title = "Title",
-            lastChapterRead = 3.0, totalChapters = 100, status = 1, score = 0.0, remoteUrl = "",
+            lastReadVolume = 0.0, lastReadChapter = 3.0, totalVolumes = 0, totalChapters = 100, status = 1, score = 0.0, remoteUrl = "",
             startDate = null, finishDate = null, private = false,
         )
     }
@@ -47,7 +48,14 @@ class UpdateTracksTest {
             every { isLoggedIn } returns true
             every { supportsReadingDates } returns true
             every { getCompletionStatus() } returns 2
+            every { supportsVolumes } returns false
+            every { supportsFractionalVolumes } returns false
+            every { supportsFractionalChapters } returns true
             every { getRereadingStatus() } returns -1
+            every { getReadingStatus() } returns 1
+            coEvery { checkSeriesEnd(any(), any()) } answers {
+                SeriesEnd(secondArg(), firstArg<Track>().totalChapters)
+            }
             every { toTrackDate(any()) } answers {
                 TrackDate.Day(firstArg<Instant>().toLocalDateTime(TimeZone.currentSystemDefault()).date)
             }
@@ -58,7 +66,7 @@ class UpdateTracksTest {
             every { indexToScore(any()) } answers { firstArg<Int>().toDouble() }
             every { get10PointScore(any()) } answers { firstArg<Track>().score }
             coEvery { refresh(any()) } answers { firstArg() }
-            coEvery { update(any(), any()) } answers { firstArg() }
+            coEvery { update(any()) } answers { firstArg() }
         }
     }
 
@@ -75,7 +83,7 @@ class UpdateTracksTest {
         val release = CompletableDeferred<Unit>()
         val started = mutableListOf<Long>()
         services.forEachIndexed { index, service ->
-            coEvery { service.update(any(), any()) } coAnswers {
+            coEvery { service.update(any()) } coAnswers {
                 started += index + 1L
                 if (index == 0) release.await()
                 firstArg()
@@ -92,20 +100,31 @@ class UpdateTracksTest {
     @Test
     fun `progress reaches every tracker and the returned records are saved`() = runTest {
         services.forEach { service ->
-            coEvery { service.update(any(), any()) } answers {
+            coEvery { service.update(any()) } answers {
                 firstArg<DbTrack>().toDomainTrack()!!.copy(startDate = TrackDate.Day(LocalDate(1970, 1, 1))).toDbTrack()
             }
         }
         subject.await(10, UpdateTracks.Change.Progress(8)).updatedTrackerIds shouldBe setOf(1L, 2L, 3L)
         services.forEachIndexed { index, service ->
             val trackerId = bindings[index].trackerId
-            coVerify { service.update(match { it.last_chapter_read == 8.0 }, true) }
+            coVerify { service.update(match { it.last_chapter_read == 8.0 }) }
             coVerify {
                 upsert.awaitOrThrow(
-                    match { it.trackerId == trackerId && it.lastChapterRead == 8.0 && it.startDate != null },
+                    match { it.trackerId == trackerId && it.lastReadChapter == 8.0 && it.startDate != null },
                 )
             }
         }
+    }
+
+    @Test
+    fun `volumes only reach the trackers that count them`() = runTest {
+        every { services[1].supportsVolumes } returns true
+
+        val result = subject.await(10, UpdateTracks.Change.Volumes(4))
+
+        result.updatedTrackerIds shouldBe setOf(2L)
+        result.skippedTrackerIds shouldBe setOf(1L, 3L)
+        coVerify { services[1].update(match { it.last_volume_read == 4.0 && it.last_chapter_read == 3.0 }) }
     }
 
     @Test
@@ -114,15 +133,15 @@ class UpdateTracksTest {
         every { percent.indexToScore(any()) } answers { firstArg<Int>() * 10.0 }
         every { percent.get10PointScore(any()) } answers { firstArg<Track>().score / 10.0 }
         subject.await(10, UpdateTracks.Change.Score(1, "7")).failures shouldBe emptyList()
-        coVerify { services[0].update(match { it.score == 7.0 }, false) }
-        coVerify { percent.update(match { it.score == 70.0 }, false) }
-        coVerify { services[2].update(match { it.score == 7.0 }, false) }
+        coVerify { services[0].update(match { it.score == 7.0 }) }
+        coVerify { percent.update(match { it.score == 70.0 }) }
+        coVerify { services[2].update(match { it.score == 7.0 }) }
     }
 
     @Test
     fun `the result separates updated, failed and skipped trackers`() = runTest {
         every { services[2].getScoreList() } returns emptyList<String>().toImmutableList()
-        coEvery { services[1].update(any(), any()) } throws IllegalStateException("offline")
+        coEvery { services[1].update(any()) } throws IllegalStateException("offline")
 
         val result = subject.await(10, UpdateTracks.Change.Score(1, "6"))
 
@@ -145,13 +164,13 @@ class UpdateTracksTest {
     fun `a completed status fills progress, and dates respect support and order`() = runTest {
         subject.await(10, UpdateTracks.Change.Status(1, 2)).failures shouldBe emptyList()
         services.forEach { service ->
-            coVerify { service.update(match { it.status == 2L && it.last_chapter_read == 100.0 }, false) }
+            coVerify { service.update(match { it.status == 2L && it.last_chapter_read == 100.0 }) }
         }
 
         every { services[2].supportsReadingDates } returns false
         subject.await(10, UpdateTracks.Change.Date(start = true, date = LocalDate(1970, 1, 1))).skippedTrackerIds shouldBe setOf(3L)
         services.take(2).forEach { service ->
-            coVerify { service.update(match { it.started_reading_date == TrackDate.Day(LocalDate(1970, 1, 1)) }, false) }
+            coVerify { service.update(match { it.started_reading_date == TrackDate.Day(LocalDate(1970, 1, 1)) }) }
         }
 
         services.forEach { service ->
@@ -168,7 +187,7 @@ class UpdateTracksTest {
         every { services[1].getStatus(1) } returns MR.strings.on_hold
         val result = subject.await(10, UpdateTracks.Change.Status(1, 2))
         result.skippedTrackerIds shouldBe setOf(2L)
-        coVerify(exactly = 0) { services[1].update(any(), any()) }
+        coVerify(exactly = 0) { services[1].update(any()) }
     }
 
     @Test

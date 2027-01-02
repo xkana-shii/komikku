@@ -42,6 +42,9 @@ class UpdateTracks(
     sealed interface Change {
         data class Progress(val chapter: Int) : Change
 
+        /** Volumes read; skipped for services that don't count them. */
+        data class Volumes(val volume: Int) : Change
+
         /** [selection] is an entry of the score list of [sourceId], the tracker the score was picked on. */
         data class Score(val sourceId: Long, val selection: String) : Change
 
@@ -68,6 +71,7 @@ class UpdateTracks(
             // Unsupported changes skip the service before any network request.
             if (change is Change.Score && service.getScoreList().isEmpty()) return@trackerBatch skip()
             if (change is Change.Date && !service.supportsReadingDates) return@trackerBatch skip()
+            if (change is Change.Volumes && !service.supportsVolumes) return@trackerBatch skip()
             if (change is Change.Progress && service is MdList && binding.status == FollowStatus.UNFOLLOWED.long) {
                 return@trackerBatch skip()
             }
@@ -75,8 +79,21 @@ class UpdateTracks(
             val edited = when (change) {
                 is Change.Progress -> {
                     require(change.chapter >= 0)
-                    ReadingDates.afterReading(service, current, change.chapter.toDouble(), Clock.System.now())
-                        .copy(lastChapterRead = change.chapter.toDouble())
+                    ReadingDates.afterReading(
+                        service,
+                        current,
+                        Clock.System.now(),
+                        chapter = change.chapter.toDouble(),
+                    )
+                }
+                is Change.Volumes -> {
+                    require(change.volume >= 0)
+                    ReadingDates.afterReading(
+                        service,
+                        current,
+                        Clock.System.now(),
+                        volume = change.volume.toDouble(),
+                    )
                 }
                 is Change.Score -> {
                     val source = requireNotNull(manager.get(change.sourceId))
@@ -92,10 +109,19 @@ class UpdateTracks(
                 is Change.Status -> {
                     val source = requireNotNull(manager.get(change.sourceId))
                     val status = equivalentStatus(source, change.status, service) ?: return@trackerBatch skip()
-                    val completed = status == service.getCompletionStatus() && current.totalChapters > 0
+                    val completed = status == service.getCompletionStatus()
                     current.copy(
                         status = status,
-                        lastChapterRead = if (completed) current.totalChapters.toDouble() else current.lastChapterRead,
+                        lastReadVolume = if (completed && service.supportsVolumes) {
+                            maxOf(current.lastReadVolume, current.totalVolumes.toDouble())
+                        } else {
+                            current.lastReadVolume
+                        },
+                        lastReadChapter = if (completed) {
+                            maxOf(current.lastReadChapter, current.totalChapters.toDouble())
+                        } else {
+                            current.lastReadChapter
+                        },
                     )
                 }
                 is Change.Date -> {
@@ -113,7 +139,7 @@ class UpdateTracks(
                     }
                 }
             }
-            update(edited, didReadChapter = change is Change.Progress)
+            update(edited)
         }
         return Result(
             updatedTrackerIds = results.filter { it.failures.isEmpty() && !it.skipped }

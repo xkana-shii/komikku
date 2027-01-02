@@ -86,7 +86,7 @@ class RestoreRepositoryTrackingTest {
                 track.remoteUrl shouldBe "/remote"
                 // null means "not in a tracker list" here, so it never clears a known id.
                 track.libraryId shouldBe 7L
-                track.lastChapterRead shouldBe 50.0
+                track.lastReadChapter shouldBe 50.0
                 track.totalChapters shouldBe 50L
                 track.status shouldBe 2L
                 track.score shouldBe 8.0
@@ -218,7 +218,7 @@ class RestoreRepositoryTrackingTest {
                 track.remoteUrl shouldBe "/remote"
                 // A losing payload cannot clear a local library id, progress or score.
                 track.libraryId shouldBe 7L
-                track.lastChapterRead shouldBe 50.0
+                track.lastReadChapter shouldBe 50.0
                 track.totalChapters shouldBe 50L
                 track.status shouldBe 2L
                 track.score shouldBe 8.0
@@ -270,7 +270,7 @@ class RestoreRepositoryTrackingTest {
                 val track = trackRepository.getTracksByMangaId(1L).single()
                 track.title shouldBe "Local"
                 track.libraryId shouldBe 7L
-                track.lastChapterRead shouldBe 50.0
+                track.lastReadChapter shouldBe 50.0
                 track.totalChapters shouldBe 50L
                 track.status shouldBe 2L
                 track.score shouldBe 8.0
@@ -385,7 +385,9 @@ class RestoreRepositoryTrackingTest {
         remoteId = remoteId,
         libraryId = libraryId,
         title = title,
-        lastChapterRead = lastChapterRead,
+        lastReadVolume = 0.0,
+        lastReadChapter = lastChapterRead,
+        totalVolumes = 0,
         totalChapters = totalChapters,
         status = status,
         score = score,
@@ -450,10 +452,10 @@ class RestoreRepositoryTrackingTest {
             """
             INSERT INTO manga_track(
                 id, manga_id, tracker_id, remote_id, remote_url, library_id, title,
-                last_chapter_read, total_chapters, status, score, start_date, finish_date, private
+                last_read_volume, last_read_chapter, total_volumes, total_chapters, status, score, start_date, finish_date, private
             ) VALUES (
                 $trackerId, 1, $trackerId, $remoteId, '$remoteUrl', ${libraryId ?: "NULL"}, '$title',
-                $lastChapterRead, $totalChapters, $status, $score, ${startDate?.let { "'${Instant.fromEpochMilliseconds(it)}'" } ?: "NULL"},
+                0, $lastChapterRead, 0, $totalChapters, $status, $score, ${startDate?.let { "'${Instant.fromEpochMilliseconds(it)}'" } ?: "NULL"},
                 ${finishDate?.let { "'${Instant.fromEpochMilliseconds(it)}'" } ?: "NULL"}, ${if (private) 1 else 0}
             )
             """.trimIndent(),

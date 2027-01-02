@@ -61,6 +61,7 @@ fun EmptyScreen(
     // KMK -->
     help: @Composable (() -> Unit)? = null,
     // KMK <--
+    content: @Composable () -> Unit = {},
 ) {
     val face = remember { getRandomErrorFace() }
     Column(
@@ -108,6 +109,8 @@ fun EmptyScreen(
                 }
             }
         }
+
+        content()
     }
 }
 

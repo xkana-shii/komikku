@@ -101,6 +101,8 @@ class UpdatesRepositoryImpl(
         coverLastModified: Instant?,
         dateUpload: Instant?,
         dateFetch: Instant,
+        chapterLanguage: String?,
+        mangaLanguage: String?,
         contentAccess: Long,
         unlockAt: Instant?,
         excludedScanlator: String?,
@@ -124,9 +126,10 @@ class UpdatesRepositoryImpl(
         bookmarkColor = bookmarkColor.toInt(),
         // KNS <--
         lastPageRead = lastPageRead,
-        contentAccess = ContentAccess.of(contentAccess.toInt(), unlockAt),
         sourceId = sourceId,
         dateFetch = dateFetch,
+        chapterLanguage = chapterLanguage.takeIf { it != mangaLanguage },
+        contentAccess = ContentAccess.of(contentAccess.toInt(), unlockAt),
         coverData = MangaCover(
             mangaId = mangaId,
             sourceId = sourceId,

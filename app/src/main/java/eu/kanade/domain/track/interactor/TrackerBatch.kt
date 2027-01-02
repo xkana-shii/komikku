@@ -24,8 +24,8 @@ internal class TrackerBatchItem(val service: Tracker, val binding: Track) {
     suspend fun refresh(): Track =
         service.refresh(binding.toDbTrack()).toDomainTrack()!!.also { returned = it }
 
-    suspend fun update(track: Track, didReadChapter: Boolean = false): Track =
-        service.update(track.toDbTrack(), didReadChapter).toDomainTrack()!!.also { returned = it }
+    suspend fun update(track: Track): Track =
+        service.update(track.toDbTrack()).toDomainTrack()!!.also { returned = it }
 }
 
 internal data class TrackerBatchResult(

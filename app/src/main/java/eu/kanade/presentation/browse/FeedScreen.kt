@@ -35,7 +35,7 @@ import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchResultItem
 import eu.kanade.presentation.browse.components.SourceIcon
-import eu.kanade.presentation.browse.components.rememberShowContentRatingBadge
+import eu.kanade.presentation.browse.components.rememberShowContentRating
 import eu.kanade.presentation.components.SourcesSearchBox
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
@@ -174,7 +174,7 @@ fun FeedItem(
                 titles = item.results,
                 getManga = getMangaState,
                 // KNS -->
-                showContentRatingBadge = rememberShowContentRatingBadge(),
+                showContentRating = rememberShowContentRating(),
                 sourceLanguage = item.source?.language,
                 // KNS <--
                 onClick = onClickManga,

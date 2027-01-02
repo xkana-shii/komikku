@@ -85,6 +85,8 @@ SELECT
     chapter.remote_date_upload AS dateUpload,
     chapter.state_date_fetch AS dateFetch,
     -- KNS -->
+    chapter.remote_language AS chapterLanguage,
+    manga.remote_language AS mangaLanguage,
     chapter.remote_content_access AS contentAccess,
     chapter.remote_unlock_at AS unlockAt,
     -- KNS <--
@@ -146,6 +148,8 @@ SELECT
     chapter.remote_date_upload AS dateUpload,
     chapter.state_date_fetch AS dateFetch,
     -- KNS -->
+    chapter.remote_language AS chapterLanguage,
+    manga.remote_language AS mangaLanguage,
     chapter.remote_content_access AS contentAccess,
     chapter.remote_unlock_at AS unlockAt,
     -- KNS <--
@@ -269,7 +273,7 @@ SELECT
     -- KNS <--
     lastPageRead, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch,
     -- KNS -->
-    contentAccess, unlockAt,
+    chapterLanguage, mangaLanguage, contentAccess, unlockAt,
     -- KNS <--
     excludedScanlator,
     -- SY -->
@@ -288,7 +292,7 @@ SELECT
     -- KNS <--
     lastPageRead, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch,
     -- KNS -->
-    contentAccess, unlockAt,
+    chapterLanguage, mangaLanguage, contentAccess, unlockAt,
     -- KNS <--
     excludedScanlator,
     -- SY -->

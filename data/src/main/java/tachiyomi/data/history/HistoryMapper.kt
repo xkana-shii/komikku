@@ -1,7 +1,7 @@
 package tachiyomi.data.history
 
+import mihon.core.common.MangaOrdinal
 import tachiyomi.domain.chapter.model.ContentAccess
-import tachiyomi.domain.chapter.model.toChapterNumber
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.MangaCover
@@ -29,8 +29,11 @@ object HistoryMapper {
         sourceId: Long,
         isFavorite: Boolean,
         coverLastModified: Instant?,
-        chapterNumber: String?,
+        chapterVolume: MangaOrdinal?,
+        chapterNumber: MangaOrdinal?,
         // KNS -->
+        chapterLanguage: String?,
+        mangaLanguage: String?,
         contentAccess: Long,
         unlockAt: Instant?,
         // KNS <--
@@ -54,8 +57,10 @@ object HistoryMapper {
         ogTitle = title,
         userTitle = userTitle,
         // SY <--
-        chapterNumber = chapterNumber.toChapterNumber(),
+        chapterVolume = chapterVolume,
+        chapterNumber = chapterNumber,
         // KNS -->
+        chapterLanguage = chapterLanguage.takeIf { it != mangaLanguage },
         contentAccess = ContentAccess.of(contentAccess.toInt(), unlockAt),
         // KNS <--
         // KMK -->

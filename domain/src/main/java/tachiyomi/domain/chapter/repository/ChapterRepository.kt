@@ -4,7 +4,6 @@ import komikun.sync.LiveChapterTombstoneRow
 import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
-import tachiyomi.domain.chapter.model.ChapterSummary
 import tachiyomi.domain.chapter.model.ChapterUpdate
 
 interface ChapterRepository {
@@ -45,12 +44,6 @@ interface ChapterRepository {
     ): List<LiveChapterTombstoneRow>
     // KUN <--
 
-    suspend fun getLockedUnreadLibraryChapters(): List<Chapter>
-
-    fun getLockedUnreadLibraryChaptersAsFlow(): Flow<List<Chapter>>
-
-    suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary
-
     suspend fun getScanlatorsByMangaId(mangaId: Long): List<String>
 
     fun getScanlatorsByMangaIdAsFlow(mangaId: Long): Flow<List<String>>
@@ -63,6 +56,8 @@ interface ChapterRepository {
     // KNS <--
 
     suspend fun getBookmarkedChaptersByMangaId(mangaId: Long): List<Chapter>
+
+    fun getLockedUnreadLibraryChaptersAsFlow(): Flow<List<Chapter>>
 
     suspend fun getChapterById(id: Long): Chapter?
 

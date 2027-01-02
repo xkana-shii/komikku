@@ -16,6 +16,7 @@ import io.mockk.unmockkObject
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import mihon.app.di.AppGraph
+import mihon.core.common.MangaOrdinal
 import mihon.core.metro.GraphProvider
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -72,7 +73,7 @@ class AddTracksTest {
         val track = addTracker(readChapters = 9)
 
         track.status shouldBe COMPLETED
-        track.lastChapterRead shouldBe 9.0
+        track.lastReadChapter shouldBe 9.0
         track.startDate shouldBe firstDay
         track.finishDate shouldBe lastDay
     }
@@ -103,16 +104,46 @@ class AddTracksTest {
         val track = addTracker(readChapters = 5)
 
         track.status shouldBe READING
-        track.lastChapterRead shouldBe 5.0
+        track.lastReadChapter shouldBe 5.0
         track.startDate shouldBe firstDay
         track.finishDate shouldBe null
     }
 
     @Test
     fun `the decimals of the last read chapter are kept`() = runTest {
-        val track = addTracker(readChapters = 5, extraChapter = "5.5")
+        val track = addTracker(readChapters = 5, extraChapter = "5.5", startDate = firstDay)
 
-        track.lastChapterRead shouldBe 5.5
+        track.lastReadChapter shouldBe 5.5
+    }
+
+    @Test
+    fun `a volume-only entry read to the end is completed`() = runTest {
+        val tracker = TestTracker().apply { supportsVolumes = true }
+        val item = trackedEntry(PLAN_TO_READ).apply {
+            total_volumes = 5
+            total_chapters = 9
+        }
+        val chapters = (1..5).map {
+            Chapter.create().copy(volume = MangaOrdinal.parse("$it"), read = true)
+        }
+        val history = listOf(lastRead, firstRead).map { History.create().copy(readAt = it) }
+
+        AddTracks(
+            upsertTrack = mockk(relaxed = true),
+            syncChapterProgressWithTrack = mockk { coEvery { await(any(), any(), any()) } returns null },
+            getChaptersByMangaId = mockk { coEvery { await(any()) } returns chapters },
+            trackerManager = mockk(),
+            getHistory = mockk { coEvery { await(any()) } returns history },
+            context = mockk(relaxed = true),
+            applyPriorityTrackerMetadata = mockk(relaxed = true),
+        ).bind(tracker, item, mangaId = 1)
+
+        val track = tracker.sentTracks.single()
+        track.status shouldBe COMPLETED
+        track.lastReadVolume shouldBe 5.0
+        track.lastReadChapter shouldBe 9.0
+        track.startDate shouldBe firstDay
+        track.finishDate shouldBe lastDay
     }
 
     /** Returns the track as the tracker has it in the end. */
@@ -126,10 +157,10 @@ class AddTracksTest {
         val tracker = TestTracker()
         val item = trackedEntry(PLAN_TO_READ, startDate, finishDate).apply { total_chapters = 9 }
         val chapters = (1..9).map {
-            Chapter.create().copy(number = "$it", read = it <= readChapters)
+            Chapter.create().copy(number = MangaOrdinal.parse("$it"), read = it <= readChapters)
         }
         val extraChapters = listOfNotNull(extraChapter).map {
-            Chapter.create().copy(number = it, read = true)
+            Chapter.create().copy(number = MangaOrdinal.parse(it), read = true)
         }
         val history = readDates.map { History.create().copy(readAt = it) }
 
@@ -143,6 +174,6 @@ class AddTracksTest {
             applyPriorityTrackerMetadata = mockk(relaxed = true),
         ).bind(tracker, item, mangaId = 1)
 
-        return tracker.sentTracks.last()
+        return tracker.sentTracks.single()
     }
 }

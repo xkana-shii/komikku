@@ -5,6 +5,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import mihon.core.common.MangaOrdinal
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
@@ -134,7 +135,9 @@ class HistoryVisibleCountsTest {
         chapterId = mangaId,
         mangaId = mangaId,
         ogTitle = "M",
-        chapterNumber = 1.0,
+        chapterVolume = null,
+        chapterNumber = MangaOrdinal.of(1.0),
+        chapterLanguage = null,
         read = true,
         lastPageRead = 0,
         totalCountCalculated = total,

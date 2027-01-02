@@ -330,7 +330,7 @@ class SourceFeedViewModel(
                 }
 
                 val titles = withIOContext {
-                    val localMangas = page.map { it.toDomainManga(source) }
+                    val localMangas = page.map { it.toDomainManga(source.id) }
                         .distinctBy { it.url }
                         .let { networkToLocalManga(it) }
                     // KMK -->

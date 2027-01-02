@@ -30,7 +30,6 @@ import tachiyomi.domain.backup.model.RestoredMergedEntry
 import tachiyomi.domain.backup.repository.RestoreRepository
 import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.domain.chapter.model.Chapter
-import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.manga.model.Manga
@@ -704,10 +703,14 @@ class RestoreRepositoryImpl(
             )
             // KUN <--
         } else {
-            chapter.copyFrom(dbChapter)
+            dbChapter
                 // KUN -->
                 .copy(
-                    id = dbChapter.id,
+                    read = chapter.read,
+                    lastPageRead = chapter.lastPageRead,
+                    dateFetch = chapter.dateFetch,
+                    lastModifiedAt = chapter.lastModifiedAt,
+                    memo = chapter.memo,
                     bookmark = chapter.bookmark || dbChapter.bookmark,
                     sourceOrder = max(chapter.sourceOrder, dbChapter.sourceOrder),
                     dateUpload = listOfNotNull(chapter.dateUpload, dbChapter.dateUpload).minOrNull(),
@@ -759,7 +762,7 @@ class RestoreRepositoryImpl(
                     remoteNumber = chapter.number,
                     remoteLanguage = chapter.language,
                     remoteContentAccess = chapter.contentAccess.code.toLong(),
-                    remoteUnlockAt = (chapter.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                    remoteUnlockAt = chapter.contentAccess.unlockAt,
                     remoteNote = chapter.note,
                     remoteThumbnail = chapter.thumbnail,
                     remoteStats = chapter.stats,
@@ -809,7 +812,7 @@ class RestoreRepositoryImpl(
                     remoteNumber = chapter.number,
                     remoteLanguage = chapter.language,
                     remoteContentAccess = chapter.contentAccess.code.toLong(),
-                    remoteUnlockAt = (chapter.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                    remoteUnlockAt = chapter.contentAccess.unlockAt,
                     remoteNote = chapter.note,
                     remoteThumbnail = chapter.thumbnail,
                     remoteStats = chapter.stats,
@@ -995,9 +998,14 @@ class RestoreRepositoryImpl(
                         mangaId = manga.id,
                     )
 
-                val mergedLastChapterRead = max(track.lastChapterRead, dbTrack.lastChapterRead)
+                val mergedLastReadVolume = max(track.lastReadVolume, dbTrack.lastReadVolume)
+                val mergedLastReadChapter = max(track.lastReadChapter, dbTrack.lastReadChapter)
                 val mergedScore = if (track.score > 0.0) track.score else dbTrack.score
-                val mergedStatus = if (track.lastChapterRead >= dbTrack.lastChapterRead && track.status != 0L) {
+                val mergedStatus = if (
+                    track.lastReadChapter >= dbTrack.lastReadChapter &&
+                    track.lastReadVolume >= dbTrack.lastReadVolume &&
+                    track.status != 0L
+                ) {
                     track.status
                 } else if (dbTrack.status != 0L) {
                     dbTrack.status
@@ -1007,6 +1015,7 @@ class RestoreRepositoryImpl(
                 val tz = TimeZoneContext.System.currentTimeZone()
                 val mergedStartDate = listOfNotNull(track.startDate, dbTrack.startDate).minByOrNull { it.toInstant(tz) }
                 val mergedFinishDate = listOfNotNull(track.finishDate, dbTrack.finishDate).maxByOrNull { it.toInstant(tz) }
+                val mergedTotalVolumes = max(track.totalVolumes, dbTrack.totalVolumes)
                 val mergedTotalChapters = max(track.totalChapters, dbTrack.totalChapters)
                 val mergedPrivate = track.private || dbTrack.private
 
@@ -1015,7 +1024,9 @@ class RestoreRepositoryImpl(
                     remoteUrl = if (track.remoteUrl.isNotBlank()) track.remoteUrl else dbTrack.remoteUrl,
                     remoteId = if (track.remoteId > 0) track.remoteId else dbTrack.remoteId,
                     libraryId = track.libraryId ?: dbTrack.libraryId,
-                    lastChapterRead = mergedLastChapterRead,
+                    lastReadVolume = mergedLastReadVolume,
+                    lastReadChapter = mergedLastReadChapter,
+                    totalVolumes = mergedTotalVolumes,
                     totalChapters = mergedTotalChapters,
                     status = mergedStatus,
                     score = mergedScore,
@@ -1043,7 +1054,9 @@ class RestoreRepositoryImpl(
                     remoteUrl = track.remoteUrl,
                     libraryId = track.libraryId,
                     title = track.title,
-                    lastChapterRead = track.lastChapterRead,
+                    lastReadVolume = track.lastReadVolume,
+                    lastReadChapter = track.lastReadChapter,
+                    totalVolumes = track.totalVolumes,
                     totalChapters = track.totalChapters,
                     status = track.status,
                     score = track.score,
@@ -1314,10 +1327,8 @@ class RestoreRepositoryImpl(
         val toRemove = if (replaces) existing - incoming else emptySet()
         if (toAdd.isEmpty() && toRemove.isEmpty()) return
         database.transaction {
-            if (toRemove.isNotEmpty()) {
-                database.included_languageQueries.remove(manga.id, toRemove)
-            }
-            toAdd.forEach { database.included_languageQueries.insert(manga.id, it) }
+            if (toRemove.isNotEmpty()) database.included_languageQueries.deleteByMangaId(manga.id)
+            (if (toRemove.isNotEmpty()) existing - toRemove + toAdd else toAdd).forEach { database.included_languageQueries.insert(manga.id, it) }
         }
     }
     // KNS <--

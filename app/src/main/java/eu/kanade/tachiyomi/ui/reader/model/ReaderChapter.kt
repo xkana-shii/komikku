@@ -5,14 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 
-/**
- * [lockedPrevChapter] and [lockedNextChapter] are the neighbors that can't be read now, where the reader stops.
- */
-data class ReaderChapter(
-    private val loadedChapter: Chapter,
-    val lockedPrevChapter: Chapter? = null,
-    val lockedNextChapter: Chapter? = null,
-) {
+data class ReaderChapter(private val loadedChapter: Chapter) {
 
     /**
      * The chapter as it currently stands, which drifts from [loadedChapter] as the reader records
@@ -35,6 +28,8 @@ data class ReaderChapter(
     var pageLoader: PageLoader? = null
 
     var requestedPage: Int = 0
+
+    var isLockIgnored = false
 
     private var references = 0
 
@@ -59,6 +54,9 @@ data class ReaderChapter(
     }
 
     sealed interface State {
+        val isLocked: Boolean
+            get() = this is Loaded && pages.first() is LockedPage
+
         data object Wait : State
         data object Loading : State
         data class Error(val error: Throwable) : State

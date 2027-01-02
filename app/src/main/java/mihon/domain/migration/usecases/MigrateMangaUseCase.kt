@@ -1,6 +1,8 @@
 package mihon.domain.migration.usecases
 
 import dev.zacsweers.metro.Inject
+import eu.kanade.domain.manga.interactor.GetIncludedLanguages
+import eu.kanade.domain.manga.interactor.SetIncludedLanguages
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.hasCustomInfo
@@ -21,6 +23,7 @@ import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.BookmarkColor
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
@@ -56,6 +59,8 @@ class MigrateMangaUseCase(
     private val getHistory: GetHistory,
     private val upsertHistory: UpsertHistory,
     // KMK <--
+    private val getIncludedLanguages: GetIncludedLanguages,
+    private val setIncludedLanguages: SetIncludedLanguages,
 ) {
     private val enhancedServices by lazy { trackerManager.trackers.filterIsInstance<EnhancedTracker>() }
 
@@ -87,66 +92,25 @@ class MigrateMangaUseCase(
             if (MigrationFlag.CHAPTER in flags) {
                 val prevMangaChapters = getChaptersByMangaId.await(current.id)
                 val mangaChapters = getChaptersByMangaId.await(target.id)
-
-                val maxChapterRead = prevMangaChapters
-                    .filter { it.read }
-                    .maxOfOrNull { it.chapterNumber }
+                val chapterUpdates = migrateChapters(prevMangaChapters, mangaChapters)
 
                 // SY -->
-                val historyUpdates = mutableListOf<HistoryUpdate>()
                 val prevHistoryList = getHistory.await(current.id)
                     // SY <--
                     // KMK -->
                     .associateBy { it.chapterId }
                 // KMK <--
-
-                val chapterUpdates = mangaChapters
-                    .filter { it.isRecognizedNumber }
-                    .map { mangaChapter ->
-                        val prevChapter = prevMangaChapters
-                            .find { it.isRecognizedNumber && it.chapterNumber == mangaChapter.chapterNumber }
-
-                        if (prevChapter != null) {
-                            // SY -->
-                            // KMK -->
-                            prevHistoryList[prevChapter.id]?.let { prevHistory ->
-                                // KMK <--
-                                historyUpdates += HistoryUpdate(
-                                    mangaChapter.id,
-                                    prevHistory.readAt ?: return@let,
-                                    prevHistory.readDuration,
-                                )
-                            }
-                            // SY <--
-                        }
-
-                        ChapterUpdate(mangaChapter.id) {
-                            if (prevChapter != null) {
-                                // SY -->
-                                // If chapters match then mark new manga's chapters read/unread as old one
-                                read = prevChapter.read
-                                // SY <--
-                                dateFetch = prevChapter.dateFetch
-                                bookmark = prevChapter.bookmark
-                                // KNS -->
-                                // The color belongs to the bookmark: it moves with it, and an unbookmarked chapter
-                                // resets a color the destination chapter may have had
-                                bookmarkColor = if (prevChapter.bookmark) {
-                                    prevChapter.bookmarkColor
-                                } else {
-                                    BookmarkColor.DEFAULT_ID
-                                }
-                                // KNS <--
-                                lastPageRead = prevChapter.lastPageRead
-                            }
-                            // KMK -->
-                            // If chapters which only present on new manga then mark read up to latest read chapter number
-                            else if (maxChapterRead != null && mangaChapter.chapterNumber <= maxChapterRead) {
-                                read = true
-                            }
-                            // KMK <--
-                        }
-                    }
+                // SY -->
+                val historyUpdates = mangaChapters.mapNotNull { mangaChapter ->
+                    val prevHistory = findPreviousChapter(prevMangaChapters, mangaChapter)
+                        ?.let { prevHistoryList[it.id] }
+                    HistoryUpdate(
+                        mangaChapter.id,
+                        prevHistory?.readAt ?: return@mapNotNull null,
+                        prevHistory.readDuration,
+                    )
+                }
+                // SY <--
                 updateChapter.awaitAll(chapterUpdates)
                 // SY -->
                 upsertHistory.awaitAll(historyUpdates)
@@ -232,6 +196,16 @@ class MigrateMangaUseCase(
             }
 
             updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
+
+            val includedLanguages = getIncludedLanguages.await(current.id)
+            if (includedLanguages.isNotEmpty()) {
+                val targetLanguages = getChaptersByMangaId.await(target.id)
+                    .mapNotNullTo(mutableSetOf()) { it.language }
+                val matchingLanguages = includedLanguages.intersect(targetLanguages)
+                if (matchingLanguages.isNotEmpty()) {
+                    setIncludedLanguages.await(target.id, matchingLanguages)
+                }
+            }
         } catch (e: Throwable) {
             // KUN -->
             // Only the caller's own cancellation propagates; a CancellationException an extension throws
@@ -241,3 +215,67 @@ class MigrateMangaUseCase(
         }
     }
 }
+
+internal fun migrateChapters(
+    prevChapters: List<Chapter>,
+    targetChapters: List<Chapter>,
+): List<ChapterUpdate> {
+    val readChapters = prevChapters.filter { it.read }
+    val maxVolumeRead = readChapters
+        .mapNotNull { it.volume }
+        .maxOrNull()
+    val maxChapterRead = readChapters
+        .mapNotNull { it.number }
+        .maxOrNull()
+    val numberedVolumes = targetChapters
+        .filter { it.number != null }
+        .mapNotNullTo(mutableSetOf()) { it.volume }
+
+    return targetChapters.mapNotNull { targetChapter ->
+        val volume = targetChapter.volume
+        val number = targetChapter.number
+        if (number == null && (volume == null || volume in numberedVolumes)) return@mapNotNull null
+
+        val prevChapter = findPreviousChapter(prevChapters, targetChapter)
+
+        val isRead = when {
+            number != null && maxChapterRead != null -> number <= maxChapterRead
+            volume != null && maxVolumeRead != null -> {
+                volume < maxVolumeRead ||
+                    (volume == maxVolumeRead && prevChapters.none { it.volume == volume && !it.read })
+            }
+            else -> false
+        }
+
+        if (prevChapter == null && !isRead) return@mapNotNull null
+
+        ChapterUpdate(targetChapter.id) {
+            if (prevChapter != null) {
+                // SY -->
+                // If chapters match then mark new manga's chapters read/unread as old one
+                read = prevChapter.read
+                // SY <--
+                dateFetch = prevChapter.dateFetch
+                bookmark = prevChapter.bookmark
+                // KNS -->
+                // The color belongs to the bookmark: it moves with it, and an unbookmarked chapter
+                // resets a color the destination chapter may have had
+                bookmarkColor = if (prevChapter.bookmark) prevChapter.bookmarkColor else BookmarkColor.DEFAULT_ID
+                // KNS <--
+                lastPageRead = prevChapter.lastPageRead
+            } else {
+                // Chapters that only the new entry has are read up to the latest read one
+                read = true
+            }
+        }
+    }
+}
+
+// KNS -->
+/** The chapter of the migrated entry that [chapter] stands for, if any. */
+private fun findPreviousChapter(prevChapters: List<Chapter>, chapter: Chapter): Chapter? = when {
+    chapter.number != null -> prevChapters.find { it.isDuplicateOf(chapter) }
+    chapter.volume != null -> prevChapters.find { it.number == null && it.volume == chapter.volume }
+    else -> null
+}
+// KNS <--

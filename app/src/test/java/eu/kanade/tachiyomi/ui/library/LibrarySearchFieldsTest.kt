@@ -73,12 +73,12 @@ class LibrarySearchFieldsTest {
             chapterFetchedAt = null,
             lastRead = null,
         ),
-        badges = LibraryItem.Badges(downloadCount = 0, unreadCount = 0, isLocal = false, language = ""),
+        badges = LibraryItem.Badges(downloadCount = 0, unreadCount = 0, isLocal = false, language = "", showContentRating = false),
     )
 
     private fun track(trackerId: Long) = Track(
         id = 1, mangaId = 1, trackerId = trackerId, remoteId = 1, libraryId = null, title = "T",
-        lastChapterRead = 0.0, totalChapters = 0, status = 1, score = 0.0, remoteUrl = "",
+        lastReadVolume = 0.0, lastReadChapter = 0.0, totalVolumes = 0, totalChapters = 0, status = 1, score = 0.0, remoteUrl = "",
         startDate = null, finishDate = null, private = false,
     )
 

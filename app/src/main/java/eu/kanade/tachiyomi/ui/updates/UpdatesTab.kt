@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.home.ShowBottomNavEvent
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.manga.openChapterInWebView
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel.Event
 import kotlinx.coroutines.flow.collectLatest
@@ -83,7 +84,7 @@ fun UpdatesTab() {
             val intent = ReaderActivity.newIntent(context, it.update.mangaId, it.update.chapterId)
             context.startActivity(intent)
         },
-        onChapterInfoClicked = viewModel::showChapterInfo,
+        onShowChapterInfo = viewModel::showChapterInfo,
         onCalendarClicked = { navigator.push(UpcomingRoute) },
         onFilterClicked = viewModel::showFilterDialog,
         hasActiveFilters = state.hasActiveFilters,
@@ -110,7 +111,24 @@ fun UpdatesTab() {
         is UpdatesViewModel.Dialog.ChapterInfo -> {
             ChapterInfoSheet(
                 chapter = dialog.chapter,
-                source = dialog.source,
+                manga = dialog.manga,
+                isDownloaded = false,
+                onLoad = {
+                    onDismissDialog()
+                    val intent = ReaderActivity.newIntent(
+                        context,
+                        dialog.manga.id,
+                        dialog.chapter.id,
+                        loadLocked = true,
+                    )
+                    context.startActivity(intent)
+                },
+                onOpenInWebView = dialog.source?.let { source ->
+                    {
+                        onDismissDialog()
+                        openChapterInWebView(navigator, dialog.chapter, source)
+                    }
+                },
                 onDismissRequest = onDismissDialog,
             )
         }

@@ -9,7 +9,7 @@ import eu.kanade.presentation.browse.components.GlobalSearchCardRow
 import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchResultItem
-import eu.kanade.presentation.browse.components.rememberShowContentRatingBadge
+import eu.kanade.presentation.browse.components.rememberShowContentRating
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.formattedMessage
 import exh.recs.RecommendationItemResult
@@ -78,7 +78,7 @@ internal fun RecommendsContent(
                                 titles = recResult.result,
                                 getManga = getManga,
                                 // KNS -->
-                                showContentRatingBadge = rememberShowContentRatingBadge(),
+                                showContentRating = rememberShowContentRating(),
                                 sourceLanguage = null,
                                 // KNS <--
                                 onClick = onClickItem,

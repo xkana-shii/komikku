@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
+import mihon.core.common.MangaOrdinal
 import mihon.core.common.extensions.EMPTY
 import mihon.core.metro.AppCoroutineScope
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -298,7 +299,7 @@ class EHentaiUpdateHelper(
         val newChapters = mutableListOf<Chapter>()
         chapters.forEachIndexed { index, chapter ->
             val name = "v${index + 1}: " + chapter.name.substringAfter(" ")
-            val chapterNumber = (index + 1).toString()
+            val chapterNumber = MangaOrdinal.of((index + 1).toDouble())
             val sourceOrder = chapters.lastIndex - index.toLong()
             when (chapter.id) {
                 -1L -> newChapters.add(
@@ -328,6 +329,7 @@ class EHentaiUpdateHelper(
                                 thumbnail = chapter.thumbnail,
                                 stats = chapter.stats,
                                 hasMusic = chapter.hasMusic,
+                                dateFetch = null,
                                 dateUpload = chapter.dateUpload,
                                 sourceOrder = newSourceOrder ?: chapter.sourceOrder,
                                 memo = chapter.memo,

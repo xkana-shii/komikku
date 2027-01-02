@@ -8,8 +8,11 @@ SELECT
     manga.source_id AS sourceId,
     manga.user_favorite_at IS NOT NULL AS favorite,
     manga.state_cover_last_modified AS coverLastModified,
+    chapter.remote_volume AS chapterVolume,
     chapter.remote_number AS chapterNumber,
     -- KNS -->
+    chapter.remote_language AS chapterLanguage,
+    manga.remote_language AS mangaLanguage,
     chapter.remote_content_access AS contentAccess,
     chapter.remote_unlock_at AS unlockAt,
     -- KNS <--
@@ -117,8 +120,11 @@ SELECT
     historyView.sourceId AS sourceId,
     historyView.favorite AS favorite,
     historyView.coverLastModified AS coverLastModified,
+    historyView.chapterVolume AS chapterVolume,
     historyView.chapterNumber AS chapterNumber,
     -- KNS -->
+    historyView.chapterLanguage AS chapterLanguage,
+    historyView.mangaLanguage AS mangaLanguage,
     historyView.contentAccess AS contentAccess,
     historyView.unlockAt AS unlockAt,
     -- KNS <--
@@ -200,7 +206,17 @@ AND (
     )
 )
 -- KUN <--
-AND lower(historyView.title) LIKE ('%' || :query || '%')
+AND (
+    lower(historyView.title) LIKE ('%' || :query || '%')
+    -- KNS --> the custom titles too
+    OR EXISTS (
+        SELECT 1
+        FROM manga, json_each(coalesce(manga.user_alt_titles, manga.remote_alt_titles)) T
+        WHERE manga.id = historyView.mangaId
+        AND lower(T.value) LIKE ('%' || :query || '%')
+    )
+    -- KNS <--
+)
 -- KUN -->
 ORDER BY readAt DESC, id DESC;
 -- KUN <--

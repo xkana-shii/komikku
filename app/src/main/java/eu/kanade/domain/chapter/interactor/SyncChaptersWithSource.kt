@@ -37,7 +37,6 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaMergeRepository
 import tachiyomi.source.local.isLocal
-import java.util.TreeSet
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -68,7 +67,7 @@ class SyncChaptersWithSource(
      * @param rawSourceChapters the chapters from the source.
      * @param manga the manga the chapters belong to.
      * @param source the source the manga belongs to.
-     * @return Newly added chapters, and chapters that became free to read
+     * @return Newly released chapters: added ones that can be read, and ones that opened since
      */
     suspend fun await(
         rawSourceChapters: List<SChapter>,
@@ -90,8 +89,8 @@ class SyncChaptersWithSource(
             .mapIndexed { i, sChapter ->
                 Chapter.create()
                     .copyFromSChapter(sChapter)
-                    .copy(name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) })
                     .copy(
+                        name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) },
                         mangaId = manga.id,
                         sourceOrder = i.toLong(),
                         language = sChapter.language?.ifEmpty { null }?.lowercase() ?: manga.language,
@@ -103,7 +102,7 @@ class SyncChaptersWithSource(
 
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<ChapterRemoteUpdate>()
-        val unlockedChapters = mutableListOf<Chapter>()
+        val openedChapters = mutableListOf<Chapter>()
         val sourceUrls = mutableSetOf<String>()
 
         // Used to not set upload date of older chapters
@@ -124,14 +123,7 @@ class SyncChaptersWithSource(
         }
 
         // Recognize chapter numbers, from the whole list since names alone don't always tell.
-        val recognizedChapters = preparedChapters
-            .zip(ChapterRecognition.parseChapterNumbers(manga.title, preparedChapters)) { chapter, numbering ->
-                // Only "nan" is recognized; a null number or volume stays unnumbered
-                chapter.copy(
-                    volume = chapter.volume?.let { numbering.volume },
-                    number = chapter.number?.let { numbering.chapter },
-                )
-            }
+        val recognizedChapters = ChapterRecognition.parseChapterNumbers(manga.title, preparedChapters)
 
         // KNS -->
         val triggerChapterRename = downloadPreferences.triggerChapterRename.get()
@@ -151,7 +143,23 @@ class SyncChaptersWithSource(
                 }
                 newChapters.add(toAddChapter)
             } else {
-                if (shouldUpdateDbChapter.await(dbChapter, chapter)) {
+                val isOpened = !dbChapter.read &&
+                    dbChapter.contentAccess.isLockedAt(dbChapter.dateFetch) &&
+                    chapter.contentAccess != ContentAccess.Unlocked &&
+                    !chapter.contentAccess.isLockedAt(nowInstant)
+                if (isOpened) {
+                    openedChapters += chapter.copy(
+                        id = dbChapter.id,
+                        bookmark = dbChapter.bookmark,
+                        // KNS -->
+                        bookmarkColor = dbChapter.bookmarkColor,
+                        // KNS <--
+                        lastPageRead = dbChapter.lastPageRead,
+                        dateFetch = nowInstant,
+                    )
+                }
+
+                if (isOpened || shouldUpdateDbChapter.await(dbChapter, chapter)) {
                     // KNS --> only with "Trigger chapter rename" (on by default)
                     val shouldRenameChapter = triggerChapterRename &&
                         // KNS <--
@@ -171,19 +179,6 @@ class SyncChaptersWithSource(
                         downloadManager.renameChapter(source, manga, dbChapter, chapter)
                     }
 
-                    // A scheduled chapter whose time passed counts once the source marks it free
-                    val wasLocked = dbChapter.contentAccess.let {
-                        it is ContentAccess.Locked ||
-                            it is ContentAccess.Scheduled
-                    }
-                    val isFree = chapter.contentAccess.let { it is ContentAccess.Open || it is ContentAccess.Unlocked }
-                    val unlockedAt = nowInstant.takeIf { wasLocked && isFree }
-                    if (unlockedAt != null) {
-                        unlockedChapters.add(
-                            dbChapter.copy(contentAccess = chapter.contentAccess, dateFetch = unlockedAt),
-                        )
-                    }
-
                     updatedChapters.add(
                         ChapterRemoteUpdate(
                             id = dbChapter.id,
@@ -200,7 +195,7 @@ class SyncChaptersWithSource(
                             sourceOrder = chapter.sourceOrder,
                             dateUpload = chapter.dateUpload,
                             memo = chapter.memo,
-                            dateFetch = unlockedAt,
+                            dateFetch = nowInstant.takeIf { isOpened },
                         ),
                     )
                 }
@@ -231,31 +226,12 @@ class SyncChaptersWithSource(
 
         val changedOrDuplicateReadUrls = mutableSetOf<String>()
 
-        val deletedChapterNumbers = TreeSet<Double>()
-        val deletedReadChapterNumbers = TreeSet<Double>()
-        val deletedBookmarkedChapterNumbers = TreeSet<Double>()
-
-        val readChapterNumbers = dbChapters
-            .asSequence()
-            .filter { it.read && it.isRecognizedNumber }
-            .map { it.chapterNumber }
-            .toSet()
-
-        removedChapters.forEach { chapter ->
-            if (chapter.read) deletedReadChapterNumbers.add(chapter.chapterNumber)
-            if (chapter.bookmark) deletedBookmarkedChapterNumbers.add(chapter.chapterNumber)
-            deletedChapterNumbers.add(chapter.chapterNumber)
+        val readChaptersByNumber = dbChapters.filter { it.read }.groupBy { it.number }
+        val removedChaptersByNumber = removedChapters.groupBy { it.number }
+        fun Chapter.removedDuplicates(): List<Chapter> {
+            if (number == null) return emptyList()
+            return removedChaptersByNumber[number].orEmpty().filter { it.isDuplicateOf(this) }
         }
-
-        // KNS -->
-        // A re-uploaded chapter takes over the bookmark color along with the bookmark.
-        val deletedBookmarkColors = removedChapters
-            .filter { it.bookmark && it.bookmarkColor != BookmarkColor.DEFAULT_ID }
-            .associate { it.chapterNumber to it.bookmarkColor }
-        // KNS <--
-
-        val deletedChapterNumberDateFetchMap = removedChapters.sortedByDescending { it.dateFetch }
-            .associate { it.chapterNumber to it.dateFetch }
 
         val markDuplicateAsRead = libraryPreferences.markDuplicateReadChapterAsRead.get()
             .contains(LibraryPreferences.MARK_DUPLICATE_CHAPTER_READ_NEW)
@@ -266,25 +242,29 @@ class SyncChaptersWithSource(
         val toAdd = newChapters.map { toAddItem ->
             var chapter = toAddItem.copy(dateFetch = nowInstant + (itemCount--).milliseconds)
 
-            if (chapter.chapterNumber in readChapterNumbers && markDuplicateAsRead) {
+            val hasReadDuplicate = readChaptersByNumber[chapter.number]
+                .orEmpty()
+                .any { it.isDuplicateOf(chapter) }
+            if (markDuplicateAsRead && hasReadDuplicate) {
                 changedOrDuplicateReadUrls.add(chapter.url)
                 chapter = chapter.copy(read = true)
             }
 
-            if (!chapter.isRecognizedNumber || chapter.chapterNumber !in deletedChapterNumbers) return@map chapter
+            val removedDuplicates = chapter.removedDuplicates()
+            if (removedDuplicates.isEmpty()) return@map chapter
 
             chapter = chapter.copy(
-                read = chapter.chapterNumber in deletedReadChapterNumbers,
-                bookmark = chapter.chapterNumber in deletedBookmarkedChapterNumbers,
-                // KNS -->
-                bookmarkColor = deletedBookmarkColors[chapter.chapterNumber] ?: BookmarkColor.DEFAULT_ID,
+                read = chapter.read || removedDuplicates.any { it.read },
+                bookmark = removedDuplicates.any { it.bookmark },
+                // KNS --> a re-uploaded chapter takes over the bookmark color along with the bookmark
+                bookmarkColor = removedDuplicates
+                    .lastOrNull { it.bookmark && it.bookmarkColor != BookmarkColor.DEFAULT_ID }
+                    ?.bookmarkColor
+                    ?: BookmarkColor.DEFAULT_ID,
                 // KNS <--
+                // Use the fetch date of the original entry to not pollute 'Updates' tab
+                dateFetch = removedDuplicates.minOf { it.dateFetch },
             )
-
-            // Try to use the fetch date of the original entry to not pollute 'Updates' tab
-            deletedChapterNumberDateFetchMap[chapter.chapterNumber]?.let {
-                chapter = chapter.copy(dateFetch = it)
-            }
 
             changedOrDuplicateReadUrls.add(chapter.url)
 
@@ -390,24 +370,27 @@ class SyncChaptersWithSource(
         // SY <--
         val excludedScanlators = getExcludedScanlators.await(manga.id).toHashSet()
         val includedLanguages = getIncludedLanguages.await(manga.id)
-        fun Chapter.isExcluded(): Boolean {
-            val scanlatorExcluded = scanlators.isNotEmpty() && scanlators.all { it in excludedScanlators }
-            val languageExcluded = language != null && includedLanguages.isNotEmpty() && language !in includedLanguages
-            return scanlatorExcluded || languageExcluded
-        }
+        fun Chapter.isExcluded() = contentAccess.isLockedAt(nowInstant) ||
+            (scanlators.isNotEmpty() && scanlators.all { it in excludedScanlators }) ||
+            (includedLanguages.isNotEmpty() && language != null && language !in includedLanguages)
+        val openedReleases = openedChapters.filterNot { it.isExcluded() }
 
         // A first fetch lists the back catalogue, and chapters coming back under a deleted number were out already
         val foundRelease = dbChapters.isNotEmpty() &&
-            toAdd.any { chapter ->
-                !chapter.isExcluded() &&
-                    !(chapter.isRecognizedNumber && chapter.chapterNumber in deletedChapterNumbers)
-            }
+            toAdd.any { !it.isExcluded() && it.removedDuplicates().isEmpty() }
 
         // Set this manga as updated since chapters were changed
         // Note that last_update actually represents last time the chapter list changed at all
-        updateManga.awaitUpdateFetchIntervalAndLastUpdate(manga, timeZone, now, fetchWindow, foundRelease)
+        updateManga.awaitUpdateFetchIntervalAndLastUpdate(
+            manga = manga,
+            timeZone = timeZone,
+            dateTime = now,
+            window = fetchWindow,
+            foundRelease = foundRelease || openedReleases.isNotEmpty(),
+        )
 
-        val releasedChapters = added.filterNot { it.url in changedOrDuplicateReadUrls || it.isExcluded() }
-        return releasedChapters + unlockedChapters.filterNot { it.read || it.isExcluded() }
+        return added.filterNot {
+            it.url in changedOrDuplicateReadUrls || it.isExcluded()
+        } + openedReleases
     }
 }

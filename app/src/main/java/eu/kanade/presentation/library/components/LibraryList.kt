@@ -76,6 +76,9 @@ internal fun LibraryList(
                         useLangIcon = libraryItem.useLangIcon,
                         // KMK <--
                     )
+                    if (libraryItem.badges.showContentRating) {
+                        ContentRatingBadge(contentRating = manga.contentRating)
+                    }
                     // KMK -->
                     SourceIconBadge(source = libraryItem.source)
                     // KMK <--

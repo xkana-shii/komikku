@@ -37,7 +37,7 @@ class ApplyPriorityTrackerMetadataTest {
 
     private fun track(trackerId: Long) = Track(
         id = trackerId, mangaId = 1, trackerId = trackerId, remoteId = 100 + trackerId, libraryId = null,
-        title = "t", lastChapterRead = 4.0, totalChapters = 10, status = 1, score = 0.0, remoteUrl = "",
+        title = "t", lastReadVolume = 0.0, lastReadChapter = 4.0, totalVolumes = 0, totalChapters = 10, status = 1, score = 0.0, remoteUrl = "",
         startDate = null, finishDate = null, private = false,
     )
 

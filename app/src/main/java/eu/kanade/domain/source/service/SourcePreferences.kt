@@ -72,8 +72,10 @@ class SourcePreferences(
 
     val hideInLibraryItems = preferenceStore.getBoolean("browse_hide_in_library_items", false)
 
-    val showContentRatingBadge: Preference<Boolean> = preferenceStore.getBoolean(
+    val showContentRating: Preference<Boolean> = preferenceStore.getBoolean(
+        // KNS --> the key this fork already shipped, so the choice is kept
         "browse_show_content_rating_badge",
+        // KNS <--
         false,
     )
 

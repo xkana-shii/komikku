@@ -55,15 +55,28 @@ internal fun LibraryComfortableGrid(
                 coverBadgeStart = {
                     DownloadsBadge(count = libraryItem.badges.downloadCount)
                     UnreadBadge(count = libraryItem.badges.unreadCount)
+                    if (libraryItem.badges.showContentRating) {
+                        LanguageBadge(
+                            isLocal = libraryItem.badges.isLocal,
+                            language = libraryItem.badges.language,
+                            // KMK -->
+                            useLangIcon = libraryItem.useLangIcon,
+                            // KMK <--
+                        )
+                    }
                 },
                 coverBadgeEnd = {
-                    LanguageBadge(
-                        isLocal = libraryItem.badges.isLocal,
-                        language = libraryItem.badges.language,
-                        // KMK -->
-                        useLangIcon = libraryItem.useLangIcon,
-                        // KMK <--
-                    )
+                    if (libraryItem.badges.showContentRating) {
+                        ContentRatingBadge(contentRating = manga.contentRating)
+                    } else {
+                        LanguageBadge(
+                            isLocal = libraryItem.badges.isLocal,
+                            language = libraryItem.badges.language,
+                            // KMK -->
+                            useLangIcon = libraryItem.useLangIcon,
+                            // KMK <--
+                        )
+                    }
                     // KMK -->
                     SourceIconBadge(source = libraryItem.source)
                     // KMK <--

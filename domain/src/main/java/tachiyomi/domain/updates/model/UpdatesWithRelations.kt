@@ -20,9 +20,10 @@ data class UpdatesWithRelations(
     val bookmarkColor: Int,
     // KNS <--
     val lastPageRead: Int,
-    val contentAccess: ContentAccess,
     val sourceId: Long,
     val dateFetch: Instant,
+    val chapterLanguage: String?,
+    val contentAccess: ContentAccess,
     val coverData: MangaCover,
 ) {
     // SY -->

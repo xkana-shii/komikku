@@ -11,6 +11,7 @@ import komikun.sync.LiveChapterTombstoneRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import logcat.LogPriority
+import mihon.core.common.MangaOrdinal
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
@@ -20,7 +21,6 @@ import tachiyomi.data.subscribeToList
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
 import tachiyomi.domain.chapter.model.ChapterStats
-import tachiyomi.domain.chapter.model.ChapterSummary
 import tachiyomi.domain.chapter.model.ChapterThumbnail
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.ContentAccess
@@ -53,7 +53,7 @@ class ChapterRepositoryImpl(
                         remoteMemo = chapter.memo,
                         remoteLanguage = chapter.language,
                         remoteContentAccess = chapter.contentAccess.code.toLong(),
-                        remoteUnlockAt = (chapter.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                        remoteUnlockAt = chapter.contentAccess.unlockAt,
                         remoteNote = chapter.note,
                         remoteThumbnail = chapter.thumbnail,
                         remoteStats = chapter.stats,
@@ -99,7 +99,7 @@ class ChapterRepositoryImpl(
                     remoteNumber = chapterUpdate.number,
                     remoteLanguage = chapterUpdate.language,
                     remoteContentAccess = chapterUpdate.contentAccess.code.toLong(),
-                    remoteUnlockAt = (chapterUpdate.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                    remoteUnlockAt = chapterUpdate.contentAccess.unlockAt,
                     remoteNote = chapterUpdate.note,
                     remoteThumbnail = chapterUpdate.thumbnail,
                     remoteStats = chapterUpdate.stats,
@@ -125,29 +125,10 @@ class ChapterRepositoryImpl(
             if (removedIds.isNotEmpty()) {
                 database.chapterQueries.removeChaptersWithIds(removedIds)
             }
-
-            val existing = added.map { it.mangaId }
-                .distinct()
-                .flatMap { mangaId ->
-                    database.chapterQueries.getChaptersByMangaId(
-                        mangaId,
-                        false.toLong(),
-                        // KMK -->
-                        Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                        Manga.CHAPTER_SHOW_BOOKMARKED,
-                        // KMK <--
-                        ChapterMapper::mapChapter,
-                    )
-                        .awaitAsList()
-                        .map { mangaId to it.url }
-                }
-                .toMutableSet()
-
             val stored = added
-                .filter { existing.add(it.mangaId to it.url) }
                 .mapNotNull { chapter ->
                     // KUN -->
-                    // A concurrent sync may have inserted this chapter between the query above and here:
+                    // The chapter may be listed twice, or a concurrent sync may have inserted it since:
                     // `DO NOTHING` returns no row, so skip it rather than aborting the transaction
                     val lastInsertId = database.chapterQueries.insert(
                         mangaId = chapter.mangaId,
@@ -161,7 +142,7 @@ class ChapterRepositoryImpl(
                         remoteMemo = chapter.memo,
                         remoteLanguage = chapter.language,
                         remoteContentAccess = chapter.contentAccess.code.toLong(),
-                        remoteUnlockAt = (chapter.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                        remoteUnlockAt = chapter.contentAccess.unlockAt,
                         remoteNote = chapter.note,
                         remoteThumbnail = chapter.thumbnail,
                         remoteStats = chapter.stats,
@@ -190,7 +171,7 @@ class ChapterRepositoryImpl(
                     remoteNumber = chapterUpdate.number,
                     remoteLanguage = chapterUpdate.language,
                     remoteContentAccess = chapterUpdate.contentAccess.code.toLong(),
-                    remoteUnlockAt = (chapterUpdate.contentAccess as? ContentAccess.Scheduled)?.unlockAt,
+                    remoteUnlockAt = chapterUpdate.contentAccess.unlockAt,
                     remoteNote = chapterUpdate.note,
                     remoteThumbnail = chapterUpdate.thumbnail,
                     remoteStats = chapterUpdate.stats,
@@ -259,31 +240,13 @@ class ChapterRepositoryImpl(
             .awaitAsList()
     }
 
-    override suspend fun getLockedUnreadLibraryChapters(): List<Chapter> {
-        return database.chapterQueries
-            .getLockedUnreadLibraryChapters(::mapChapter)
-            .awaitAsList()
-    }
-
-    override fun getLockedUnreadLibraryChaptersAsFlow(): Flow<List<Chapter>> {
-        return database.chapterQueries
-            .getLockedUnreadLibraryChapters(::mapChapter)
-            .subscribeToList()
-    }
-
-    override suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary {
-        return database.chapterQueries
-            .getChapterSummaryByMangaId(mangaId) { total, latestChapterNumber ->
-                ChapterSummary(chapterCount = total, latestChapterNumber = latestChapterNumber)
-            }
-            .awaitAsOne()
-    }
-
+    // KNS -->
     override fun getLanguagesByMangaIdAsFlow(mangaId: Long): Flow<List<String>> {
         return database.chapterQueries
             .getLanguagesByMangaId(mangaId)
             .subscribeToList()
     }
+    // KNS <--
 
     override suspend fun getScanlatorsByMangaId(mangaId: Long): List<String> {
         return database.chapterQueries
@@ -313,6 +276,12 @@ class ChapterRepositoryImpl(
         return database.chapterQueries
             .getBookmarkedChaptersByMangaId(mangaId, ::mapChapter)
             .awaitAsList()
+    }
+
+    override fun getLockedUnreadLibraryChaptersAsFlow(): Flow<List<Chapter>> {
+        return database.chapterQueries
+            .getLockedUnreadLibraryChapters(::mapChapter)
+            .subscribeToList()
     }
 
     override suspend fun getChapterById(id: Long): Chapter? {

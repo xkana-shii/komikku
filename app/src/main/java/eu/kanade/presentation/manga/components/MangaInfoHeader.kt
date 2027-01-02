@@ -1,5 +1,6 @@
 package eu.kanade.presentation.manga.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -7,7 +8,6 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.appendInlineContent
@@ -35,29 +37,34 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -66,10 +73,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.get
+import coil3.BitmapImage
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import coil3.request.crossfade
 import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
@@ -83,17 +94,19 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import komikun.titlefilter.TitleFilterUi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.CallMerge
+import mihon.icons.materialsymbols.automirroredrounded.KeyboardArrowRight
 import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.Favorite
 import mihon.icons.materialsymbols.rounded.HourglassDisabled
 import mihon.icons.materialsymbols.rounded.HourglassEmpty
-import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
 import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.Sync
@@ -116,7 +129,6 @@ import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
-import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.TextButton
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -130,10 +142,96 @@ import kotlin.time.Instant
 import tachiyomi.domain.manga.model.MangaCover as DomainMangaCover
 
 @Composable
+fun MangaBanner(
+    image: SourceImage,
+    onLoad: (statusBarColor: Color) -> Unit,
+    onError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val statusBarHeight = WindowInsets.statusBars.getTop(LocalDensity.current)
+    val currentOnLoad by rememberUpdatedState(onLoad)
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var bitmap by remember(image) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(bitmap, size, statusBarHeight) {
+        val loadedBitmap = bitmap ?: return@LaunchedEffect
+        if (size == IntSize.Zero) return@LaunchedEffect
+        val color = withContext(Dispatchers.Default) {
+            loadedBitmap.averageTopColor(size, statusBarHeight)
+        }
+        currentOnLoad(color)
+    }
+    val request = remember(context, image) {
+        ImageRequest.Builder(context)
+            .data(image)
+            .crossfade(true)
+            .allowHardware(false)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        placeholder = PlaceholderPainter,
+        contentDescription = null,
+        onSuccess = { bitmap = (it.result.image as? BitmapImage)?.bitmap },
+        onError = { onError() },
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { size = it }
+            .drawWithCache {
+                val gradient = Brush.verticalGradient(
+                    0f to backgroundColor.copy(alpha = 0f),
+                    0.35f to backgroundColor.copy(alpha = 0.12f),
+                    0.65f to backgroundColor.copy(alpha = 0.62f),
+                    1f to backgroundColor,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(brush = gradient)
+                }
+            },
+    )
+}
+
+private fun Bitmap.averageTopColor(size: IntSize, height: Int): Color {
+    val scale = maxOf(size.width.toFloat() / this.width, size.height.toFloat() / this.height)
+    val visibleWidth = size.width / scale
+    val left = (this.width - visibleWidth) / 2
+    val top = (this.height - size.height / scale) / 2
+
+    val rows = 4
+    val columns = 32
+    val samples = rows * columns
+    var redSum = 0f
+    var greenSum = 0f
+    var blueSum = 0f
+    for (row in 0 until rows) {
+        val y = (top + height / scale * (row + 0.5f) / rows).toInt().coerceIn(0, this.height - 1)
+        for (column in 0 until columns) {
+            val x = (left + visibleWidth * (column + 0.5f) / columns).toInt().coerceIn(0, width - 1)
+            val color = Color(this[x, y])
+            redSum += color.red
+            greenSum += color.green
+            blueSum += color.blue
+        }
+    }
+    return Color(
+        red = redSum / samples,
+        green = greenSum / samples,
+        blue = blueSum / samples,
+    )
+}
+
+internal val PlaceholderPainter = ColorPainter(Color(0x1F888888))
+
+@Composable
 fun MangaInfoBox(
     isTabletUi: Boolean,
     appBarPadding: Dp,
     manga: Manga,
+    banner: String?,
+    onBannerError: () -> Unit,
     source: Source,
     // KMK -->
     sourceName: String,
@@ -143,10 +241,10 @@ fun MangaInfoBox(
     isSourceIncognito: Boolean,
     // KMK <--
     onCoverClick: () -> Unit,
+    onDetailsClick: () -> Unit,
     // KUN -->
     doSearch: (query: String, global: Boolean, titleDerived: Boolean) -> Unit,
     // KUN <--
-    onAboutClicked: (() -> Unit)?,
     modifier: Modifier = Modifier,
     // KMK -->
     librarySearch: (query: String) -> Unit,
@@ -154,6 +252,8 @@ fun MangaInfoBox(
     onCoverLoaded: (DomainMangaCover) -> Unit,
     coverRatio: MutableFloatState,
     // KMK <--
+    onTitlePlaced: (distanceToAppBar: Float) -> Unit = {},
+    onBannerLoad: (statusBarColor: Color) -> Unit = {},
 ) {
     // KMK -->
     val usePanoramaCover by LocalContext.current.appGraph.uiPreferences.usePanoramaCoverMangaInfo.collectAsState()
@@ -161,65 +261,51 @@ fun MangaInfoBox(
     // KMK <--
     Box(modifier = modifier) {
         // Backdrop
-        val backdropGradientColors = listOf(
-            Color.Transparent,
-            MaterialTheme.colorScheme.background,
-        )
-        val banner = manga.banner
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(
-                    if (banner != null) {
-                        SourceImage(manga.source, banner)
-                    } else {
-                        manga
-                    },
-                )
-                .crossfade(true)
-                .build(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            // KMK -->
-            onSuccess = { result ->
-                val image = result.result.image
-                coverRatio.floatValue = image.height.toFloat() / image.width
-            },
-            // KMK <--
-            alignment = Alignment.TopCenter,
-            modifier = Modifier
-                .then(
-                    if (banner != null) {
-                        Modifier
-                            .fillMaxWidth()
-                            .height(appBarPadding + BannerHeight)
-                    } else {
-                        Modifier.matchParentSize()
-                    },
-                )
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = backdropGradientColors,
-                            // KMK -->
-                            startY = size.height / 2,
-                            // KMK <--
-                        ),
-                    )
-                }
-                .then(
-                    if (banner != null) {
-                        Modifier.alpha(0.35f)
-                    } else {
-                        Modifier
-                            // KMK -->
-                            .background(MaterialTheme.colorScheme.surfaceTint.copy(alpha = 0.4f))
-                            .blur(7.dp)
-                            .alpha(0.2f)
-                        // KMK <--
-                    },
-                ),
-        )
+        if (banner == null) {
+            val backdropGradientColors = listOf(
+                Color.Transparent,
+                MaterialTheme.colorScheme.background,
+            )
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(manga)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                // KMK -->
+                onSuccess = { result ->
+                    val image = result.result.image
+                    coverRatio.floatValue = image.height.toFloat() / image.width
+                },
+                // KMK <--
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = backdropGradientColors,
+                                // KMK -->
+                                startY = size.height / 2,
+                                // KMK <--
+                            ),
+                        )
+                    }
+                    // KMK -->
+                    .background(MaterialTheme.colorScheme.surfaceTint.copy(alpha = 0.4f))
+                    .blur(7.dp)
+                    // KMK <--
+                    .alpha(0.2f),
+            )
+        } else if (!isTabletUi) {
+            MangaBanner(
+                image = SourceImage(manga.source, banner),
+                onLoad = onBannerLoad,
+                onError = onBannerError,
+                modifier = Modifier.height(appBarPadding + 100.dp),
+            )
+        }
 
         // Manga & source info
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -236,6 +322,7 @@ fun MangaInfoBox(
                     isSourceIncognito = isSourceIncognito,
                     // KMK <--
                     onCoverClick = onCoverClick,
+                    onDetailsClick = onDetailsClick,
                     doSearch = doSearch,
                     // KMK -->
                     librarySearch = librarySearch,
@@ -245,7 +332,7 @@ fun MangaInfoBox(
                     usePanoramaCover = usePanoramaCover,
                     topAlignCover = topAlignCover,
                     // KMK <--
-                    onAboutClicked = onAboutClicked,
+                    onTitlePlaced = onTitlePlaced,
                 )
             } else {
                 MangaAndSourceTitlesLarge(
@@ -260,6 +347,7 @@ fun MangaInfoBox(
                     isSourceIncognito = isSourceIncognito,
                     // KMK <--
                     onCoverClick = onCoverClick,
+                    onDetailsClick = onDetailsClick,
                     doSearch = doSearch,
                     // KMK -->
                     librarySearch = librarySearch,
@@ -268,7 +356,6 @@ fun MangaInfoBox(
                     coverRatio = coverRatio,
                     usePanoramaCover = usePanoramaCover,
                     // KMK <--
-                    onAboutClicked = onAboutClicked,
                 )
             }
         }
@@ -302,7 +389,7 @@ fun MangaActionRow(
     val notSkipCompleted = MANGA_NON_COMPLETED !in restrictions || status != MangaStatus.Completed
     val selectedInterval by remember(interval) { mutableIntStateOf(if (interval < 0) -interval else 0) }
     // KMK <--
-    val defaultActionButtonColor = MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
+    val defaultActionButtonColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     // TODO: show something better when using custom interval
     val nextUpdateDays = remember(nextUpdate, selectedInterval, notSkipCompleted) {
@@ -560,6 +647,7 @@ private fun MangaAndSourceTitlesLarge(
     isSourceIncognito: Boolean,
     // KMK <--
     onCoverClick: () -> Unit,
+    onDetailsClick: () -> Unit,
     // KUN -->
     doSearch: (query: String, global: Boolean, titleDerived: Boolean) -> Unit,
     // KUN <--
@@ -570,7 +658,6 @@ private fun MangaAndSourceTitlesLarge(
     coverRatio: MutableFloatState,
     usePanoramaCover: Boolean = false,
     // KMK <--
-    onAboutClicked: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -618,11 +705,11 @@ private fun MangaAndSourceTitlesLarge(
         Spacer(modifier = Modifier.height(16.dp))
         MangaContentInfo(
             title = manga.title,
+            altTitles = manga.altTitles,
+            onAltTitlesClick = onDetailsClick,
             author = manga.author,
             artist = manga.artist,
             status = manga.status,
-            altTitles = manga.altTitles,
-            onAltTitlesClick = onAboutClicked,
             source = source,
             // KMK -->
             sourceName = sourceName,
@@ -654,6 +741,7 @@ private fun MangaAndSourceTitlesSmall(
     isSourceIncognito: Boolean,
     // KMK <--
     onCoverClick: () -> Unit,
+    onDetailsClick: () -> Unit,
     // KUN -->
     doSearch: (query: String, global: Boolean, titleDerived: Boolean) -> Unit,
     // KUN <--
@@ -665,12 +753,14 @@ private fun MangaAndSourceTitlesSmall(
     usePanoramaCover: Boolean = false,
     topAlignCover: Boolean = false,
     // KMK <--
-    onAboutClicked: (() -> Unit)?,
+    onTitlePlaced: (distanceToAppBar: Float) -> Unit,
 ) {
+    val topPadding = 16.dp
+    val topPaddingPx = with(LocalDensity.current) { topPadding.toPx() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = appBarPadding + 16.dp, end = 16.dp),
+            .padding(start = 16.dp, top = appBarPadding + topPadding, end = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = if (topAlignCover) Alignment.Top else Alignment.CenterVertically,
     ) {
@@ -720,15 +810,16 @@ private fun MangaAndSourceTitlesSmall(
             )
         }
         Column(
+            modifier = Modifier.onPlaced { onTitlePlaced(topPaddingPx + it.positionInParent().y) },
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             MangaContentInfo(
                 title = manga.title,
+                altTitles = manga.altTitles,
+                onAltTitlesClick = onDetailsClick,
                 author = manga.author,
                 artist = manga.artist,
                 status = manga.status,
-                altTitles = manga.altTitles,
-                onAltTitlesClick = onAboutClicked,
                 source = source,
                 // KMK -->
                 sourceName = sourceName,
@@ -751,11 +842,11 @@ private fun MangaAndSourceTitlesSmall(
 @Composable
 private fun ColumnScope.MangaContentInfo(
     title: String,
+    altTitles: List<String>,
+    onAltTitlesClick: () -> Unit,
     author: String?,
     artist: String?,
     status: MangaStatus,
-    altTitles: List<String>,
-    onAltTitlesClick: (() -> Unit)?,
     source: Source,
     // KMK -->
     sourceName: String,
@@ -864,37 +955,29 @@ private fun ColumnScope.MangaContentInfo(
         textAlign = textAlign,
     )
 
+    Spacer(modifier = Modifier.height(2.dp))
+
     if (altTitles.isNotEmpty()) {
         Row(
             modifier = Modifier
                 .secondaryItemAlpha()
-                .then(
-                    if (onAltTitlesClick != null) {
-                        Modifier.clickable(onClick = onAltTitlesClick)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .clickableNoIndication(onClick = onAltTitlesClick),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = altTitles.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleSmall,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (onAltTitlesClick != null) {
-                Icon(
-                    imageVector = MaterialSymbols.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            Icon(
+                imageVector = MaterialSymbols.AutoMirroredRounded.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
-
-    Spacer(modifier = Modifier.height(2.dp))
 
     Row(
         modifier = Modifier.secondaryItemAlpha(),
@@ -1023,124 +1106,6 @@ private fun ColumnScope.MangaContentInfo(
             )
         }
     }
-}
-
-@Composable
-fun MangaAboutCard(
-    manga: Manga,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val rating = manga.rating
-    val contentRating = manga.contentRating
-    val originalLanguage = manga.originalLanguage?.takeIf { originalTag ->
-        val entryLanguage = manga.language
-        entryLanguage == null || !isSameLanguage(entryLanguage, originalTag)
-    }
-    Row(
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (rating != null) {
-            RatingStars(fraction = rating.fraction)
-            Text(text = formatRatingScore(rating), style = MaterialTheme.typography.titleSmall)
-        }
-        if (contentRating != null) {
-            Pill(text = stringResource(contentRating.label))
-        }
-        if (rating == null && contentRating == null && originalLanguage == null) {
-            Text(
-                text = stringResource(MR.strings.manga_about),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.secondaryItemAlpha(),
-            )
-        }
-        val showLanguageFirst = rating == null && contentRating == null
-        if (originalLanguage != null && showLanguageFirst) {
-            OriginalLanguageLabel(originalLanguage)
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        if (originalLanguage != null && !showLanguageFirst) {
-            OriginalLanguageLabel(originalLanguage)
-        }
-        Icon(
-            imageVector = MaterialSymbols.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-        )
-    }
-}
-
-@Composable
-private fun OriginalLanguageLabel(tag: String) {
-    Row(
-        modifier = Modifier.secondaryItemAlpha(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MangaInfoIcon(MaterialSymbols.Rounded.Translate)
-        Text(
-            text = languageDisplayName(tag),
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun RatingStars(fraction: Float) {
-    val starColor = MaterialTheme.colorScheme.primary
-    Row {
-        repeat(5) { starIndex ->
-            val exactFill = fraction * 5 - starIndex
-            val filledQuarters = (exactFill * 4)
-                .roundToInt()
-                .coerceIn(0, 4)
-            val fill = filledQuarters / 4f
-            Box {
-                StarIcon(tint = starColor.copy(alpha = 0.25f))
-                if (fill > 0f) {
-                    StarIcon(
-                        tint = starColor,
-                        modifier = Modifier.drawWithContent {
-                            val fillEdge = size.width * (STAR_START + fill * (STAR_END - STAR_START))
-                            clipRect(right = fillEdge) { this@drawWithContent.drawContent() }
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-private const val STAR_START = 140f / 960f
-private const val STAR_END = 820f / 960f
-
-@Composable
-private fun StarIcon(tint: Color, modifier: Modifier = Modifier) {
-    Icon(
-        imageVector = MaterialSymbols.RoundedFilled.Star,
-        contentDescription = null,
-        tint = tint,
-        modifier = modifier.size(18.dp),
-    )
-}
-
-@Composable
-private fun MangaInfoIcon(icon: ImageVector) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .size(16.dp),
-    )
 }
 
 private fun Source.query(): String {
@@ -1287,8 +1252,6 @@ private fun MangaSummary(
         }
     }
 }
-
-private val BannerHeight = 120.dp
 
 private val DefaultTagChipModifier = Modifier.padding(vertical = 4.dp)
 

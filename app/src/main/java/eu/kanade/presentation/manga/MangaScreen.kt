@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -43,10 +44,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -59,9 +63,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
-import androidx.compose.ui.util.fastFilter
 import androidx.compose.ui.util.fastMap
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -71,10 +75,11 @@ import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
 import eu.kanade.presentation.manga.components.ExpandableMangaDescription
-import eu.kanade.presentation.manga.components.MangaAboutCard
 import eu.kanade.presentation.manga.components.MangaActionRow
+import eu.kanade.presentation.manga.components.MangaBanner
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaChapterListItem
+import eu.kanade.presentation.manga.components.MangaDetailsCard
 import eu.kanade.presentation.manga.components.MangaInfoBox
 import eu.kanade.presentation.manga.components.MangaInfoButtons
 import eu.kanade.presentation.manga.components.MangaToolbar
@@ -85,7 +90,9 @@ import eu.kanade.presentation.manga.components.PagePreviews
 import eu.kanade.presentation.manga.components.RelatedMangasRow
 import eu.kanade.presentation.manga.components.SearchMetadataChips
 import eu.kanade.presentation.manga.components.SequelPrequelRow
-import eu.kanade.presentation.util.formatChapterNumber
+import eu.kanade.presentation.manga.components.chapterTitle
+import eu.kanade.presentation.manga.components.hasInfo
+import eu.kanade.presentation.manga.components.languageIfOther
 import eu.kanade.presentation.util.rememberNow
 import eu.kanade.tachiyomi.data.coil.SourceImage
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -105,7 +112,6 @@ import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
 import eu.kanade.tachiyomi.ui.manga.PagePreviewState
-import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import exh.metadata.MetadataUtil
 import exh.source.MERGED_SOURCE_ID
@@ -125,6 +131,7 @@ import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.service.ChapterBookmarks
 import tachiyomi.domain.chapter.service.bookmarkTarget
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -160,6 +167,7 @@ fun MangaScreen(
     chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
     navigateUp: () -> Unit,
     onChapterClicked: (Chapter) -> Unit,
+    onChapterInfoClicked: (ChapterList.Item) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     downloadProgressProvider: (chapterId: Long) -> Int,
     onAddToLibraryClicked: () -> Unit,
@@ -182,12 +190,12 @@ fun MangaScreen(
 
     // For cover dialog
     onCoverClicked: () -> Unit,
+    onDetailsClicked: () -> Unit,
 
     // For top action menu
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
-    onAboutClicked: (() -> Unit)?,
     onEditFetchIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
@@ -207,7 +215,6 @@ fun MangaScreen(
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
-    onChapterInfoClicked: (Chapter) -> Unit,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
     // KNS -->
     chapterVisibilityActions: ChapterVisibilityActions = ChapterVisibilityActions.None,
@@ -254,6 +261,7 @@ fun MangaScreen(
             chapterSwipeEndAction = chapterSwipeEndAction,
             navigateUp = navigateUp,
             onChapterClicked = onChapterClicked,
+            onChapterInfoClicked = onChapterInfoClicked,
             onDownloadChapter = onDownloadChapter,
             downloadProgressProvider = downloadProgressProvider,
             onAddToLibraryClicked = onAddToLibraryClicked,
@@ -270,10 +278,10 @@ fun MangaScreen(
             onContinueReading = onContinueReading,
             onSearch = onSearch,
             onCoverClicked = onCoverClicked,
+            onDetailsClicked = onDetailsClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
-            onAboutClicked = onAboutClicked,
             onEditIntervalClicked = onEditFetchIntervalClicked,
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
@@ -291,7 +299,6 @@ fun MangaScreen(
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
-            onChapterInfoClicked = onChapterInfoClicked,
             onMultiDeleteClicked = onMultiDeleteClicked,
             // KNS -->
             chapterVisibilityActions = chapterVisibilityActions,
@@ -326,6 +333,7 @@ fun MangaScreen(
             nextUpdate = nextUpdate,
             navigateUp = navigateUp,
             onChapterClicked = onChapterClicked,
+            onChapterInfoClicked = onChapterInfoClicked,
             onDownloadChapter = onDownloadChapter,
             downloadProgressProvider = downloadProgressProvider,
             onAddToLibraryClicked = onAddToLibraryClicked,
@@ -342,10 +350,10 @@ fun MangaScreen(
             onContinueReading = onContinueReading,
             onSearch = onSearch,
             onCoverClicked = onCoverClicked,
+            onDetailsClicked = onDetailsClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
-            onAboutClicked = onAboutClicked,
             onEditIntervalClicked = onEditFetchIntervalClicked,
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
@@ -363,7 +371,6 @@ fun MangaScreen(
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
-            onChapterInfoClicked = onChapterInfoClicked,
             onMultiDeleteClicked = onMultiDeleteClicked,
             // KNS -->
             chapterVisibilityActions = chapterVisibilityActions,
@@ -401,6 +408,7 @@ private fun MangaScreenSmallImpl(
     chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
     navigateUp: () -> Unit,
     onChapterClicked: (Chapter) -> Unit,
+    onChapterInfoClicked: (ChapterList.Item) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     downloadProgressProvider: (chapterId: Long) -> Int,
     onAddToLibraryClicked: () -> Unit,
@@ -424,12 +432,12 @@ private fun MangaScreenSmallImpl(
 
     // For cover dialog
     onCoverClicked: () -> Unit,
+    onDetailsClicked: () -> Unit,
 
     // For top action menu
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
-    onAboutClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
@@ -449,7 +457,6 @@ private fun MangaScreenSmallImpl(
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
-    onChapterInfoClicked: (Chapter) -> Unit,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
     // KNS -->
     chapterVisibilityActions: ChapterVisibilityActions = ChapterVisibilityActions.None,
@@ -481,6 +488,9 @@ private fun MangaScreenSmallImpl(
     // KMK <--
 ) {
     val chapterListState = rememberLazyListState()
+    var titleToAppBarDistance by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    var banner by rememberSaveable(state.manga.banner) { mutableStateOf(state.manga.banner) }
+    var statusBarColor by remember(state.manga.banner) { mutableStateOf<Color?>(null) }
 
     val (chapters, listItem, isAnySelected) = remember(state) {
         Triple(
@@ -514,6 +524,10 @@ private fun MangaScreenSmallImpl(
     val fabPosition by uiPreferences.readButtonPosition.collectAsState()
     val readButtonPosition = uiPreferences.readButtonPosition
     // KMK <--
+    val hasScheduled = remember(chapters) {
+        chapters.fastAny { it.chapter.contentAccess is ContentAccess.Scheduled }
+    }
+    val nowState = rememberNow(enabled = hasScheduled)
 
     BackHandler(enabled = isAnySelected) {
         onAllChapterSelected(false)
@@ -524,16 +538,9 @@ private fun MangaScreenSmallImpl(
             val isFirstItemVisible by remember {
                 derivedStateOf { chapterListState.firstVisibleItemIndex == 0 }
             }
-            val isFirstItemScrolled by remember {
-                derivedStateOf { chapterListState.firstVisibleItemScrollOffset > 0 }
-            }
             val titleAlpha by animateFloatAsState(
                 if (!isFirstItemVisible) 1f else 0f,
                 label = "Top Bar Title",
-            )
-            val backgroundAlpha by animateFloatAsState(
-                if (!isFirstItemVisible || isFirstItemScrolled) 1f else 0f,
-                label = "Top Bar Background",
             )
             MangaToolbar(
                 title = state.manga.title,
@@ -567,7 +574,12 @@ private fun MangaScreenSmallImpl(
                 onSelectAll = { onAllChapterSelected(true) },
                 onInvertSelection = { onInvertSelection() },
                 titleAlphaProvider = { titleAlpha },
-                backgroundAlphaProvider = { backgroundAlpha },
+                backgroundAlphaProvider = {
+                    val scrolled = chapterListState.firstVisibleItemScrollOffset
+                    if (isFirstItemVisible) (scrolled / titleToAppBarDistance).coerceAtMost(1f) else 1f
+                },
+                hasBanner = banner != null,
+                statusBarColor = statusBarColor,
                 // KMK -->
                 onPaletteScreenClick = onPaletteScreenClick,
                 // KMK <--
@@ -575,6 +587,7 @@ private fun MangaScreenSmallImpl(
         },
         bottomBar = {
             SharedMangaBottomActionMenu(
+                manga = state.manga,
                 selected = state.selectedChapters,
                 onMultiBookmarkClicked = onMultiBookmarkClicked,
                 onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
@@ -678,6 +691,8 @@ private fun MangaScreenSmallImpl(
                             isTabletUi = false,
                             appBarPadding = topPadding,
                             manga = state.manga,
+                            banner = banner,
+                            onBannerError = { banner = null },
                             source = remember { state.source },
                             sourceName = state.sourceName,
                             isStubSource = remember { state.source is StubSource },
@@ -685,6 +700,7 @@ private fun MangaScreenSmallImpl(
                             isSourceIncognito = produceState(initialValue = false, state.source, state.mergedData) { value = state.isSourceIncognito() }.value,
                             // KMK <--
                             onCoverClick = onCoverClicked,
+                            onDetailsClick = onDetailsClicked,
                             doSearch = onSearch,
                             // KMK -->
                             librarySearch = librarySearch,
@@ -692,7 +708,8 @@ private fun MangaScreenSmallImpl(
                             onCoverLoaded = onCoverLoaded,
                             coverRatio = coverRatio,
                             // KMK <--
-                            onAboutClicked = onAboutClicked,
+                            onTitlePlaced = { titleToAppBarDistance = it },
+                            onBannerLoad = { statusBarColor = it },
                         )
                     }
 
@@ -738,16 +755,11 @@ private fun MangaScreenSmallImpl(
                         }
                     }
                     // SY <--
-                    if (onAboutClicked != null) {
-                        item(
-                            key = MangaScreenItem.ABOUT_CARD,
-                            contentType = MangaScreenItem.ABOUT_CARD,
-                        ) {
-                            MangaAboutCard(
-                                manga = state.manga,
-                                onClick = onAboutClicked,
-                            )
-                        }
+                    item(
+                        key = MangaScreenItem.DETAILS_CARD,
+                        contentType = MangaScreenItem.DETAILS_CARD,
+                    ) {
+                        MangaDetailsCard(manga = state.manga, onClick = onDetailsClicked)
                     }
 
                     item(
@@ -863,7 +875,7 @@ private fun MangaScreenSmallImpl(
                         ChapterHeader(
                             enabled = !isAnySelected,
                             chapterCount = chapters.size,
-                            missingChapterCount = state.missingChapterCount,
+                            missingCounts = state.missingCounts,
                             onClick = onFilterClicked,
                             // KNS -->
                             onLongClick = onFilterLongClicked,
@@ -882,13 +894,14 @@ private fun MangaScreenSmallImpl(
                         alwaysShowReadingProgress = state.alwaysShowReadingProgress,
                         // SY <--
                         onChapterClicked = onChapterClicked,
+                        onChapterInfoClicked = onChapterInfoClicked,
                         onDownloadChapter = onDownloadChapter,
                         downloadProgressProvider = downloadProgressProvider,
                         onChapterSelected = onChapterSelected,
                         onChapterSwipe = onChapterSwipe,
+                        nowProvider = { nowState.value },
+                        showThumbnails = state.showChapterThumbnails,
                         thumbnailRatio = state.chapterThumbnailRatio,
-                        showLanguage = state.showChapterLanguage,
-                        onChapterInfoClicked = onChapterInfoClicked,
                     )
                 }
             }
@@ -905,6 +918,7 @@ private fun MangaScreenLargeImpl(
     chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
     navigateUp: () -> Unit,
     onChapterClicked: (Chapter) -> Unit,
+    onChapterInfoClicked: (ChapterList.Item) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     downloadProgressProvider: (chapterId: Long) -> Int,
     onAddToLibraryClicked: () -> Unit,
@@ -928,12 +942,12 @@ private fun MangaScreenLargeImpl(
 
     // For cover dialog
     onCoverClicked: () -> Unit,
+    onDetailsClicked: () -> Unit,
 
     // For top action menu
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
-    onAboutClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
@@ -953,7 +967,6 @@ private fun MangaScreenLargeImpl(
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
-    onChapterInfoClicked: (Chapter) -> Unit,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
     // KNS -->
     chapterVisibilityActions: ChapterVisibilityActions = ChapterVisibilityActions.None,
@@ -1022,6 +1035,20 @@ private fun MangaScreenLargeImpl(
         remember(listItem) { listItem.map { item -> (item as? ChapterList.Item)?.let { "${it.id}" } } },
     )
     // KNS <--
+    val hasScheduled = remember(chapters) {
+        chapters.fastAny { it.chapter.contentAccess is ContentAccess.Scheduled }
+    }
+    val nowState = rememberNow(enabled = hasScheduled)
+    val detailsScrollState = rememberScrollState()
+    var banner by rememberSaveable(state.manga.banner) { mutableStateOf(state.manga.banner) }
+    var statusBarColor by remember(state.manga.banner) { mutableStateOf<Color?>(null) }
+    val bannerVisibility by animateFloatAsState(if (banner != null) 1f else 0f, label = "Banner")
+    val solidToolbarDistance = with(density) { 24.dp.toPx() }
+    val toolbarAlpha = {
+        val scrolled = maxOf(detailsScrollState.value, chapterListState.firstVisibleItemScrollOffset)
+        val isTransparent = chapterListState.firstVisibleItemIndex == 0 && scrolled < solidToolbarDistance
+        if (isTransparent) 1f - bannerVisibility * (1f - scrolled / solidToolbarDistance) else 1f
+    }
 
     BackHandler(enabled = isAnySelected) {
         onAllChapterSelected(false)
@@ -1061,8 +1088,10 @@ private fun MangaScreenLargeImpl(
                 actionModeCounter = state.selectedChapters.size,
                 onSelectAll = { onAllChapterSelected(true) },
                 onInvertSelection = { onInvertSelection() },
-                titleAlphaProvider = { 1f },
-                backgroundAlphaProvider = { 1f },
+                titleAlphaProvider = toolbarAlpha,
+                backgroundAlphaProvider = toolbarAlpha,
+                hasBanner = banner != null,
+                statusBarColor = statusBarColor,
                 // KMK -->
                 onPaletteScreenClick = onPaletteScreenClick,
                 // KMK <--
@@ -1072,6 +1101,7 @@ private fun MangaScreenLargeImpl(
             // Aligned by its own modifier: a wrapper would always be laid out, and the scaffold then drops the
             // navigation bar inset under the FAB
             SharedMangaBottomActionMenu(
+                manga = state.manga,
                 selected = state.selectedChapters,
                 onMultiBookmarkClicked = onMultiBookmarkClicked,
                 onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
@@ -1157,6 +1187,16 @@ private fun MangaScreenLargeImpl(
                 end = insetPadding.calculateEndPadding(layoutDirection),
             ),
         ) {
+            banner?.let {
+                MangaBanner(
+                    image = SourceImage(state.manga.source, it),
+                    onLoad = { color -> statusBarColor = color },
+                    onError = { banner = null },
+                    modifier = Modifier
+                        .height(contentPadding.calculateTopPadding() + 32.dp)
+                        .graphicsLayer { alpha = 1f - toolbarAlpha() },
+                )
+            }
             TwoPanelBox(
                 modifier = Modifier.padding(
                     start = contentPadding.calculateStartPadding(layoutDirection),
@@ -1165,13 +1205,15 @@ private fun MangaScreenLargeImpl(
                 startContent = {
                     Column(
                         modifier = Modifier
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(detailsScrollState)
                             .padding(bottom = contentPadding.calculateBottomPadding()),
                     ) {
                         MangaInfoBox(
                             isTabletUi = true,
                             appBarPadding = contentPadding.calculateTopPadding(),
                             manga = state.manga,
+                            banner = banner,
+                            onBannerError = { banner = null },
                             source = remember { state.source },
                             sourceName = state.sourceName,
                             isStubSource = remember { state.source is StubSource },
@@ -1179,6 +1221,7 @@ private fun MangaScreenLargeImpl(
                             isSourceIncognito = produceState(initialValue = false, state.source, state.mergedData) { value = state.isSourceIncognito() }.value,
                             // KMK <--
                             onCoverClick = onCoverClicked,
+                            onDetailsClick = onDetailsClicked,
                             doSearch = onSearch,
                             // KMK -->
                             librarySearch = librarySearch,
@@ -1186,7 +1229,6 @@ private fun MangaScreenLargeImpl(
                             onCoverLoaded = onCoverLoaded,
                             coverRatio = coverRatio,
                             // KMK <--
-                            onAboutClicked = onAboutClicked,
                         )
                         MangaActionRow(
                             favorite = state.manga.favorite,
@@ -1217,12 +1259,7 @@ private fun MangaScreenLargeImpl(
                             // KUN <--
                         }
                         // SY <--
-                        if (onAboutClicked != null) {
-                            MangaAboutCard(
-                                manga = state.manga,
-                                onClick = onAboutClicked,
-                            )
-                        }
+                        MangaDetailsCard(manga = state.manga, onClick = onDetailsClicked)
                         ExpandableMangaDescription(
                             defaultExpandState = true,
                             description = state.manga.description,
@@ -1332,7 +1369,7 @@ private fun MangaScreenLargeImpl(
                                 ChapterHeader(
                                     enabled = !isAnySelected,
                                     chapterCount = chapters.size,
-                                    missingChapterCount = state.missingChapterCount,
+                                    missingCounts = state.missingCounts,
                                     onClick = onFilterButtonClicked,
                                     // KNS -->
                                     onLongClick = onFilterLongClicked,
@@ -1351,13 +1388,14 @@ private fun MangaScreenLargeImpl(
                                 alwaysShowReadingProgress = state.alwaysShowReadingProgress,
                                 // SY <--
                                 onChapterClicked = onChapterClicked,
+                                onChapterInfoClicked = onChapterInfoClicked,
                                 onDownloadChapter = onDownloadChapter,
                                 downloadProgressProvider = downloadProgressProvider,
                                 onChapterSelected = onChapterSelected,
                                 onChapterSwipe = onChapterSwipe,
+                                nowProvider = { nowState.value },
+                                showThumbnails = state.showChapterThumbnails,
                                 thumbnailRatio = state.chapterThumbnailRatio,
-                                showLanguage = state.showChapterLanguage,
-                                onChapterInfoClicked = onChapterInfoClicked,
                             )
                         }
                     }
@@ -1369,11 +1407,12 @@ private fun MangaScreenLargeImpl(
 
 @Composable
 private fun SharedMangaBottomActionMenu(
+    manga: Manga,
     selected: List<ChapterList.Item>,
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
-    onChapterInfoClicked: (Chapter) -> Unit,
+    onChapterInfoClicked: (ChapterList.Item) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
     // KNS -->
@@ -1382,14 +1421,9 @@ private fun SharedMangaBottomActionMenu(
     fillFraction: Float,
     modifier: Modifier = Modifier,
 ) {
-    val now = Clock.System.now()
-    val readableSelected = selected.fastFilter { it.isReadableAt(now) }
     MangaBottomActionMenu(
         visible = selected.isNotEmpty(),
         modifier = modifier.fillMaxWidth(fillFraction),
-        onInfoClicked = {
-            onChapterInfoClicked(selected[0].chapter)
-        }.takeIf { selected.size == 1 },
         onBookmarkClicked = {
             onMultiBookmarkClicked.invoke(selected.fastMap { it.chapter }, true)
         }.takeIf { selected.fastAny { !it.chapter.bookmark } },
@@ -1405,10 +1439,13 @@ private fun SharedMangaBottomActionMenu(
         onMarkPreviousAsReadClicked = {
             onMarkPreviousAsReadClicked(selected[0].chapter)
         }.takeIf { selected.size == 1 },
+        onInfoClicked = {
+            onChapterInfoClicked(selected[0])
+        }.takeIf { selected.singleOrNull()?.chapter?.hasInfo(manga) == true },
         onDownloadClicked = {
-            onDownloadChapter!!(readableSelected, ChapterDownloadAction.START)
+            onDownloadChapter!!(selected.toList(), ChapterDownloadAction.START)
         }.takeIf {
-            onDownloadChapter != null && readableSelected.fastAny { it.downloadState != Download.State.DOWNLOADED }
+            onDownloadChapter != null && selected.fastAny { it.downloadState != Download.State.DOWNLOADED }
         },
         onDeleteClicked = {
             onMultiDeleteClicked(selected.fastMap { it.chapter })
@@ -1441,13 +1478,14 @@ private fun LazyListScope.sharedChapterItems(
     alwaysShowReadingProgress: Boolean,
     // SY <--
     onChapterClicked: (Chapter) -> Unit,
+    onChapterInfoClicked: (ChapterList.Item) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     downloadProgressProvider: (chapterId: Long) -> Int,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
+    nowProvider: () -> Instant,
+    showThumbnails: Boolean,
     thumbnailRatio: Float,
-    showLanguage: Boolean,
-    onChapterInfoClicked: (Chapter) -> Unit,
 ) {
     items(
         items = chapters,
@@ -1465,19 +1503,12 @@ private fun LazyListScope.sharedChapterItems(
 
         when (item) {
             is ChapterList.MissingCount -> {
-                MissingChapterCountListItem(count = item.count)
+                MissingChapterCountListItem(count = item.count, isVolume = item.isVolume)
             }
             is ChapterList.Item -> {
-                val now by rememberNow()
+                val now = nowProvider()
                 MangaChapterListItem(
-                    title = if (manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
-                        stringResource(
-                            MR.strings.display_mode_chapter,
-                            formatChapterNumber(item.chapter.chapterNumber),
-                        )
-                    } else {
-                        item.chapter.name
-                    },
+                    title = chapterTitle(item.chapter, manga),
                     date = item.chapter.dateUpload
                         ?.let {
                             // SY -->
@@ -1510,22 +1541,14 @@ private fun LazyListScope.sharedChapterItems(
                     // SY -->
                     sourceName = item.sourceName,
                     // SY <--
-                    language = item.chapter.language
-                        ?.takeIf { showLanguage }
-                        ?.let { LocaleHelper.getShortDisplayName(it, uppercase = true) },
-                    // KNS -->
+                    language = item.chapter.languageIfOther(manga),
                     contentAccess = item.chapter.contentAccess,
                     now = now,
-                    // KNS <--
+                    // KNS -->
                     hasMusic = item.chapter.hasMusic,
-                    stats = item.chapter.stats.takeIf { manga.showChapterStats },
-                    thumbnail = if (manga.showChapterThumbnail) {
-                        item.chapter.thumbnail
-                            ?.let { SourceImage(manga.source, it.url) }
-                            ?: manga.asMangaCover()
-                    } else {
-                        null
-                    },
+                    // KNS <--
+                    thumbnail = item.chapter.thumbnail?.let { SourceImage(manga.source, it.url) },
+                    cover = if (showThumbnails) manga.asMangaCover() else null,
                     thumbnailRatio = thumbnailRatio,
                     read = item.chapter.read,
                     readable = item.isReadableAt(now),
@@ -1551,8 +1574,7 @@ private fun LazyListScope.sharedChapterItems(
                             isAnyChapterSelected = isAnyChapterSelected,
                             onToggleSelection = { onChapterSelected(item, !item.selected, false) },
                             onChapterClicked = onChapterClicked,
-                            onUnreadableChapterClicked = onChapterInfoClicked,
-                            readable = item.isReadableAt(now),
+                            onChapterInfoClicked = onChapterInfoClicked,
                         )
                     },
                     onDownloadClick = if (onDownloadChapter != null) {
@@ -1574,14 +1596,13 @@ private fun onChapterItemClick(
     isAnyChapterSelected: Boolean,
     onToggleSelection: (Boolean) -> Unit,
     onChapterClicked: (Chapter) -> Unit,
-    onUnreadableChapterClicked: (Chapter) -> Unit,
-    readable: Boolean,
+    onChapterInfoClicked: (ChapterList.Item) -> Unit,
 ) {
     when {
         chapterItem.selected -> onToggleSelection(false)
         isAnyChapterSelected -> onToggleSelection(true)
-        !readable -> onUnreadableChapterClicked(chapterItem.chapter)
-        else -> onChapterClicked(chapterItem.chapter)
+        chapterItem.isReadableAt() -> onChapterClicked(chapterItem.chapter)
+        else -> onChapterInfoClicked(chapterItem)
     }
 }
 

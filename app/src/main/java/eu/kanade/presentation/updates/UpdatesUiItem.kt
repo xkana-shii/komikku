@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -42,19 +43,23 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import eu.kanade.presentation.manga.components.ChapterAccessMark
+import eu.kanade.presentation.manga.components.ChapterAccessLabel
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadIndicator
+import eu.kanade.presentation.manga.components.ChapterLanguageLabel
 import eu.kanade.presentation.manga.components.DotSeparatorText
+import eu.kanade.presentation.manga.components.LOCKED_ALPHA
+import eu.kanade.presentation.manga.components.LockedImageFilter
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.manga.components.MangaCoverHide
+import eu.kanade.presentation.manga.components.READ_IMAGE_ALPHA
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
+import eu.kanade.presentation.manga.components.UnreadDot
 import eu.kanade.presentation.manga.components.bookmarkColorOf
 import eu.kanade.presentation.manga.components.getSwipeAction
 import eu.kanade.presentation.manga.components.swipeActionThreshold
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.presentation.util.relativeTimeSpanString
-import eu.kanade.presentation.util.rememberNow
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
@@ -65,7 +70,6 @@ import me.saket.swipe.SwipeableActionsBox
 import mihon.feature.upcoming.DateHeading
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
-import mihon.icons.materialsymbols.roundedfilled.Circle
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.i18n.MR
@@ -107,6 +111,7 @@ internal fun UpdatesLastUpdatedHeader(
 
 internal fun LazyListScope.updatesUiItems(
     uiModels: List<UpdatesUiModel>,
+    now: Instant,
     // KMK -->
     expandedState: Set<String>,
     collapseToggle: (key: String) -> Unit,
@@ -119,7 +124,7 @@ internal fun LazyListScope.updatesUiItems(
     onUpdateSelected: (UpdatesItem, /* KMK --> */ UpdateSelectionOptions /* KMK <-- */) -> Unit,
     onClickCover: (UpdatesItem) -> Unit,
     onClickUpdate: (UpdatesItem) -> Unit,
-    onClickUnreadableUpdate: (UpdatesItem) -> Unit,
+    onShowChapterInfo: (UpdatesItem) -> Unit,
     onDownloadChapter: (List<UpdatesItem>, ChapterDownloadAction) -> Unit,
     // KMK -->
     updateSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
@@ -155,9 +160,6 @@ internal fun LazyListScope.updatesUiItems(
             }
             is UpdatesUiModel.Item -> {
                 val updatesItem = item.item
-                // KNS -->
-                val now by rememberNow()
-                // KNS <--
                 // KMK -->
                 val isLeader = item is UpdatesUiModel.Leader
                 val isExpanded = expandedState.contains(updatesItem.update.groupByDateAndManga())
@@ -169,8 +171,7 @@ internal fun LazyListScope.updatesUiItems(
                 ) {
                     // KMK <--
                     // KNS -->
-                    val readable = updatesItem.downloadStateProvider() == Download.State.DOWNLOADED ||
-                        !updatesItem.update.contentAccess.isLockedAt(now)
+                    val readable = updatesItem.isReadableAt(now)
                     // KNS <--
                     UpdatesUiItem(
                         modifier = Modifier.animateItemFastScroll(),
@@ -221,7 +222,7 @@ internal fun LazyListScope.updatesUiItems(
                                     // KMK <--
                                 )
                                 // KNS -->
-                                !readable -> onClickUnreadableUpdate(updatesItem)
+                                !updatesItem.isReadableAt() -> onShowChapterInfo(updatesItem)
                                 // KNS <--
                                 else -> onClickUpdate(updatesItem)
                             }
@@ -281,7 +282,11 @@ private fun UpdatesUiItem(
     // KMK <--
 ) {
     val haptic = LocalHapticFeedback.current
-    val textAlpha = if (update.read) DISABLED_ALPHA else 1f
+    val textAlpha = when {
+        update.read -> DISABLED_ALPHA
+        !readable -> LOCKED_ALPHA
+        else -> 1f
+    }
 
     // KMK -->
     val swipeBackground = MaterialTheme.colorScheme.primaryContainer
@@ -413,16 +418,7 @@ private fun UpdatesUiItem(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     var textHeight by remember { mutableIntStateOf(0) }
-                    if (!update.read) {
-                        Icon(
-                            imageVector = MaterialSymbols.RoundedFilled.Circle,
-                            contentDescription = stringResource(MR.strings.unread),
-                            modifier = Modifier
-                                .height(8.dp)
-                                .padding(end = 4.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                    if (!update.read) UnreadDot(readable = readable)
                     if (update.bookmark) {
                         Icon(
                             imageVector = MaterialSymbols.RoundedFilled.Bookmark,
@@ -435,16 +431,18 @@ private fun UpdatesUiItem(
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                     }
-                    // KNS -->
-                    ChapterAccessMark(
+                    val labelModifier = Modifier
+                        .padding(end = 4.dp)
+                        .then(if (update.read) Modifier.alpha(DISABLED_ALPHA) else Modifier)
+                    ChapterAccessLabel(
                         contentAccess = update.contentAccess,
                         now = now,
-                        modifier = Modifier
-                            .padding(end = 2.dp)
-                            .sizeIn(maxHeight = with(LocalDensity.current) { textHeight.toDp() - 2.dp }),
-                        tint = LocalContentColor.current.copy(alpha = textAlpha),
+                        isShort = true,
+                        modifier = labelModifier,
                     )
-                    // KNS <--
+                    update.chapterLanguage?.let {
+                        ChapterLanguageLabel(language = it, modifier = labelModifier)
+                    }
                     Text(
                         text = update.chapterName,
                         maxLines = 1,
@@ -475,8 +473,7 @@ private fun UpdatesUiItem(
                 )
             }
             // KMK <--
-            // KNS -->
-            if (readable) {
+            if (readable || downloadStateProvider() != Download.State.NOT_DOWNLOADED) {
                 ChapterDownloadIndicator(
                     enabled = onDownloadChapter != null,
                     modifier = Modifier.padding(start = 4.dp),
@@ -492,7 +489,6 @@ private fun UpdatesUiItem(
                         .size(IconButtonTokens.StateLayerSize),
                 )
             }
-            // KNS <--
         }
     }
 }

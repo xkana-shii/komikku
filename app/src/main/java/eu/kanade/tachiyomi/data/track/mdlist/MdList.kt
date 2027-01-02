@@ -77,7 +77,7 @@ class MdList(
 
     override fun displayScore(track: DomainTrack) = track.score.toInt().toString()
 
-    override suspend fun update(track: Track, didReadChapter: Boolean): Track {
+    override suspend fun update(track: Track): Track {
         return withIOContext {
             val mdex = mdex() ?: throw MangaDexNotFoundException()
 

@@ -10,6 +10,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import mihon.core.common.MangaOrdinal
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import tachiyomi.data.backup.RestoreRepositoryImpl
@@ -232,7 +233,7 @@ class RestoreRepositoryForkStateTest {
     private fun chapter(url: String, bookmark: Boolean, color: Int, version: Long) = Chapter.create().copy(
         url = url,
         name = url,
-        number = "1",
+        number = MangaOrdinal.parse("1"),
         bookmark = bookmark,
         bookmarkColor = color,
         version = version,

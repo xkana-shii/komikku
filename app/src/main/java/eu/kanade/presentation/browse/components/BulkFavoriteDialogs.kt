@@ -159,6 +159,7 @@ private fun AddDuplicateMangaDialog(
     // KUN <--
 
     DuplicateMangaDialog(
+        manga = dialog.manga,
         duplicates = dialog.duplicates,
         onDismissRequest = onDismiss,
         onConfirm = {
@@ -226,6 +227,7 @@ private fun BulkAllowDuplicateDialog(
     // KUN <--
 ) {
     DuplicateMangaDialog(
+        manga = dialog.manga,
         duplicates = dialog.duplicates,
         onDismissRequest = onDismiss,
         onConfirm = { addFavorite(dialog.currentIdx + 1) },

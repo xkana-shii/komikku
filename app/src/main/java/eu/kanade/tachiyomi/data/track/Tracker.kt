@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track
 import androidx.annotation.CallSuper
 import androidx.annotation.DrawableRes
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.domain.track.model.SeriesEnd
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
@@ -30,10 +31,18 @@ interface Tracker {
 
     fun toTrackDate(instant: Instant): TrackDate
 
+    val supportsVolumes: Boolean
+
+    val supportsFractionalVolumes: Boolean
+
+    val supportsFractionalChapters: Boolean
+
     val supportsPrivateTracking: Boolean
 
     @DrawableRes
     fun getLogo(): Int
+
+    fun mangaUrl(remoteId: String): String? = null
 
     fun getStatusList(): List<Long>
 
@@ -54,7 +63,7 @@ interface Tracker {
 
     fun displayScore(track: DomainTrack): String
 
-    suspend fun update(track: Track, didReadChapter: Boolean = false): Track
+    suspend fun update(track: Track): Track
 
     suspend fun bind(track: Track, hasReadChapters: Boolean = false): Track
 
@@ -92,7 +101,11 @@ interface Tracker {
 
     suspend fun setRemoteStatus(track: Track, status: Long)
 
-    suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int): /* KMK --> */ Track /* KMK <-- */
+    suspend fun setRemoteProgress(
+        track: Track,
+        volumeNumber: Int? = null,
+        chapterNumber: Int? = null,
+    ): /* KMK --> */ Track /* KMK <-- */
 
     suspend fun setRemoteScore(track: Track, scoreString: String)
 
@@ -103,6 +116,13 @@ interface Tracker {
     suspend fun setRemotePrivate(track: Track, private: Boolean)
 
     // KNS -->
+    /**
+     * Whether the progress of [track] is the end of the series. [reachesTotal] says that it is the stored chapter or
+     * volume count, which is all most trackers know.
+     */
+    suspend fun checkSeriesEnd(track: DomainTrack, reachesTotal: Boolean): SeriesEnd =
+        SeriesEnd(reachesTotal, track.totalChapters)
+
     /** Whether [getMangaMetadata] is implemented, which the metadata editor's autofill requires. */
     val supportsMangaMetadata: Boolean
         get() = false

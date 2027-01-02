@@ -479,16 +479,15 @@ class MangaRepositoryImpl(
 
     override suspend fun setIncludedLanguages(mangaId: Long, includedLanguages: Set<String>) {
         database.transaction {
+            // KNS -->
             val current = database.included_languageQueries
                 .getIncludedLanguagesByMangaId(mangaId)
                 .awaitAsList()
                 .toSet()
-            includedLanguages.minus(current).forEach { language ->
+            // KNS <--
+            database.included_languageQueries.deleteByMangaId(mangaId)
+            includedLanguages.forEach { language ->
                 database.included_languageQueries.insert(mangaId, language)
-            }
-            val toRemove = current.minus(includedLanguages)
-            if (toRemove.isNotEmpty()) {
-                database.included_languageQueries.remove(mangaId, toRemove)
             }
             // KNS --> kept in a child table like the excluded scanlators, so sync only sees a bumped manga
             if (current != includedLanguages) {

@@ -12,6 +12,7 @@ import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
 import tachiyomi.domain.track.model.TrackDate
 import kotlin.math.abs
+import kotlin.math.floor
 
 // KNS -->
 /**
@@ -81,7 +82,7 @@ class PreferredTrackerSync(
             val current = refresh()
             val edited = PreferredTrackerReconciler.reconcile(source, sourceTrack, service, current, allowProgressDecrease)
                 ?: return@trackerBatch
-            update(edited, didReadChapter = false)
+            update(edited)
         }
         return Outcome(
             preferredTrackerId = preferredId,
@@ -117,11 +118,22 @@ internal object PreferredTrackerReconciler {
             ?.let { edited = edited.copy(status = it) }
 
         // Chapters read: the preferred tracker's value, but lowered only when allowed
-        val progress = sourceTrack.lastChapterRead
-        if (progress.isFinite() && progress >= 0 && abs(edited.lastChapterRead - progress) > PROGRESS_TOLERANCE) {
-            if (progress > edited.lastChapterRead || allowProgressDecrease) {
-                edited = edited.copy(lastChapterRead = progress)
-            }
+        nextProgress(
+            progress = sourceTrack.lastReadChapter,
+            own = edited.lastReadChapter,
+            keepsFractions = source.supportsFractionalChapters && destination.supportsFractionalChapters,
+            allowDecrease = allowProgressDecrease,
+        )?.let { edited = edited.copy(lastReadChapter = it) }
+
+        // Volumes read: the same, between trackers that count them. Entries tracked before the app counted volumes
+        // have none, so none on the preferred tracker never clears them elsewhere.
+        if (source.supportsVolumes && destination.supportsVolumes && sourceTrack.lastReadVolume > 0) {
+            nextProgress(
+                progress = sourceTrack.lastReadVolume,
+                own = edited.lastReadVolume,
+                keepsFractions = source.supportsFractionalVolumes && destination.supportsFractionalVolumes,
+                allowDecrease = allowProgressDecrease,
+            )?.let { edited = edited.copy(lastReadVolume = it) }
         }
 
         // Score: through the ten-point scale to the closest score the destination offers. An unscored preferred
@@ -155,6 +167,14 @@ internal object PreferredTrackerReconciler {
         }
 
         return edited.takeIf { it != destinationTrack }
+    }
+
+    /** What [own] becomes to match [progress], or null when it already does or may not be lowered. */
+    private fun nextProgress(progress: Double, own: Double, keepsFractions: Boolean, allowDecrease: Boolean): Double? {
+        if (!progress.isFinite() || progress < 0 || abs(own - progress) <= PROGRESS_TOLERANCE) return null
+        // A tracker that only keeps whole numbers returns 10 for 10.5: that is not a difference to send again
+        if (!keepsFractions && floor(own) == floor(progress)) return null
+        return progress.takeIf { it > own || allowDecrease }
     }
 
     internal fun sameDay(

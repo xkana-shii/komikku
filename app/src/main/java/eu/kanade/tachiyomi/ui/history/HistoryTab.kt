@@ -19,7 +19,6 @@ import eu.kanade.presentation.history.components.HistoryDeleteAllDialog
 import eu.kanade.presentation.history.components.HistoryDeleteDialog
 import eu.kanade.presentation.history.components.HistoryFilterDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
-import eu.kanade.presentation.manga.components.ChapterInfoSheet
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
@@ -101,6 +100,7 @@ fun HistoryTab() {
         }
         is HistoryViewModel.Dialog.DuplicateManga -> {
             DuplicateMangaDialog(
+                manga = dialog.manga,
                 duplicates = dialog.duplicates,
                 onDismissRequest = onDismissRequest,
                 onConfirm = { viewModel.addFavorite(dialog.manga) },
@@ -146,13 +146,6 @@ fun HistoryTab() {
             )
         }
         // KMK <--
-        is HistoryViewModel.Dialog.ChapterInfo -> {
-            ChapterInfoSheet(
-                chapter = dialog.chapter,
-                source = dialog.source,
-                onDismissRequest = onDismissRequest,
-            )
-        }
         null -> {}
     }
 

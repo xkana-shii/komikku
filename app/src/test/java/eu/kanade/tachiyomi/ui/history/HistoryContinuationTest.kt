@@ -8,6 +8,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import mihon.core.common.MangaOrdinal
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ContentAccess
@@ -26,7 +27,7 @@ class HistoryContinuationTest {
     }
     private val downloadedChapterIds = mutableSetOf<Long>()
     private val downloadManager = mockk<DownloadManager> {
-        every { isChapterReadable(any(), any(), any()) } answers {
+        every { isChapterReadable(any(), any()) } answers {
             val chapter = firstArg<Chapter>()
             // Downloads are looked up under the chapter's own entry
             chapter.id in downloadedChapterIds && secondArg<Manga>().id == chapter.mangaId
@@ -107,7 +108,9 @@ class HistoryContinuationTest {
         chapterId = chapterId,
         mangaId = mangaId,
         ogTitle = "M",
-        chapterNumber = 1.0,
+        chapterVolume = null,
+        chapterNumber = MangaOrdinal.of(1.0),
+        chapterLanguage = null,
         read = read,
         lastPageRead = 0,
         totalCountCalculated = 10,

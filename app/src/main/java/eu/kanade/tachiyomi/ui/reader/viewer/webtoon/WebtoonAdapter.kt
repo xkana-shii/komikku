@@ -6,8 +6,10 @@ import androidx.annotation.ColorInt
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
+import eu.kanade.tachiyomi.ui.reader.model.LockedPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderLockedPageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.util.system.createReaderThemeContext
 
@@ -60,6 +62,7 @@ class WebtoonAdapter(
      */
     override fun getItemViewType(position: Int): Int {
         return when (val item = items[position]) {
+            is LockedPage -> LOCKED_PAGE_VIEW
             is ReaderPage -> PAGE_VIEW
             is ChapterTransition -> TRANSITION_VIEW
             else -> error("Unknown view type for ${item.javaClass}")
@@ -92,6 +95,10 @@ class WebtoonAdapter(
                     // KMK <--
                 )
             }
+            LOCKED_PAGE_VIEW -> {
+                val view = ReaderLockedPageView(readerThemedContext, viewer.activity)
+                WebtoonLockedPageHolder(view, viewer)
+            }
             else -> error("Unknown view type")
         }
     }
@@ -104,6 +111,7 @@ class WebtoonAdapter(
         when (holder) {
             is WebtoonPageHolder -> holder.bind(item as ReaderPage)
             is WebtoonTransitionHolder -> holder.bind(item as ChapterTransition)
+            is WebtoonLockedPageHolder -> holder.bind(item as LockedPage)
         }
     }
 
@@ -167,3 +175,5 @@ private const val PAGE_VIEW = 0
  * View holder type of a chapter transition view.
  */
 private const val TRANSITION_VIEW = 1
+
+private const val LOCKED_PAGE_VIEW = 2

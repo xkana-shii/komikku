@@ -4,6 +4,7 @@ import androidx.annotation.ColorInt
 import androidx.compose.ui.graphics.vector.ImageVector
 import ca.mpreg.webgpuviewer.renderer.WebGpuRenderer
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
@@ -22,9 +23,10 @@ import mihon.icons.custommaterialsymbols.rounded.ReaderLongStripGaps
 import mihon.icons.custommaterialsymbols.rounded.ReaderRightToLeft
 import mihon.icons.custommaterialsymbols.rounded.ReaderVertical
 import mihon.icons.materialsymbols.MaterialSymbols
-import mihon.icons.materialsymbols.rounded.AutoMode
+import mihon.icons.materialsymbols.rounded.Autorenew
 import mihon.icons.materialsymbols.rounded.MobileGear
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.PreferredReadingMode
 import tachiyomi.i18n.MR
 
@@ -36,9 +38,7 @@ enum class ReadingMode(
     val type: ViewerType? = null,
 ) {
     DEFAULT(MR.strings.label_default, MaterialSymbols.Rounded.MobileGear, 0x00000000),
-
-    /** The mode the source suggests for the entry, else the default. */
-    AUTO(MR.strings.label_auto, MaterialSymbols.Rounded.AutoMode, 0x00000006),
+    AUTO(MR.strings.label_auto, MaterialSymbols.Rounded.Autorenew, 0x00000006),
     LEFT_TO_RIGHT(
         MR.strings.left_to_right_viewer,
         CustomMaterialSymbols.Rounded.ReaderLeftToRight,
@@ -81,33 +81,40 @@ enum class ReadingMode(
 
         fun fromPreference(preference: Int?): ReadingMode = entries.find { it.flagValue == preference } ?: DEFAULT
 
-        /** The mode the viewer uses, with [DEFAULT] and [AUTO] resolved. */
+        fun of(manga: Manga?, default: Int): ReadingMode {
+            return fromPreference(manga?.readingMode?.toInt())
+                .takeIf { it != DEFAULT }
+                ?: fromPreference(default)
+        }
+
         fun resolve(
-            mangaMode: Int?,
-            defaultMode: Int,
-            sourceMode: PreferredReadingMode?,
+            manga: Manga?,
+            default: Int,
             // KNS -->
-            /** What TachiyomiSY's auto webtoon mode guesses from the tags; a source's suggestion is preferred. */
+            /**
+             * What TachiyomiSY's auto webtoon mode guesses from the tags. A source's suggestion is preferred, and a
+             * mode picked for the entry always wins.
+             */
             tagMode: Int? = null,
             // KNS <--
         ): ReadingMode {
-            val sourceReadingMode = when (sourceMode) {
+            val readingMode = of(manga, default)
+            // KNS -->
+            val tagReadingMode = tagMode?.let(::fromPreference)
+            val isPicked = fromPreference(manga?.readingMode?.toInt()) != DEFAULT
+            if (readingMode != AUTO && !isPicked && tagReadingMode != null) return tagReadingMode
+            // KNS <--
+            if (readingMode != AUTO) return readingMode
+            return when (manga?.preferredReadingMode) {
                 PreferredReadingMode.RightToLeft -> RIGHT_TO_LEFT
                 PreferredReadingMode.LeftToRight -> LEFT_TO_RIGHT
                 PreferredReadingMode.LongStrip -> WEBTOON
-                null -> null
-            }
-            // KNS -->
-            val tagReadingMode = tagMode?.let(::fromPreference)
-            // KNS <--
-            val defaultReadingMode = when (val mode = fromPreference(defaultMode)) {
-                DEFAULT, AUTO -> sourceReadingMode ?: tagReadingMode ?: RIGHT_TO_LEFT
-                else -> tagReadingMode ?: mode
-            }
-            return when (val mode = fromPreference(mangaMode)) {
-                DEFAULT -> defaultReadingMode
-                AUTO -> sourceReadingMode ?: defaultReadingMode
-                else -> mode
+                // KNS --> the tags
+                null ->
+                    tagReadingMode
+                        // KNS <--
+                        ?: fromPreference(default).takeIf { it != AUTO }
+                        ?: RIGHT_TO_LEFT
             }
         }
 

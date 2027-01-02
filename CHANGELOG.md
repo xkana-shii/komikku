@@ -14,6 +14,20 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- From the final version of Mihon #4480 and the Mihon commits it builds on. The version in this fork was the draft of
+  19-20 December; Mihon rewrote it before merging it:
+  - Volumes read: trackers that count volumes show and save them, in the tracking sheet and in the editor that changes
+    all trackers at once. Reading updates them, they are kept in backups and sync, and the preferred tracker copies them
+    to the others.
+  - Entries that only have volumes are tracked, get their dates and status, count in the missing chapter counts, and keep
+    their progress in a migration.
+  - Library and History search also look at the other titles of an entry.
+  - A tracker search suggests the other titles of the entry, and selects the result that matches an ID from the source.
+  - A chapter that is locked opens a page in the reader that says why, with a button to load it anyway and one to open it
+    in the WebView. This also works for merged entries.
+  - Downloading a locked chapter by hand asks first.
+  - Settings → Appearance has the setting for chapter thumbnails.
+
 - From Komi-kun #133 (its December sync of Mihon, TachiyomiSY and Komikku):
   - Kitsu and Hikka, which keep the time of reading dates, ask for a time as well as a day. The editor that changes all
     trackers at once still only asks for the day, since the others don't keep the time.
@@ -125,6 +139,12 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Add option to set which readers use vertical chapter navigator ([@AntsyLich](https://github.com/AntsyLich)) ([#3528](https://github.com/mihonapp/mihon/pull/3528))
 
 ### Changed
+
+- Changed with the final version of Mihon #4480:
+  - Auto is the default reading mode of new installs. Existing installs keep the one they have.
+  - Automatic downloads skip a volume released as one chapter when that volume was already read.
+  - Views and likes of a chapter moved from the chapter list to its info sheet, and their display setting is gone.
+  - The status bar icons switch between light and dark at another brightness, which suits more theme colors.
 
 - Tracker reading dates, from Komi-kun #133:
   - They are kept as days, so they no longer move by a day when the time zone changes (Kitsu and Hikka keep the exact
@@ -347,6 +367,18 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Databases created before bookmark colors reached the Updates list no longer break the Updates screen: database migration 58 recreates the Updates view with the color column. A view stores no data, so no user data is changed.
 
 ### Technical
+
+- Database migration 84 adds `last_read_volume` and `total_volumes` to `manga_track`, renames `last_chapter_read` to
+  `last_read_chapter`, adds an index for unread locked chapters and recreates `historyView` and `updatesView` (Mihon's
+  migrations, renumbered; the schema version is now 85). It doesn't mark entries as changed for sync. Older versions of
+  the app can't open the upgraded database.
+- Chapter volumes and numbers are `MangaOrdinal`s, compared as written instead of as rounded decimals.
+- Backups carry tracker volumes in Mihon's fields 103 and 104. Included chapter languages stay in this fork's field
+  20000, and Mihon's field 129 is read when restoring a Mihon backup.
+- App migration 94 (`DefaultReadingModeMigration`, 43 in Mihon) saves the previous default reading mode on existing
+  installs.
+- Trackers give the ID of a source's link themselves; `TrackerUrlResolver` is gone. The chapter music player, which the
+  final #4480 no longer has, is kept as code of this fork.
 
 - Komi-kun #133 and #134 (`90cccb71b8`, `ac1f328db9`) were cherry-picked. Left out: its reader text recognition builds of
   the WebGPU viewer and image decoder (this fork stays on the `ca.mpreg` 53 and 17 releases), its Google Drive lookup (this

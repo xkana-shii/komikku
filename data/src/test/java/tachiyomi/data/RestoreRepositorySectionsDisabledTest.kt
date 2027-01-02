@@ -297,7 +297,9 @@ class RestoreRepositorySectionsDisabledTest {
         remoteId = trackerId * 10,
         libraryId = libraryId,
         title = title,
-        lastChapterRead = lastChapterRead,
+        lastReadVolume = 0.0,
+        lastReadChapter = lastChapterRead,
+        totalVolumes = 0,
         totalChapters = 10,
         status = 1,
         score = score,
@@ -359,10 +361,10 @@ class RestoreRepositorySectionsDisabledTest {
             """
             INSERT INTO manga_track(
                 id, manga_id, tracker_id, remote_id, remote_url, library_id, title,
-                last_chapter_read, total_chapters, status, score, start_date, finish_date, private
+                last_read_volume, last_read_chapter, total_volumes, total_chapters, status, score, start_date, finish_date, private
             ) VALUES (
                 $id, 1, $trackerId, ${trackerId * 10}, '/track/$trackerId', NULL, '$title',
-                $lastChapterRead, 10, 1, 0.0, NULL, NULL, 0
+                0, $lastChapterRead, 0, 10, 1, 0.0, NULL, NULL, 0
             )
             """.trimIndent(),
             0,

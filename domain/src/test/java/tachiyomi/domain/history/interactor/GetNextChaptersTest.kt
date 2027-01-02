@@ -7,6 +7,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import mihon.core.common.MangaOrdinal
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
@@ -60,7 +61,7 @@ class GetNextChaptersTest {
     ) = Chapter.create().copy(
         id = id,
         mangaId = MANGA_ID,
-        number = number.toString(),
+        number = MangaOrdinal.of(number),
         read = read,
         scanlators = listOf(scanlator).filter { it.isNotBlank() },
         sourceOrder = sourceOrder,

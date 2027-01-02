@@ -33,7 +33,7 @@ class SyncKnownFieldsTest {
                 "altTitles" to 114, "banner" to 115, "language" to 116, "contentRating" to 117, "score" to 118,
                 "readingMode" to 119, "votes" to 120, "originalLanguage" to 121, "externalLinks" to 122,
                 "trackers" to 123, "views" to 124, "likes" to 125, "followers" to 126, "extraInfo" to 127,
-                "nextUpdate" to 128,
+                "nextUpdate" to 128, "mihonIncludedLanguages" to 129,
                 "mergedEntries" to 600, "flatMetadata" to 601, "customStatus" to 602,
                 "customThumbnailUrl" to 603, "scanlatorPriority" to 614,
                 "blacklistedChapters" to 615, "scanlatorRangeRules" to 616,
@@ -59,12 +59,14 @@ class SyncKnownFieldsTest {
     @Test
     fun `fields the upload never writes are not listed whatever the options`() {
         // The fork's creator writes favoriteModifiedAt, so only the legacy flat metadata is never uploaded.
-        assertEquals(listOf("flatMetadata"), mangaFieldsNeverUploaded())
+        // Mihon's language filter is only read (KNS).
+        assertEquals(listOf("flatMetadata", "mihonIncludedLanguages"), mangaFieldsNeverUploaded())
         assertEquals(emptyList<String>(), mangaFieldsNeverUploaded() - mangaFieldNumbers().keys)
 
         val listed = numbers(knownFieldsHeader(SyncSettings(), manga))
 
         assertFalse(601 in listed)
+        assertFalse(129 in listed)
         assertTrue(107 in listed)
     }
 
@@ -149,7 +151,7 @@ class SyncKnownFieldsTest {
     fun `chapters and history turned off leave fields 16 and 104 out`() {
         val listed = numbers(knownFieldsHeader(SyncSettings(chapters = false, history = false), manga))
 
-        assertEquals(mangaFieldNumbers().values.toSet() - setOf(16, 104, 601), listed.toSet())
+        assertEquals(mangaFieldNumbers().values.toSet() - setOf(16, 104, 129, 601), listed.toSet())
     }
 
     @Test

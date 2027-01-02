@@ -241,8 +241,8 @@ class MangaSyncQueriesTest {
                     """
                     INSERT INTO manga_track (
                         id, manga_id, tracker_id, remote_id, remote_url, library_id, title,
-                        last_chapter_read, total_chapters, status, score, start_date, finish_date, private
-                    ) VALUES (1, 1, 1, 7, '', NULL, 't', 0, 0, 0, 0, NULL, NULL, 0)
+                        last_read_volume, last_read_chapter, total_volumes, total_chapters, status, score, start_date, finish_date, private
+                    ) VALUES (1, 1, 1, 7, '', NULL, 't', 0, 0, 0, 0, 0, 0, NULL, NULL, 0)
                     """.trimIndent(),
                 )
                 driver.execute("UPDATE manga SET user_title = 'Mine' WHERE id = 2")

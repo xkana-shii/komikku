@@ -59,6 +59,8 @@ object DatabaseBindings {
             ),
             chapterAdapter = Chapter.Adapter(
                 remote_scanlatorsAdapter = StringListColumnAdapter,
+                remote_volumeAdapter = MangaOrdinalColumnAdapter,
+                remote_numberAdapter = MangaOrdinalColumnAdapter,
                 remote_unlock_atAdapter = InstantColumnAdapter,
                 remote_thumbnailAdapter = ChapterThumbnailColumnAdapter,
                 remote_statsAdapter = ChapterStatsColumnAdapter,

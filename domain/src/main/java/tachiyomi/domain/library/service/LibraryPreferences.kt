@@ -156,6 +156,8 @@ class LibraryPreferences(
 
     val languageBadge = preferenceStore.getBoolean("display_language_badge", true)
 
+    val contentRatingBadge = preferenceStore.getBoolean("display_content_rating_badge", false)
+
     // KMK -->
     val sourceBadge = preferenceStore.getBoolean("display_source_badge", true)
 
@@ -295,10 +297,6 @@ class LibraryPreferences(
         Manga.CHAPTER_SORT_DESC,
     )
 
-    val displayChapterThumbnail: Preference<Long> = preferenceStore.getLong("default_display_chapter_thumbnail", 0L)
-
-    val displayChapterStats: Preference<Long> = preferenceStore.getLong("default_display_chapter_stats", 0L)
-
     fun setChapterSettingsDefault(manga: Manga) {
         filterChapterByRead.set(manga.unreadFilterRaw)
         filterChapterByDownloaded.set(manga.downloadedFilterRaw)
@@ -309,8 +307,6 @@ class LibraryPreferences(
         sortChapterByAscendingOrDescending.set(
             if (manga.sortDescending()) Manga.CHAPTER_SORT_DESC else Manga.CHAPTER_SORT_ASC,
         )
-        displayChapterThumbnail.set(manga.chapterFlags and Manga.CHAPTER_THUMBNAIL_MASK)
-        displayChapterStats.set(manga.chapterFlags and Manga.CHAPTER_STATS_MASK)
     }
 
     val autoClearChapterCache = preferenceStore.getBoolean("auto_clear_chapter_cache", false)
